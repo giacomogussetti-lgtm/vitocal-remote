@@ -761,11 +761,41 @@ function svgBackupHeaterBlock(x, y, w, h, m) {
 
 // =========================================================================
 // LIVE WO1C ANTI-STACCO (7209) & HYSTERESIS (7203) / DEFROST BPHE GAUGE
-// Calibrated on real 21/11, 24/11 & 26/11 Vitocal 111-S peaks & cutoffs:
-//   - 7209 cutoff occurs when BOTH BUF >= Target + 2.1..2.7 K AND EWT >= Target - 0.2 K
-//   - 7203 restart occurs when BUF <= Target - 5.0 K
+// Verified 3-condition AND-gate cutoff law on Vitocal 111-S logs:
+//   WO1C trips OFF (pause) only when ALL THREE converge while pushing:
+//     1) LWT >= Tgt_eff + 3.85 K  (primary exchanger outlet ceiling)
+//     2) BUF >= Tgt_eff + 2.20 K  (top buffer ceiling while Mod >= 60% / rising)
+//     3) EWT >= Tgt_eff - 0.35 K  (bottom return absorption saturation)
+//   - 7203 restart occurs when BUF <= Tgt_eff - 5.0 K
 //   - Defrost BPHE guard: LWT >= 12.0 C, BUF >= 17.0 C
 // =========================================================================
+function _sampleTargetLwt(s) {
+  if (!s) return null;
+  if (s.target_supply_temp_c != null && !isNaN(Number(s.target_supply_temp_c))) {
+    return Number(s.target_supply_temp_c);
+  }
+  if (typeof computeVitocalTargetLwt === "function") {
+    return computeVitocalTargetLwt(s, String(s.active_program || "").toLowerCase() === "standby");
+  }
+  return null;
+}
+
+function _computeEffectiveDampedTarget(d, samplesList) {
+  const inst = _sampleTargetLwt(d);
+  if (!Array.isArray(samplesList) || !samplesList.length) return inst;
+  const tgts = [];
+  const start = Math.max(0, samplesList.length - 25);
+  for (let i = start; i < samplesList.length; i++) {
+    const si = samplesList[i];
+    if (!si || si.viessmann_ok === false || String(si.active_program || "").toLowerCase() === "standby") continue;
+    const t = _sampleTargetLwt(si);
+    if (t != null) tgts.push(t);
+  }
+  if (!tgts.length) return inst;
+  const mean = tgts.reduce((a, b) => a + b, 0) / tgts.length;
+  return inst != null ? (0.45 * inst + 0.55 * mean) : mean;
+}
+
 function computeLastCyclePeak7209(samplesList) {
   if (!Array.isArray(samplesList) || samplesList.length === 0) return null;
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -775,7 +805,7 @@ function computeLastCyclePeak7209(samplesList) {
 
   for (let i = samplesList.length - 1; i >= 0; i--) {
     const s = samplesList[i];
-    if (!s || !s.timestamp_utc) continue;
+    if (!s || !s.timestamp_utc || s.viessmann_ok === false) continue;
     const tMs = new Date(s.timestamp_utc).getTime();
     if (isNaN(tMs)) continue;
 
@@ -792,25 +822,26 @@ function computeLastCyclePeak7209(samplesList) {
 
     foundActive = true;
     lastActiveMs = tMs;
-    if (phase.includes("defrost")) continue;
+    if (phase.includes("defrost") || phase === "unreachable") continue;
 
+    const lwt = s.pdc_supply_temp_c != null ? Number(s.pdc_supply_temp_c) : null;
     const buf = s.buffer_temp_c != null ? Number(s.buffer_temp_c) : null;
     const ewt = s.pdc_return_temp_c != null ? Number(s.pdc_return_temp_c) : null;
-    let tgt = s.target_supply_temp_c != null ? Number(s.target_supply_temp_c) : null;
-    if (tgt == null && typeof computeVitocalTargetLwt === "function") {
-      tgt = computeVitocalTargetLwt(s, false);
-    }
+    const tgt = _computeEffectiveDampedTarget(s, samplesList.slice(Math.max(0, i - 25), i + 1));
     if (buf == null || tgt == null) continue;
 
-    const marginBuf = (tgt + 2.5) - buf;
-    const marginEwt = ewt != null ? (tgt - ewt) : null;
-    const satBuf = clamp((buf - (tgt - 0.5)) / 3.0, 0, 1);
-    const satEwt = ewt != null ? clamp((ewt - (tgt - 2.5)) / 2.5, 0, 1) : satBuf * 0.85;
-    let satFrac = 0.50 * satBuf + 0.50 * satEwt;
-    if ((buf - tgt) > 0.6 && mod >= 68) satFrac = Math.min(1.0, satFrac + 0.08);
-    if (marginEwt != null && marginEwt > 0.35) satFrac = Math.min(satFrac, 0.78);
-    if (marginBuf <= 0.8 && (marginEwt == null || marginEwt <= 0.30)) satFrac = Math.max(satFrac, 0.88);
-    const pct = Math.round(clamp(satFrac, 0.04, 1.0) * 100);
+    const remLwt = lwt != null ? ((tgt + 3.85) - lwt) : ((tgt + 2.20) - buf);
+    const remBuf = (tgt + 2.20) - buf;
+    const remEwt = ewt != null ? ((tgt - 0.35) - ewt) : remBuf;
+    const marginOffC = Math.round(Math.max(0, remLwt, remBuf, remEwt) * 10) / 10;
+
+    const sLwt = lwt != null ? clamp((lwt - (tgt + 1.0)) / 2.85, 0, 1) : 0;
+    const sBuf = clamp((buf - (tgt - 0.2)) / 2.40, 0, 1);
+    const sEwt = ewt != null ? clamp((ewt - (tgt - 2.1)) / 1.75, 0, 1) : sBuf;
+    let satFrac = 0.72 * Math.min(sLwt, sBuf, sEwt) + 0.28 * ((sLwt + sBuf + sEwt) / 3.0);
+    if (mod <= 52) satFrac = Math.min(satFrac, 0.68);
+    else if (mod >= 60 && remLwt <= 0.30 && remBuf <= 0.40 && remEwt <= 0.35) satFrac = Math.max(satFrac, 0.88);
+    const pct = Math.round(clamp(satFrac, 0.05, 1.0) * 100);
 
     if (!best || pct > best.maxPct) {
       const dt = new Date(tMs);
@@ -821,10 +852,11 @@ function computeLastCyclePeak7209(samplesList) {
       best = {
         maxPct: pct,
         maxTone: pct >= 85 ? "danger" : (pct >= 64 ? "warn" : "safe"),
-        satBufPct: Math.round(satBuf * 100),
-        satEwtPct: Math.round(satEwt * 100),
-        marginBuf,
-        marginEwt,
+        satBufPct: Math.round(sBuf * 100),
+        satEwtPct: Math.round(sEwt * 100),
+        marginOffC,
+        marginBuf: remBuf,
+        marginEwt: remEwt,
         buf,
         ewt,
         tgt,
@@ -842,13 +874,15 @@ function computeWo1cCutoffMargin(d, samplesList) {
   if (!d) {
     return {
       mode: "standby",
-      title: "🛡️ Anti-Stacco WO1C (7209)",
+      title: "🛡️ Anti-Stacco WO1C",
       badge: "STANDBY",
       tone: "idle",
       pct: 0,
       pctLabel: "STBY",
       satBufPct: 0,
       satEwtPct: 0,
+      marginOffC: null,
+      ceilLwt: null,
       lastPeak,
       summary: "In attesa dati telemetrici...",
       chips: [],
@@ -861,16 +895,32 @@ function computeWo1cCutoffMargin(d, samplesList) {
   const modNum = d.compressor_modulation_percent != null ? Number(d.compressor_modulation_percent) : 0;
   const compActive = (d.compressor_active === 1) || (modNum > 0);
   const isDefrost = phaseLower.includes("defrost");
+  const isOffline = d.viessmann_ok === false || phaseLower === "unreachable";
+
+  if (isOffline) {
+    return {
+      mode: "offline",
+      title: "📡 Comunicazione Offline",
+      badge: "OFFLINE",
+      tone: "idle",
+      pct: 0,
+      pctLabel: "N/D",
+      satBufPct: 0,
+      satEwtPct: 0,
+      marginOffC: null,
+      ceilLwt: null,
+      lastPeak,
+      summary: "Comunicazione assente o gateway fermo: stato PdC non leggibile in questo istante.",
+      chips: [],
+    };
+  }
 
   const buf = d.buffer_temp_c != null ? Number(d.buffer_temp_c) : null;
   const ewt = d.pdc_return_temp_c != null ? Number(d.pdc_return_temp_c) : null;
   const lwt = d.pdc_supply_temp_c != null ? Number(d.pdc_supply_temp_c) : null;
 
   const apSt = (typeof cmdState !== "undefined" && cmdState.lastAutopilotState) ? cmdState.lastAutopilotState : null;
-  let targetLwt = d.target_supply_temp_c != null ? Number(d.target_supply_temp_c) : null;
-  if (targetLwt == null && typeof computeVitocalTargetLwt === "function") {
-    targetLwt = computeVitocalTargetLwt(d, progLower === "standby");
-  }
+  let targetLwt = _computeEffectiveDampedTarget(d, samplesList);
   if (targetLwt == null && apSt && apSt.calculated_target_lwt_c != null) {
     targetLwt = Number(apSt.calculated_target_lwt_c);
   }
@@ -1082,65 +1132,54 @@ function computeWo1cCutoffMargin(d, samplesList) {
     };
   }
 
-  const cutoffBuf = targetLwt + 2.5; // Real verified 7209 top threshold (+2.1..+2.7 K)
-  const cutoffEwt = targetLwt;       // Real verified 7209 bottom threshold (-0.2..+0.1 K)
-  const deltaBuf = buf - targetLwt;  // Signed delta vs Target (+0.45 K at steady state)
-  const deltaEwt = ewt != null ? (ewt - targetLwt) : null; // Signed delta vs Target (-1.37 K at steady state)
-  const marginBuf = cutoffBuf - buf; // Remaining headroom before +2.5 K (>0 safe, <=0 exceeded)
-  const marginEwt = ewt != null ? (cutoffEwt - ewt) : null; // Remaining headroom before 0.0 K
+  const ceilLwt = targetLwt + 3.85; // 1) Primary Supply ceiling (WO1C trip ~ +3.8..+4.1 K)
+  const ceilBuf = targetLwt + 2.20; // 2) Top Buffer ceiling (~ +2.0..+2.5 K while pushing)
+  const ceilEwt = targetLwt - 0.35; // 3) Return / Bottom absorption ceiling (~ -0.4..+0.1 K)
+  const deltaBuf = buf - targetLwt;
+  const deltaEwt = ewt != null ? (ewt - targetLwt) : null;
 
-  // Recalibrated on 1,907 real samples (21/11, 24/11, 26/11):
-  // Steady state (BUF = Tgt+0.45K, EWT = Tgt-1.37K, Mod 40-50%) -> ~38% GREEN (never false yellow!)
-  // Dual saturation (BUF >= Tgt+1.7K AND EWT >= Tgt-0.3K) -> 85-100% RED!
-  const satBuf = clamp((buf - (targetLwt - 0.5)) / 3.0, 0, 1);
-  const satEwt = ewt != null ? clamp((ewt - (targetLwt - 2.5)) / 2.5, 0, 1) : satBuf * 0.85;
-  let satFrac = (satBuf * 0.50) + (satEwt * 0.50);
+  const remLwt = lwt != null ? (ceilLwt - lwt) : (ceilBuf - buf);
+  const marginBuf = ceilBuf - buf;
+  const marginEwt = ewt != null ? (ceilEwt - ewt) : marginBuf;
+  let marginOffC = Math.max(0, remLwt, marginBuf, marginEwt);
 
-  // PI wind-up urgency: only when buffer already exceeds target + 0.6 K AND modulation >= 68% AND rising
-  const piLagPush = (deltaBuf > 0.6 && modNum >= 68 && (dBufPerMin == null || dBufPerMin > 0.04));
-  if (piLagPush) satFrac = Math.min(1.0, satFrac + 0.10);
+  const sLwt = lwt != null ? clamp((lwt - (targetLwt + 1.0)) / 2.85, 0, 1) : 0;
+  const satBuf = clamp((buf - (targetLwt - 0.2)) / 2.40, 0, 1);
+  const satEwt = ewt != null ? clamp((ewt - (targetLwt - 2.1)) / 1.75, 0, 1) : satBuf;
+  let satFrac = 0.72 * Math.min(sLwt, satBuf, satEwt) + 0.28 * ((sLwt + satBuf + satEwt) / 3.0);
 
-  // Key verified physical invariant (21/11 11:51 & 24/11 13:25): if EWT is still >= 0.35 K below Target,
-  // bottom of puffer is absorbing heat and WO1C does NOT trip 7209 yet -> cap below red!
-  if (marginEwt != null && marginEwt > 0.35) {
-    satFrac = Math.min(satFrac, 0.78);
-  }
-  // Dual saturation imminent (24/11 14:11, 26/11 11:53 & 13:02): both top and bottom near limit!
-  if (marginBuf <= 0.8 && (marginEwt == null || marginEwt <= 0.30)) {
+  // Braking / cooling relief: if inverter already modulated down (<=52%) or puffer is cooling, cannot trip!
+  if ((dBufPerMin != null && dBufPerMin <= -0.02) || modNum <= 52) {
+    satFrac = Math.min(satFrac, 0.68);
+    marginOffC = Math.max(marginOffC, 0.8);
+  } else if ((dBufPerMin == null || dBufPerMin > 0.12) && modNum >= 60 && remLwt <= 0.30 && marginBuf <= 0.40 && marginEwt <= 0.35) {
+    // Dual/triple saturation post-defrost push (83-88% slamming LWT >= +3.85K, BUF >= +2.2K, EWT >= -0.35K)
     satFrac = Math.max(satFrac, 0.88);
   }
-  const satPct = Math.round(clamp(satFrac, 0.04, 1.0) * 100);
+  const satPct = Math.round(clamp(satFrac, 0.05, 1.0) * 100);
+  marginOffC = Math.round(marginOffC * 10) / 10;
 
-  // Optional ETA to cutoff when climbing toward saturation
   let etaStr = "";
-  if (satPct >= 60 && dBufPerMin != null && dBufPerMin > 0.05 && marginBuf > 0) {
-    const etaBuf = marginBuf / dBufPerMin;
-    const etaEwt = (marginEwt != null && marginEwt > 0 && dEwtPerMin != null && dEwtPerMin > 0.03)
-      ? (marginEwt / dEwtPerMin)
-      : null;
-    const etaMin = etaEwt != null ? Math.max(etaBuf, etaEwt) : etaBuf;
+  if (satPct >= 60 && dBufPerMin != null && dBufPerMin > 0.05 && marginOffC > 0) {
+    const etaMin = Math.max(1, Math.round(marginOffC / dBufPerMin));
     if (etaMin <= 30) {
-      etaStr = ` · limite in ~${Math.max(1, Math.round(etaMin))} min se Mod non cala`;
+      etaStr = ` · ~${etaMin} min se Mod resta alta`;
     }
   }
 
   const fmtSigned = v => `${v >= 0 ? "+" : ""}${v.toFixed(1)} K`;
   let tone = "safe";
-  let badge = "🟢 MARGINE AMPIO";
-  let summary = `Regime sicuro: testa a ${marginBuf.toFixed(1)} K dallo stacco (BUF ${fmtSigned(deltaBuf)} su Tgt)${marginEwt != null ? `, fondo a ${marginEwt.toFixed(1)} K (EWT ${fmtSigned(deltaEwt)})` : ""}.`;
+  let badge = `🟢 MARGINE +${marginOffC.toFixed(1)}°`;
+  let summary = `Distanza da OFF: +${marginOffC.toFixed(1)} °C · Mandata ${lwt != null ? lwt.toFixed(1) : "--"}° / soglia ${ceilLwt.toFixed(1)}° · Testa ${fmtSigned(deltaBuf)}.`;
 
-  if (satPct >= 85 || (marginBuf <= 0.8 && (marginEwt == null || marginEwt <= 0.30))) {
+  if (satPct >= 85 || (remLwt <= 0.25 && marginBuf <= 0.35 && marginEwt <= 0.35 && modNum >= 60)) {
     tone = "danger";
-    badge = "🔴 RISCHIO STACCO 7209";
-    summary = `Puffer quasi saturo testa-fondo: BUF ${fmtSigned(deltaBuf)} su Tgt (marg. ${marginBuf.toFixed(1)} K), EWT ${deltaEwt != null ? fmtSigned(deltaEwt) : "--"}${etaStr}.`;
-  } else if (satPct >= 64 || (marginBuf <= 1.2 && (marginEwt == null || marginEwt <= 0.8)) || piLagPush) {
+    badge = `🔴 OFF IMMINENTE (+${marginOffC.toFixed(1)}°)`;
+    summary = `Rischio stacco 7209: Mandata ${lwt != null ? lwt.toFixed(1) : "--"}° su ${ceilLwt.toFixed(1)}°, Testa ${buf.toFixed(1)}°, EWT ${ewt != null ? ewt.toFixed(1) : "--"}°${etaStr}.`;
+  } else if (satPct >= 64 || marginOffC <= 0.8) {
     tone = "warn";
-    badge = piLagPush ? "🟡 ATTENZIONE (PI ALTO)" : "🟡 IN AVVICINAMENTO";
-    if (marginEwt != null && marginEwt > 0.35) {
-      summary = `Testa alta (BUF ${fmtSigned(deltaBuf)} su Tgt, marg. ${marginBuf.toFixed(1)} K) ma fondo ancora sotto target (EWT ${fmtSigned(deltaEwt)}): se il PI frena evita lo stacco${etaStr}.`;
-    } else {
-      summary = `Puffer vicino alla soglia 7209: mancano ${marginBuf.toFixed(1)} K in testa e ${marginEwt != null ? marginEwt.toFixed(1) : "--"} K sul fondo${etaStr}.`;
-    }
+    badge = `🟡 ATTENZIONE (+${marginOffC.toFixed(1)}°)`;
+    summary = `Margine ridotto (+${marginOffC.toFixed(1)} °C): Mod ${modNum.toFixed(0)}%, EWT ${deltaEwt != null ? fmtSigned(deltaEwt) : "--"}${etaStr}.`;
   }
 
   const dBufTxt = dBufPerMin != null ? `${dBufPerMin >= 0 ? "+" : ""}${dBufPerMin.toFixed(2)}°/m` : "trend --";
@@ -1157,9 +1196,14 @@ function computeWo1cCutoffMargin(d, samplesList) {
     badge,
     tone,
     pct: satPct,
-    pctLabel: `${satPct}%`,
+    pctLabel: `+${marginOffC.toFixed(1)}°`,
+    satLwtPct: Math.round(sLwt * 100),
     satBufPct: Math.round(satBuf * 100),
     satEwtPct: Math.round(satEwt * 100),
+    marginOffC,
+    ceilLwt: Math.round(ceilLwt * 10) / 10,
+    targetEff: Math.round(targetLwt * 10) / 10,
+    marginLwt: remLwt,
     marginBuf,
     marginEwt,
     modNum,
@@ -1168,14 +1212,14 @@ function computeWo1cCutoffMargin(d, samplesList) {
     chips: [
       {
         lbl: "Testa Puffer (BUF)",
-        val: `${buf.toFixed(1)}° / ${cutoffBuf.toFixed(1)}°`,
+        val: `${buf.toFixed(1)}° / ${ceilBuf.toFixed(1)}°`,
         sub: `Marg. ${marginBuf >= 0 ? "+" : ""}${marginBuf.toFixed(1)} K (Tgt ${targetLwt.toFixed(1)}°)`,
       },
       {
         lbl: "Fondo / Ritorno (EWT)",
-        val: ewt != null ? `${ewt.toFixed(1)}° / ${cutoffEwt.toFixed(1)}°` : "--",
+        val: ewt != null ? `${ewt.toFixed(1)}° / ${ceilEwt.toFixed(1)}°` : "--",
         sub: marginEwt != null
-          ? `Marg. ${marginEwt >= 0 ? "+" : ""}${marginEwt.toFixed(1)} K (${marginEwt > 0.6 ? "assorbe" : "saturo"})`
+          ? `Marg. ${marginEwt >= 0 ? "+" : ""}${marginEwt.toFixed(1)} K (${marginEwt > 0.5 ? "assorbe" : "saturo"})`
           : "Sonda ritorno n.d.",
       },
       {
@@ -1294,19 +1338,24 @@ function buildWo1cTachometerSvg(info) {
 
 function svgPufferAntiStaccoPortrait(x, y, w, h, g) {
   const info = g || { mode: "standby", tone: "idle", pct: 0 };
-  const isStby = info.mode === "standby";
-  const pal = wo1cTonePalette(isStby && info.lastPeak ? info.lastPeak.maxTone : info.tone);
+  const isStby = info.mode === "standby" || info.mode === "offline";
+  const pal = wo1cTonePalette(info.mode === "standby" && info.lastPeak ? info.lastPeak.maxTone : info.tone);
   const borderCol = isStby ? "#334155" : pal.main;
-  const centerTxt = isStby
-    ? (info.lastPeak ? `${info.lastPeak.maxPct}%` : "STBY")
-    : (info.pctLabel || `${info.pct || 0}%`);
-  const subTxt = isStby ? (info.lastPeak ? "ULT.MAX" : "RIPOSO") : (info.mode === "defrost" ? "BPHE" : "7209");
+  const centerTxt = info.mode === "offline"
+    ? "OFFL"
+    : (info.mode === "standby"
+      ? (info.lastPeak ? `+${(info.lastPeak.marginOffC ?? 0).toFixed(1)}°` : "STBY")
+      : (info.pctLabel || `${info.pct || 0}%`));
+  const subTxt = info.mode === "offline"
+    ? "NO LINK"
+    : (info.mode === "standby" ? (info.lastPeak ? "ULT.MIN" : "RIPOSO") : (info.mode === "defrost" ? "BPHE" : (info.mode === "heating" ? "DA OFF" : "7203")));
 
   let pillTxt = "STANDBY";
-  if (!isStby) {
+  if (info.mode === "offline") pillTxt = "OFFLINE";
+  else if (!isStby) {
     if (info.mode === "defrost") pillTxt = "DEFROST BPHE";
     else if (info.mode === "pause") pillTxt = "PAUSA 7203";
-    else if (info.tone === "danger") pillTxt = "RISCHIO STACCO";
+    else if (info.tone === "danger") pillTxt = "OFF IMMINENTE";
     else if (info.tone === "warn") pillTxt = "AVVICINAMENTO";
     else pillTxt = "MARGINE OK";
   } else if (info.lastPeak) {
@@ -1318,24 +1367,24 @@ function svgPufferAntiStaccoPortrait(x, y, w, h, g) {
   const bCol = bPct >= 82 ? "#ef4444" : (bPct >= 62 ? "#f59e0b" : "#10b981");
   const eCol = ePct >= 82 ? "#ef4444" : (ePct >= 62 ? "#f59e0b" : "#38bdf8");
 
-  let mBufStr = "--";
-  let mEwtStr = "--";
-  let footLine = "Attivo in marcia (stacco su Testa +2.5K & Fondo ≥ Tgt)";
-  if (!isStby && info.mode === "heating") {
-    mBufStr = info.marginBuf != null ? `${info.marginBuf >= 0 ? "+" : ""}${info.marginBuf.toFixed(1)}K` : "--";
-    mEwtStr = info.marginEwt != null ? `${info.marginEwt >= 0 ? "+" : ""}${info.marginEwt.toFixed(1)}K` : "--";
-    footLine = `Margine stacco: Testa ${mBufStr} · Fondo ${mEwtStr} · Mod ${(info.modNum || 0).toFixed(0)}%`;
+  let footLine = "Attivo in marcia (LWT +3.9K · BUF +2.2K · EWT −0.4K)";
+  if (info.mode === "offline") {
+    footLine = "Comunicazione assente: sensori non aggiornati";
+  } else if (!isStby && info.mode === "heating") {
+    const mOff = info.marginOffC != null ? `+${info.marginOffC.toFixed(1)}°C` : "--";
+    const mBufStr = info.marginBuf != null ? `${info.marginBuf >= 0 ? "+" : ""}${info.marginBuf.toFixed(1)}K` : "--";
+    const mEwtStr = info.marginEwt != null ? `${info.marginEwt >= 0 ? "+" : ""}${info.marginEwt.toFixed(1)}K` : "--";
+    footLine = `Marg. OFF ${mOff} · Testa ${mBufStr} · Fondo ${mEwtStr} · Mod ${(info.modNum || 0).toFixed(0)}%`;
   } else if (!isStby && info.mode === "defrost") {
-    mBufStr = info.marginBuf != null ? `${info.marginBuf >= 0 ? "+" : ""}${info.marginBuf.toFixed(1)}K` : "--";
-    mEwtStr = info.marginEwt != null ? `${info.marginEwt >= 0 ? "+" : ""}${info.marginEwt.toFixed(1)}K` : "--";
+    const mBufStr = info.marginBuf != null ? `${info.marginBuf >= 0 ? "+" : ""}${info.marginBuf.toFixed(1)}K` : "--";
+    const mEwtStr = info.marginEwt != null ? `${info.marginEwt >= 0 ? "+" : ""}${info.marginEwt.toFixed(1)}K` : "--";
     footLine = `Riserva BPHE: LWT ${mEwtStr} su 12° · BUF ${mBufStr} su 17°`;
   } else if (!isStby && info.mode === "pause") {
-    mBufStr = info.marginBuf != null ? `${Math.max(0, info.marginBuf).toFixed(1)}K` : "--";
+    const mBufStr = info.marginBuf != null ? `${Math.max(0, info.marginBuf).toFixed(1)}K` : "--";
     footLine = `Attesa riavvio 7203 (−5.0K): mancano ${mBufStr}`;
   } else if (info.lastPeak) {
-    mBufStr = `${info.lastPeak.marginBuf >= 0 ? "+" : ""}${info.lastPeak.marginBuf.toFixed(1)}K`;
-    mEwtStr = info.lastPeak.marginEwt != null ? `${info.lastPeak.marginEwt >= 0 ? "+" : ""}${info.lastPeak.marginEwt.toFixed(1)}K` : "--";
-    footLine = `Ult. ciclo (${info.lastPeak.timeStr}): picco ${info.lastPeak.maxPct}% (T ${mBufStr} / F ${mEwtStr})`;
+    const mOffPk = info.lastPeak.marginOffC != null ? `+${info.lastPeak.marginOffC.toFixed(1)}°C` : `${info.lastPeak.maxPct}%`;
+    footLine = `Ult. ciclo (${info.lastPeak.timeStr}): min OFF ${mOffPk} (sat ${info.lastPeak.maxPct}%)`;
   }
 
   return `
@@ -1377,15 +1426,19 @@ function svgPufferAntiStaccoPortrait(x, y, w, h, g) {
 
 function svgPufferAntiStaccoLandscape(x, y, w, h, g) {
   const info = g || { mode: "standby", tone: "idle", pct: 0 };
-  const isStby = info.mode === "standby";
-  const pal = wo1cTonePalette(isStby && info.lastPeak ? info.lastPeak.maxTone : info.tone);
+  const isStby = info.mode === "standby" || info.mode === "offline";
+  const pal = wo1cTonePalette(info.mode === "standby" && info.lastPeak ? info.lastPeak.maxTone : info.tone);
   const borderCol = isStby ? "#334155" : pal.main;
-  const centerTxt = isStby
-    ? (info.lastPeak ? `${info.lastPeak.maxPct}%` : "STBY")
-    : (info.pctLabel || `${info.pct || 0}%`);
-  const subTxt = isStby
-    ? (info.lastPeak ? `ULT. ${info.lastPeak.shortTime}` : "STANDBY")
-    : (info.mode === "defrost" ? "BPHE LWT" : (info.mode === "pause" ? "PAUSA 7203" : "SATUR. 7209"));
+  const centerTxt = info.mode === "offline"
+    ? "OFFL"
+    : (info.mode === "standby"
+      ? (info.lastPeak ? `+${(info.lastPeak.marginOffC ?? 0).toFixed(1)}°` : "STBY")
+      : (info.pctLabel || `${info.pct || 0}%`));
+  const subTxt = info.mode === "offline"
+    ? "NO LINK"
+    : (info.mode === "standby"
+      ? (info.lastPeak ? `ULT. ${info.lastPeak.shortTime}` : "STANDBY")
+      : (info.mode === "defrost" ? "BPHE LWT" : (info.mode === "pause" ? "PAUSA 7203" : "DA OFF")));
 
   const bPct = Math.max(4, Math.min(100, Number(info.satBufPct || 0)));
   const ePct = Math.max(4, Math.min(100, Number(info.satEwtPct || 0)));

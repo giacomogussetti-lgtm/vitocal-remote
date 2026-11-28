@@ -4,6 +4,40 @@
  * electrical consumption (kWh/€), and anti-frost safety margin for the last X hours.
  */
 
+function markFrozenBlackoutSamples(samples) {
+  const n = samples ? samples.length : 0;
+  const flags = new Array(n).fill(false);
+  for (let i = 0; i < n; i++) {
+    const s = samples[i];
+    if (!s) continue;
+    const phase = String(s.compressor_phase || "").toLowerCase();
+    if (s.viessmann_ok === false || phase === "unreachable") {
+      flags[i] = true;
+    }
+  }
+  const sig = (s) => `${s.pdc_supply_temp_c}|${s.pdc_return_temp_c}|${s.buffer_temp_c}|${s.compressor_hours}|${s.hot_gas_temp_c}|${s.compressor_modulation_percent}`;
+  let i = 0;
+  while (i < n) {
+    const s = samples[i];
+    const isAct = s && ((s.compressor_active === 1) || ((Number(s.compressor_modulation_percent) || 0) > 0) || String(s.compressor_phase || "").toLowerCase().includes("defrost"));
+    if (!isAct || s.pdc_supply_temp_c == null) {
+      i++;
+      continue;
+    }
+    const s0 = sig(s);
+    const t0 = new Date(s.timestamp_utc).getTime();
+    let j = i + 1;
+    while (j < n && samples[j] && sig(samples[j]) === s0) j++;
+    const tLast = samples[j - 1] ? new Date(samples[j - 1].timestamp_utc).getTime() : t0;
+    if ((j - i) >= 5 && (tLast - t0) >= 4.5 * 60 * 1000) {
+      for (let k = i + 1; k < j; k++) flags[k] = true;
+    }
+    i = j;
+  }
+  return flags;
+}
+window.markFrozenBlackoutSamples = markFrozenBlackoutSamples;
+
 function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25, freezeThreshold = 5.0) {
   if (!samples || samples.length === 0) {
     return getEmptyAnalytics(hoursRequested);
@@ -41,7 +75,8 @@ function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25,
   const hwStartsDelta = startsArr.length > 0 ? Math.max(0, startsArr[startsArr.length - 1] - startsArr[0]) : 0;
   const hwHoursDelta = hoursArr.length > 0 ? Math.max(0, hoursArr[hoursArr.length - 1] - hoursArr[0]) : 0;
 
-  // 3. Cycle Detection (ignoring corrupted empty Viessmann polls like 21/11 13:41:25)
+  // 3. Cycle Detection (ignoring corrupted empty polls & frozen gateway blackouts)
+  const blackoutFlags = markFrozenBlackoutSamples(windowItems);
   const detectedCycles = [];
   let curCycle = [];
   let defrostEpisodes = 0;
@@ -50,6 +85,7 @@ function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25,
 
   for (let idx = 0; idx < windowItems.length; idx++) {
     const s = windowItems[idx];
+    if (blackoutFlags[idx]) continue;
     const viessmannCorrupted =
       s.pdc_supply_temp_c == null &&
       s.active_program == null &&
@@ -99,7 +135,7 @@ function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25,
 
   // 5. Modulation Quality Analysis
   const activeMods = windowItems
-    .filter(s => (s.compressor_active === 1) || ((s.compressor_modulation_percent || 0) > 0))
+    .filter((s, idx) => !blackoutFlags[idx] && ((s.compressor_active === 1) || ((s.compressor_modulation_percent || 0) > 0)))
     .map(s => s.compressor_modulation_percent || 0);
 
   const avgMod = activeMods.length > 0 ? (activeMods.reduce((a, b) => a + b, 0) / activeMods.length).toFixed(1) : 0;
@@ -172,13 +208,14 @@ function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25,
 
   for (let i = 0; i < windowItems.length; i++) {
     const s = windowItems[i];
+    if (blackoutFlags[i]) continue;
     const tCur = new Date(s.timestamp_utc).getTime();
     let dtH = 5 / 60.0;
-    if (i + 1 < windowItems.length) {
+    if (i + 1 < windowItems.length && !blackoutFlags[i + 1]) {
       const tNext = new Date(windowItems[i + 1].timestamp_utc).getTime();
       const dtMs = Math.max(15000, Math.min(30 * 60 * 1000, tNext - tCur));
       dtH = dtMs / 3600000.0;
-    } else if (i > 0) {
+    } else if (i > 0 && !blackoutFlags[i - 1]) {
       const tPrev = new Date(windowItems[i - 1].timestamp_utc).getTime();
       const dtMs = Math.max(15000, Math.min(30 * 60 * 1000, tCur - tPrev));
       dtH = dtMs / 3600000.0;
@@ -187,7 +224,7 @@ function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25,
       s.pdc_supply_temp_c == null &&
       s.active_program == null &&
       s.compressor_modulation_percent == null;
-    const refSample = (viessmannCorrupted && i > 0) ? windowItems[i - 1] : s;
+    const refSample = (viessmannCorrupted && i > 0 && !blackoutFlags[i - 1]) ? windowItems[i - 1] : s;
     const pwr = pwrFn(refSample);
     const dEl = pwr.pElecKw * dtH;
     const dTh = pwr.pThermalKw * dtH;

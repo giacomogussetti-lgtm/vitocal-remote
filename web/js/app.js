@@ -38,6 +38,7 @@ document.addEventListener("DOMContentLoaded", () => {
     initHelpSystem();
   }
   initLandscapeChromeToggle();
+  initSettingsModal();
 
   // Initial Sync
   loadCachedSamples();
@@ -91,8 +92,6 @@ function initNavigation() {
           if (typeof updateCommandsTransportUI === "function") updateCommandsTransportUI();
           if (typeof refreshLastCommandReceipt === "function") refreshLastCommandReceipt();
           if (typeof refreshAutopilotStatus === "function") refreshAutopilotStatus();
-          if (typeof renderApiQuotaMonitor === "function") renderApiQuotaMonitor();
-        } else if (tabId === "tab-settings") {
           if (typeof renderApiQuotaMonitor === "function") renderApiQuotaMonitor();
         } else if (tabId === "tab-synoptic" && state.latestSample) {
           renderSynoptic(state.latestSample);
@@ -341,21 +340,60 @@ function initSettingsForm() {
   }
 }
 
+function initSettingsModal() {
+  const modal = document.getElementById("settingsModal");
+  const openBtn = document.getElementById("btnOpenSettingsModal");
+  const closeBtn = document.getElementById("btnCloseSettingsModal");
+  if (!modal) return;
+
+  const openFn = () => {
+    modal.classList.add("open");
+    modal.setAttribute("aria-hidden", "false");
+    if (typeof renderApiQuotaMonitor === "function") renderApiQuotaMonitor();
+  };
+  const closeFn = () => {
+    modal.classList.remove("open");
+    modal.setAttribute("aria-hidden", "true");
+  };
+  window.openSettingsModal = openFn;
+
+  if (openBtn && openBtn.dataset.bound !== "1") {
+    openBtn.dataset.bound = "1";
+    openBtn.addEventListener("click", openFn);
+  }
+  if (closeBtn && closeBtn.dataset.bound !== "1") {
+    closeBtn.dataset.bound = "1";
+    closeBtn.addEventListener("click", closeFn);
+  }
+  if (modal.dataset.bound !== "1") {
+    modal.dataset.bound = "1";
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) closeFn();
+    });
+  }
+}
+
 // Check if running alongside local Python backend (Flask server)
 async function checkBackendConnection() {
+  const badge = document.getElementById("backendStatusBadge");
+  const btnDirect = document.getElementById("btnDirectApi");
   try {
     const res = await fetch("./api/status", { method: "GET", cache: "no-cache" });
     if (res.ok) {
       state.backendConnected = true;
-      document.getElementById("backendStatusBadge").textContent = "Connesso (Server Locale)";
-      document.getElementById("backendStatusBadge").style.color = "#10b981";
-      document.getElementById("btnDirectApi").disabled = false;
+      if (badge) {
+        badge.textContent = "Connesso (Server Locale)";
+        badge.style.color = "#10b981";
+      }
+      if (btnDirect) btnDirect.disabled = false;
       return true;
     }
   } catch (e) {
     state.backendConnected = false;
-    document.getElementById("backendStatusBadge").textContent = "Offline (Modalità Cloud GitHub)";
-    document.getElementById("backendStatusBadge").style.color = "#38bdf8";
+    if (badge) {
+      badge.textContent = "Offline (Modalità Cloud GitHub)";
+      badge.style.color = "#38bdf8";
+    }
   }
   return false;
 }
@@ -562,10 +600,14 @@ async function fallbackLocalFetch() {
 // -------------------------------------------------------------
 function updateSynopticQuickCards(s) {
   if (!s) return;
-  document.getElementById("cardOat").textContent = s.external_temp_c != null ? `${s.external_temp_c.toFixed(1)} °C` : "--";
-  document.getElementById("cardBuffer").textContent = s.buffer_temp_c != null ? `${s.buffer_temp_c.toFixed(1)} °C` : "--";
-  document.getElementById("cardSupply").textContent = s.pdc_supply_temp_c != null ? `${s.pdc_supply_temp_c.toFixed(1)} °C` : "--";
-  document.getElementById("cardIndoor").textContent = s.indoor_temp_bticino_c != null ? `${s.indoor_temp_bticino_c.toFixed(1)} °C` : "--";
+  const setTxt = (id, txt) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = txt;
+  };
+  setTxt("cardOat", s.external_temp_c != null ? `${s.external_temp_c.toFixed(1)} °C` : "--");
+  setTxt("cardBuffer", s.buffer_temp_c != null ? `${s.buffer_temp_c.toFixed(1)} °C` : "--");
+  setTxt("cardSupply", s.pdc_supply_temp_c != null ? `${s.pdc_supply_temp_c.toFixed(1)} °C` : "--");
+  setTxt("cardIndoor", s.indoor_temp_bticino_c != null ? `${s.indoor_temp_bticino_c.toFixed(1)} °C` : "--");
 
   const m = (typeof extractSynopticMetrics === "function") ? extractSynopticMetrics(s) : null;
   const spEl = document.getElementById("cardSetpoint");
@@ -578,10 +620,64 @@ function updateSynopticQuickCards(s) {
   }
 
   const compActive = (s.compressor_active === 1) || ((s.compressor_modulation_percent || 0) > 0);
-  document.getElementById("cardComp").textContent = compActive ? `${(s.compressor_modulation_percent || 0).toFixed(0)} %` : "OFF";
-  document.getElementById("cardComp").style.color = compActive ? "#10b981" : "#94a3b8";
+  const compEl = document.getElementById("cardComp");
+  if (compEl) {
+    compEl.textContent = compActive ? `${(s.compressor_modulation_percent || 0).toFixed(0)} %` : "OFF";
+    compEl.style.color = compActive ? "#10b981" : "#94a3b8";
+  }
 }
 window.updateSynopticQuickCards = updateSynopticQuickCards;
+
+function updateConnectionHealthUI(s) {
+  const banner = document.getElementById("commOfflineBanner");
+  const dot = document.getElementById("statusDot");
+  if (!s) return;
+
+  const apSt = (typeof cmdState !== "undefined" && cmdState.lastAutopilotState) ? cmdState.lastAutopilotState : null;
+  const apMode = String((apSt && apSt.state) || "IDLE").toUpperCase();
+  const isHeatingMode = apMode === "HEATING_SYNC" || apMode === "PUFFER_DRAIN";
+  const cronMin = (apSt && apSt.current_cron_interval_min) ? Number(apSt.current_cron_interval_min) : 15;
+  const staleThresholdMin = isHeatingMode ? Math.max(10, cronMin * 3) : (apMode === "ARMED" ? 20 : Math.max(25, cronMin * 2));
+
+  let ageMin = null;
+  if (s.timestamp_utc) {
+    const tsMs = new Date(s.timestamp_utc).getTime();
+    if (!isNaN(tsMs) && tsMs > 0) ageMin = Math.round((Date.now() - tsMs) / 60000);
+  }
+
+  let latestFrozen = false;
+  if (typeof window.markFrozenBlackoutSamples === "function" && Array.isArray(state.samples) && state.samples.length) {
+    const tail = state.samples.slice(-12);
+    const flags = window.markFrozenBlackoutSamples(tail);
+    latestFrozen = Boolean(flags[flags.length - 1]);
+  }
+
+  const viessOff = s.viessmann_ok === false || String(s.compressor_phase || "").toLowerCase() === "unreachable" || (apSt && apSt.comm_status === "offline");
+  const bticinoOff = s.bticino_ok === false;
+  const isStaleAge = ageMin !== null && ageMin > staleThresholdMin;
+  const isOffline = viessOff || latestFrozen || isStaleAge || bticinoOff;
+
+  if (dot && !state.isSyncing) {
+    dot.className = `status-dot ${isOffline ? "offline" : "active"}`;
+  }
+
+  if (!banner) return;
+  if (!isOffline) {
+    banner.style.display = "none";
+    banner.textContent = "";
+    return;
+  }
+
+  const reasons = [];
+  if (viessOff) reasons.push("Viessmann ViCare non raggiungibile (possibile calo router/uplink)");
+  if (bticinoOff) reasons.push("Termostato BTicino non raggiungibile");
+  if (latestFrozen && !viessOff) reasons.push("Dati gateway bloccati (snapshot congelato)");
+  if (isStaleAge) reasons.push(`Nessun campione recente da ${ageMin} min`);
+
+  banner.style.display = "flex";
+  banner.innerHTML = `<span>📡 <strong>Connettività / Cloud Offline:</strong> ${reasons.join(" · ")}. L'Autopilota mantiene lo stato attuale in sicurezza.</span>`;
+}
+window.updateConnectionHealthUI = updateConnectionHealthUI;
 
 function updateUI() {
   if (!state.latestSample) return;
@@ -599,7 +695,8 @@ function updateUI() {
   // 4. Update Sonde Details Table
   renderDetailedSondeList(s);
 
-  // 6. Header Status Timestamp
+  // 5. Connection Health & Header Status Timestamp
+  updateConnectionHealthUI(s);
   const lastUpdateSpan = document.getElementById("lastUpdateText");
   if (lastUpdateSpan && s.timestamp_utc) {
     const d = new Date(s.timestamp_utc);
@@ -633,8 +730,18 @@ function renderDetailedSondeList(s) {
   const hasLoadClasses = lcVals.some(v => v != null);
   const lcStr = hasLoadClasses ? lcVals.map(v => `${v != null ? Math.round(v) : "-"}h`).join(" / ") : "--";
   const wo1cEv = (apSt && Array.isArray(apSt.recent_wo1c_events) && apSt.recent_wo1c_events.length)
-    ? apSt.recent_wo1c_events.slice(0, 2).map(e => `${e.actor}: ${e.desc}`).join(" · ")
+    ? apSt.recent_wo1c_events.slice(0, 2).map(e => {
+        const hhmm = e.ts ? String(e.ts).slice(11, 16) : "";
+        return `${hhmm ? `[${hhmm}] ` : ""}${e.actor}: ${e.desc}`;
+      }).join(" · ")
     : "Nessun evento recente";
+  const compIsRunning = s.compressor_active === 1 || (Number(s.compressor_modulation_percent) || 0) > 0;
+  const p1Running = (Number(s.primary_pump_rotation_percent) || 0) > 0;
+  const frostRaw = String(s.frost_protection_status || "off").toLowerCase();
+  const frostLabel = frostRaw === "on"
+    ? ((compIsRunning || p1Running) ? "ATTIVO (POMPA/PDC)" : "SORVEGLIANZA (<2°C)")
+    : frostRaw.toUpperCase();
+  const frostColor = (frostRaw === "on" && (compIsRunning || p1Running)) ? "#f59e0b" : "#94a3b8";
 
   const items = [
     { label: "Temperatura Esterna (Sonda PdC)", val: s.external_temp_c, unit: "°C", color: "#38bdf8" },
@@ -662,7 +769,7 @@ function renderDetailedSondeList(s) {
     { label: "Fase Compressore / Defrost", val: (s.compressor_phase || "off").toUpperCase(), unit: "", color: String(s.compressor_phase || "").includes("defrost") ? "#38bdf8" : "#cbd5e1" },
     { label: "Errori Attivi Centralina WO1C (d6)", val: errD6 === 0 ? "0 (Nessun Guasto)" : `${errD6} ATTIVI`, unit: "", color: errD6 === 0 ? "#10b981" : "#ef4444" },
     { label: "Ultimi Eventi Attuatori WO1C", val: wo1cEv, unit: "", color: "#cbd5e1" },
-    { label: "Antigelo Hardware WO1C", val: (s.frost_protection_status || "off").toUpperCase(), unit: "", color: s.frost_protection_status === "on" ? "#f59e0b" : "#94a3b8" },
+    { label: "Antigelo Hardware WO1C", val: frostLabel, unit: "", color: frostColor },
     {
       label: "Resistenza Backup (Oggi / Tot S1·S2)",
       val: (s.heating_rod_level1_s != null || s.heating_rod_level2_s != null)

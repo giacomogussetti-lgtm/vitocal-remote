@@ -482,7 +482,7 @@ def score_hourly_cop(
     """
     scored: list[dict[str, Any]] = []
 
-    for rec in hourly_records:
+    for idx_h, rec in enumerate(hourly_records):
         raw_t = rec.get("temp_raw_c")
         if raw_t is None:
             continue
@@ -493,12 +493,14 @@ def score_hourly_cop(
         solar = float(rec.get("solar_wm2") or 0.0)
         wmo = int(rec.get("wmo_code") or 0)
 
-        # EN 14511 Vitocal 111.A16 Carnot-pinch COP with pressure-ratio efficiency decay:
-        # A7/W35 dry=4.36, A2/W35@85%RH net=3.32, A-7/W35 net~2.79 (EN14511: 4.37, 3.32, 2.72)
-        # Upper clamp raised to 6.0 so low radiant LWT (~23.5 C) preserves OAT sensitivity between +3 and +7 C.
-        lift_pinch = max(14.0, (float(lwt_ref_c) - t_corr) + 8.0)
-        eta_comp = max(0.38, min(0.51, 0.505 - 0.0025 * max(0.0, lift_pinch - 36.0)))
-        cop_dry = max(1.7, min(6.0, eta_comp * ((float(lwt_ref_c) + 276.15) / lift_pinch)))
+        # EN 14511 Vitocal 111.A16 Carnot-pinch COP with low-lift auxiliary/defrost realism:
+        # Preserves W35 checkpoints (A7/W35=4.36, A2/W35=3.36, A-7/W35=2.78) while scaling low-LWT
+        # efficiency realistically (at W24.5 / +2C / 85%RH -> ~3.6-3.8 COP net instead of unrealistic 5.1).
+        lift_pinch = max(16.0, (float(lwt_ref_c) - t_corr) + 8.0)
+        eta_base = max(0.38, min(0.51, 0.505 - 0.0025 * max(0.0, lift_pinch - 36.0)))
+        low_lwt_factor = min(1.0, 0.87 + 0.13 * max(0.0, (float(lwt_ref_c) - 22.0) / 13.0))
+        eta_comp = eta_base * low_lwt_factor
+        cop_dry = max(1.7, min(5.4, eta_comp * ((float(lwt_ref_c) + 276.15) / lift_pinch)))
 
         t_evap = t_corr - T_EVAP_OFFSET_K
         if t_evap < 0.0:
@@ -518,6 +520,23 @@ def score_hourly_cop(
         else:
             frost_base = 0.0
 
+        # Post-frost overnight residual penalty on early morning hours (07:00-10:59) after sub-+1C nights
+        residual_frost = 0.0
+        t_loc = str(rec.get("time_local") or "")
+        if len(t_loc) >= 13 and t_loc[11:13].isdigit():
+            hh_slot = int(t_loc[11:13])
+            if 7 <= hh_slot <= 10:
+                date_slot = t_loc[:10]
+                prev_night_cold = any(
+                    str(hourly_records[k].get("time_local") or "").startswith(date_slot)
+                    and str(hourly_records[k].get("time_local") or "")[11:13].isdigit()
+                    and 0 <= int(str(hourly_records[k].get("time_local"))[11:13]) <= 8
+                    and float(hourly_records[k].get("temp_raw_c") or 9.0) <= 1.0
+                    for k in range(max(0, idx_h - 8), idx_h)
+                )
+                if prev_night_cold:
+                    residual_frost = max(0.0, 0.09 - 0.025 * (hh_slot - 7))
+
         # Continuous precipitation penalty (wet snow vs light liquid rain, zero binary cliff)
         if snow > 0.0 or (precip > 0.0 and t_corr <= 1.2):
             precip_loss = min(0.09, 0.05 * snow + 0.025 * min(3.0, precip))
@@ -526,7 +545,7 @@ def score_hourly_cop(
         else:
             precip_loss = 0.0
 
-        frost_loss_frac = min(0.26, float(frost_penalty_scale) * (frost_base + precip_loss))
+        frost_loss_frac = min(0.28, float(frost_penalty_scale) * (frost_base + precip_loss + residual_frost))
         solar_bonus = min(0.05, (max(0.0, solar) / 500.0) * 0.05) if solar > 100.0 else 0.0
         cop_net = round(cop_dry * (1.0 - frost_loss_frac) * (1.0 + solar_bonus), 2)
 
@@ -585,8 +604,8 @@ def find_best_window_for_date(
     """
     static_start = str(cfg.get("cop_window_start") or "11:00")
     static_end = str(cfg.get("cop_window_end") or "16:00")
-    search_start_h = _hhmm_to_min(str(cfg.get("weather_search_start") or "09:00")) // 60
-    search_end_h = _hhmm_to_min(str(cfg.get("weather_search_end") or "18:00")) // 60
+    search_start_h = _hhmm_to_min(str(cfg.get("weather_search_start") or "11:00")) // 60
+    search_end_h = _hhmm_to_min(str(cfg.get("weather_search_end") or "17:00")) // 60
     win_hours = max(1, min(9, int(cfg.get("weather_window_hours") or 5)))
     min_gain = float(cfg.get("weather_min_cop_gain") if cfg.get("weather_min_cop_gain") is not None else 0.08)
     dynamic_enabled = bool(cfg.get("weather_dynamic_window_enabled", True))
@@ -814,7 +833,7 @@ def evaluate_weather_plan(
 
     cur_min = now_local.hour * 60 + now_local.minute
     win_hours = max(1, min(9, int(cfg.get("weather_window_hours") or 5)))
-    search_start_h = _hhmm_to_min(str(cfg.get("weather_search_start") or "09:00")) // 60
+    search_start_h = _hhmm_to_min(str(cfg.get("weather_search_start") or "11:00")) // 60
     static_start_h = _hhmm_to_min(static_start) // 60
     min_gain = float(cfg.get("weather_min_cop_gain") if cfg.get("weather_min_cop_gain") is not None else 0.08)
     lock_before_min = int(cfg.get("window_lock_before_start_minutes") or 90)
@@ -828,6 +847,27 @@ def evaluate_weather_plan(
             if dt_s is not None and dt_s.strftime("%Y-%m-%d") == today_str and h0 <= dt_s.hour < h1:
                 vals.append(float(s["cop_net"]))
         return round(sum(vals) / len(vals), 2) if vals else None
+
+    def _window_summary_for_span(w_start: str, w_end: str, base_win: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+        if not base_win or (base_win.get("start_hhmm") == w_start and base_win.get("end_hhmm") == w_end):
+            return base_win
+        h0 = _hhmm_to_min(w_start) // 60
+        h1 = max(h0 + 1, (_hhmm_to_min(w_end) + 59) // 60)
+        slots = [
+            s for s in scored
+            for dt_s in [_parse_local_hour(s["time_local"], rome_tz)]
+            if dt_s is not None and dt_s.strftime("%Y-%m-%d") == today_str and h0 <= dt_s.hour < h1
+        ]
+        if not slots:
+            return base_win
+        blk = _summarize_block(slots, w_start, w_end)
+        st_cop = base_win.get("static_cop_net") or blk["avg_cop_net"]
+        return {
+            **base_win,
+            **blk,
+            "cop_gain_vs_static": round(blk["avg_cop_net"] - float(st_cop), 2),
+            "is_dynamic_shifted": (w_start != base_win.get("static_start_hhmm") or w_end != base_win.get("static_end_hhmm")),
+        }
 
     window_locked = False
     was_postponed_now = False
@@ -874,7 +914,7 @@ def evaluate_weather_plan(
         comm_start = st.get("committed_window_start")
         comm_end = st.get("committed_window_end")
         postponed_today = (st.get("window_postponed_date") == today_str)
-        if comm_date == today_str and comm_start and comm_end:
+        if cur_state != "IDLE" and comm_date == today_str and comm_start and comm_end and _hhmm_to_min(str(comm_start)) >= (search_start_h * 60):
             comm_start_min = _hhmm_to_min(str(comm_start))
             eff_start_min_cand = _hhmm_to_min(eff_start)
             if cur_min >= (comm_start_min - lock_before_min):
@@ -907,6 +947,8 @@ def evaluate_weather_plan(
     eff_end_min = _hhmm_to_min(eff_end)
     in_window_now = eff_start_min <= cur_min <= eff_end_min
     remaining_min = max(0, eff_end_min - cur_min) if in_window_now else 0
+    next_target_day = "tomorrow" if cur_min >= eff_end_min else "today"
+    today_win = _window_summary_for_span(eff_start, eff_end, today_win)
 
     # Decision evaluation
     short_cycle_action = "normal"
@@ -1025,6 +1067,8 @@ def evaluate_weather_plan(
         decision_summary = f"🌤️ Rinvio conveniente a domani {tom_start_hhmm} (COP {tomorrow_win['avg_cop_net']:.2f} vs {today_win['avg_cop_net']:.2f})"
     elif in_window_now:
         decision_summary = f"☀️ In finestra COP attiva ({eff_start}–{eff_end}, restano {remaining_min}m)"
+    elif next_target_day == "tomorrow" and tomorrow_win:
+        decision_summary = f"🌙 Finestra odierna terminata: prossimo target Domani {tomorrow_win['start_hhmm']}–{tomorrow_win['end_hhmm']} (attesa T ≤ {t_min:.1f}°C o emergenza ≤ {t_emerg:.1f}°C)"
     else:
         decision_summary = f"🕒 Fuori finestra ({eff_start}–{eff_end}): attesa ora migliore o emergenza ≤ {t_emerg:.1f}°C"
 
@@ -1164,6 +1208,7 @@ def evaluate_weather_plan(
         "committed_window_start": eff_start,
         "committed_window_end": eff_end,
         "in_window_now": in_window_now,
+        "next_target_day": next_target_day,
         "remaining_window_min": remaining_min,
         "next_hour_cop_net": next_hour_cop_net,
         "next_hour_label": next_hour_label,

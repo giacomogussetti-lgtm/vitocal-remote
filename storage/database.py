@@ -80,6 +80,9 @@ class DatabaseManager:
                 ("load_class_3_h", "REAL"),
                 ("load_class_4_h", "REAL"),
                 ("load_class_5_h", "REAL"),
+                ("viessmann_ok", "INTEGER"),
+                ("bticino_ok", "INTEGER"),
+                ("stale_fallback", "INTEGER"),
             ]
             cursor.execute("PRAGMA table_info(telemetry_samples);")
             existing_cols = {row["name"] for row in cursor.fetchall()}

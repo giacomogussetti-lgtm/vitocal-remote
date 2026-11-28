@@ -2712,3 +2712,164 @@ nav.bottom-nav {
   font-size: 0.61rem;
   color: #94a3b8;
 }
+
+/* ============================================================= */
+/* VITOCAL v24: OFFLINE BANNER, CHART OFF BAR & 5-TAB CLEANUP    */
+/* ============================================================= */
+
+.status-dot.offline {
+  background: #ef4444;
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.85);
+}
+
+.comm-offline-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(127, 29, 29, 0.45);
+  border: 1px solid rgba(248, 113, 113, 0.55);
+  border-left: 4px solid #ef4444;
+  color: #fecaca;
+  border-radius: 10px;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  font-size: 0.76rem;
+  line-height: 1.35;
+}
+
+.chart-off-margin-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(51, 65, 85, 0.85);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-off-margin-strip.state-green {
+  border-color: rgba(16, 185, 129, 0.48);
+}
+
+.chart-off-margin-strip.state-amber {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: rgba(69, 26, 3, 0.25);
+}
+
+.chart-off-margin-strip.state-red {
+  border-color: rgba(239, 68, 68, 0.65);
+  background: rgba(127, 29, 29, 0.28);
+}
+
+.chart-off-margin-strip.state-offline {
+  border-color: rgba(148, 163, 184, 0.5);
+  background: rgba(51, 65, 85, 0.25);
+}
+
+.chart-off-margin-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.chart-off-margin-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+
+.chart-off-margin-val {
+  font-size: 0.82rem;
+  font-weight: 800;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.9);
+  color: #f8fafc;
+}
+
+.chart-off-margin-strip.state-green .chart-off-margin-val { color: #34d399; }
+.chart-off-margin-strip.state-amber .chart-off-margin-val { color: #fbbf24; }
+.chart-off-margin-strip.state-red .chart-off-margin-val { color: #f87171; }
+.chart-off-margin-strip.state-offline .chart-off-margin-val { color: #cbd5e1; }
+
+.chart-off-margin-detail {
+  font-size: 0.68rem;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chart-off-margin-track {
+  position: relative;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.9);
+  overflow: hidden;
+}
+
+.chart-off-margin-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #10b981 0%, #f59e0b 65%, #ef4444 100%);
+  transition: width 0.12s ease-out;
+}
+
+.ap-param-group-title {
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #7dd3fc;
+  margin: 12px 0 6px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.2);
+}
+
+.manual-section-card {
+  border-top: 1px solid rgba(51, 65, 85, 0.6);
+  padding-top: 8px;
+  margin-top: 8px;
+}
+
+.manual-section-card:first-of-type {
+  border-top: none;
+  padding-top: 0;
+  margin-top: 4px;
+}
+
+.manual-section-summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 4px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #e2e8f0;
+  user-select: none;
+}
+
+.manual-section-summary::-webkit-details-marker {
+  display: none;
+}
+
+.manual-section-body {
+  padding: 6px 2px 6px;
+}
+
+#settingsModal .modal-card {
+  max-height: 86vh;
+  overflow-y: auto;
+  width: min(94vw, 500px);
+}

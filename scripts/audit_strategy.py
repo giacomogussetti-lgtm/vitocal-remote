@@ -21,6 +21,7 @@ sys.path.insert(0, str(BASE_DIR))
 
 from config import Config
 from api.viessmann import compute_wo1c_lwt
+from storage.analytics import analyze_telemetry_period, mark_frozen_blackout_samples
 
 CET = timezone(timedelta(hours=1))
 
@@ -31,36 +32,53 @@ def eval_wo1c_7209_sample(
     prev_samples: list[tuple[datetime, dict[str, Any]]],
 ) -> dict[str, Any]:
     """
-    Python mirror of PWA v22/v23 computeWo1cCutoffMargin for automated post-cycle auditing.
-    Returns {mode, tone, pct, margin_buf, margin_ewt, delta_buf, delta_ewt}.
+    Python mirror of PWA v24 3-condition AND-gate computeWo1cCutoffMargin:
+      WO1C trips pause (7209) only when ALL THREE converge while pushing:
+        1) LWT >= Tgt_eff + 3.85 K
+        2) BUF >= Tgt_eff + 2.20 K (and rising / Mod >= 60%)
+        3) EWT >= Tgt_eff - 0.35 K (bottom absorbing limit)
+    Returns {mode, tone, pct, margin_off_c, margin_buf, margin_ewt, margin_lwt}.
     """
     prog = str(s.get("active_program") or "standby").lower()
     phase = str(s.get("compressor_phase") or "off").lower()
     mod = float(s.get("compressor_modulation_percent") or 0.0)
     comp = (s.get("compressor_active") == 1) or (mod > 0.0)
+    if s.get("viessmann_ok") is False or phase == "unreachable":
+        return {"mode": "offline", "tone": "idle", "pct": 0, "margin_off_c": None, "margin_buf": None, "margin_ewt": None}
     if not comp and prog == "standby":
-        return {"mode": "standby", "tone": "idle", "pct": 0, "margin_buf": None, "margin_ewt": None}
+        return {"mode": "standby", "tone": "idle", "pct": 0, "margin_off_c": None, "margin_buf": None, "margin_ewt": None}
     if "defrost" in phase:
-        return {"mode": "defrost", "tone": "defrost", "pct": 0, "margin_buf": None, "margin_ewt": None}
+        return {"mode": "defrost", "tone": "defrost", "pct": 0, "margin_off_c": None, "margin_buf": None, "margin_ewt": None}
     if not comp and prog != "standby":
-        return {"mode": "pause", "tone": "pause", "pct": 0, "margin_buf": None, "margin_ewt": None}
+        return {"mode": "pause", "tone": "pause", "pct": 0, "margin_off_c": None, "margin_buf": None, "margin_ewt": None}
 
+    lwt = float(s["pdc_supply_temp_c"]) if s.get("pdc_supply_temp_c") is not None else None
     buf = float(s["buffer_temp_c"]) if s.get("buffer_temp_c") is not None else None
     ewt = float(s["pdc_return_temp_c"]) if s.get("pdc_return_temp_c") is not None else None
-    tgt = float(s["target_supply_temp_c"]) if s.get("target_supply_temp_c") is not None else None
-    if tgt is None and s.get("external_temp_c") is not None:
-        sp = s.get("reduced_setpoint_c") if prog == "reduced" else s.get("normal_setpoint_c")
-        if sp is not None:
-            tgt = compute_wo1c_lwt(
-                float(s["external_temp_c"]),
-                float(sp),
-                float(s.get("heating_curve_slope") or 0.6),
-                float(s.get("heating_curve_shift") or 0.0),
-            )
-    if buf is None or tgt is None:
-        return {"mode": "heating", "tone": "safe", "pct": 25, "margin_buf": None, "margin_ewt": None}
 
-    d_buf = None
+    def _tgt_of(rec: dict[str, Any]) -> Optional[float]:
+        if rec.get("target_supply_temp_c") is not None:
+            return float(rec["target_supply_temp_c"])
+        if rec.get("external_temp_c") is not None:
+            p = str(rec.get("active_program") or "standby").lower()
+            sp = rec.get("reduced_setpoint_c") if p == "reduced" else rec.get("normal_setpoint_c")
+            if sp is not None:
+                return compute_wo1c_lwt(
+                    float(rec["external_temp_c"]),
+                    float(sp),
+                    float(rec.get("heating_curve_slope") or 0.6),
+                    float(rec.get("heating_curve_shift") or 0.0),
+                )
+        return None
+
+    tgt_inst = _tgt_of(s)
+    prev_tgts = [t for _, ps in prev_samples for t in [_tgt_of(ps)] if t is not None]
+    tgt_eff = (0.45 * tgt_inst + 0.55 * (sum(prev_tgts) / len(prev_tgts))) if (tgt_inst is not None and prev_tgts) else tgt_inst
+
+    if buf is None or tgt_eff is None:
+        return {"mode": "heating", "tone": "safe", "pct": 25, "margin_off_c": None, "margin_buf": None, "margin_ewt": None}
+
+    d_buf = 0.0
     for p_dt, p_s in reversed(prev_samples):
         dt_m = (dt - p_dt).total_seconds() / 60.0
         if 2.5 <= dt_m <= 12.0:
@@ -70,27 +88,42 @@ def eval_wo1c_7209_sample(
         if dt_m > 12.0:
             break
 
-    delta_buf = buf - tgt
-    mb = (tgt + 2.5) - buf
-    me = (tgt - ewt) if ewt is not None else None
-    sb = max(0.0, min(1.0, (buf - (tgt - 0.5)) / 3.0))
-    se = max(0.0, min(1.0, (ewt - (tgt - 2.5)) / 2.5)) if ewt is not None else (sb * 0.85)
-    sf = 0.50 * sb + 0.50 * se
-    pi_push = (delta_buf > 0.6 and mod >= 68.0 and (d_buf is None or d_buf > 0.04))
-    if pi_push:
-        sf = min(1.0, sf + 0.10)
-    if me is not None and me > 0.35:
-        sf = min(sf, 0.78)
-    if mb <= 0.8 and (me is None or me <= 0.30):
-        sf = max(sf, 0.88)
-    pct = int(round(max(0.04, min(1.0, sf)) * 100))
-    if pct >= 85 or (mb <= 0.8 and (me is None or me <= 0.30)):
+    ceil_lwt = tgt_eff + 3.85
+    ceil_buf = tgt_eff + 2.20
+    ceil_ewt = tgt_eff - 0.35
+
+    rem_lwt = (ceil_lwt - lwt) if lwt is not None else (ceil_buf - buf)
+    rem_buf = ceil_buf - buf
+    rem_ewt = (ceil_ewt - ewt) if ewt is not None else rem_buf
+    margin_off_c = round(max(0.0, rem_lwt, rem_buf, rem_ewt), 1)
+
+    s_lwt = max(0.0, min(1.0, ((lwt - (tgt_eff + 1.0)) / 2.85))) if lwt is not None else 0.0
+    s_buf = max(0.0, min(1.0, (buf - (tgt_eff - 0.2)) / 2.40))
+    s_ewt = max(0.0, min(1.0, ((ewt - (tgt_eff - 2.1)) / 1.75))) if ewt is not None else s_buf
+    sat = 0.72 * min(s_lwt, s_buf, s_ewt) + 0.28 * ((s_lwt + s_buf + s_ewt) / 3.0)
+
+    if d_buf <= -0.02 or mod <= 52.0:
+        sat = min(sat, 0.68)
+        margin_off_c = max(margin_off_c, 0.8)
+    elif d_buf > 0.12 and mod >= 60.0 and rem_lwt <= 0.30 and rem_buf <= 0.40 and rem_ewt <= 0.35:
+        sat = max(sat, 0.88)
+
+    pct = int(round(max(0.05, min(1.0, sat)) * 100))
+    if pct >= 85 or (rem_lwt <= 0.25 and rem_buf <= 0.35 and rem_ewt <= 0.35 and mod >= 60.0):
         tone = "danger"
-    elif pct >= 64 or (mb <= 1.2 and (me is None or me <= 0.8)) or pi_push:
+    elif pct >= 64 or margin_off_c <= 0.8:
         tone = "warn"
     else:
         tone = "safe"
-    return {"mode": "heating", "tone": tone, "pct": pct, "margin_buf": mb, "margin_ewt": me}
+    return {
+        "mode": "heating",
+        "tone": tone,
+        "pct": pct,
+        "margin_off_c": margin_off_c,
+        "margin_buf": rem_buf,
+        "margin_ewt": rem_ewt,
+        "margin_lwt": rem_lwt,
+    }
 
 
 def _parse_ts(ts: Optional[str]) -> Optional[datetime]:
@@ -229,10 +262,22 @@ def main() -> int:
         rod_on_cnt = 0
         print("Resistenza El.  : Contatori non ancora storicizzati nei campioni precedenti.")
 
-    # Defrost episodes (distinct) & BPHE thermal safety margin
+    # Defrost episodes (distinct, excluding blackout clones) & BPHE thermal safety margin
+    blackout_flags = mark_frozen_blackout_samples(window)
+    blackout_spans = []
+    cur_bo = []
+    for wi, flag in enumerate(blackout_flags):
+        if flag:
+            cur_bo.append(window[wi][0])
+        elif cur_bo:
+            blackout_spans.append((cur_bo[0], cur_bo[-1], len(cur_bo)))
+            cur_bo = []
+    if cur_bo:
+        blackout_spans.append((cur_bo[0], cur_bo[-1], len(cur_bo)))
+
     defrost_samples = [
-        (dt, s) for dt, s in window
-        if "defrost" in str(s.get("compressor_phase") or "").lower()
+        window[wi] for wi, (dt, s) in enumerate(window)
+        if not blackout_flags[wi] and "defrost" in str(s.get("compressor_phase") or "").lower()
     ]
     defrost_episodes = []
     cur_def = []
@@ -250,8 +295,8 @@ def main() -> int:
     def_lwt_min = min(def_lwt_mins) if def_lwt_mins else None
     def_buf_min = min(def_buf_mins) if def_buf_mins else None
     frost_samples = [
-        (dt, s) for dt, s in window
-        if str(s.get("frost_protection_status") or "").lower() == "on"
+        window[wi] for wi, (dt, s) in enumerate(window)
+        if not blackout_flags[wi] and str(s.get("frost_protection_status") or "").lower() == "on"
     ]
     bphe_str = (
         f" | BPHE min in defrost: LWT_min={def_lwt_min:.1f}°C, Buf_min={def_buf_min:.1f}°C"
@@ -259,6 +304,12 @@ def main() -> int:
         else ""
     )
     print(f"Defrost / Frost : {len(defrost_episodes)} episodi distinti ({len(defrost_samples)} campioni){bphe_str} | antigelo HW={len(frost_samples)}")
+    if blackout_spans:
+        bo_desc = ", ".join(
+            f"{b0.astimezone(CET).strftime('%d/%m %H:%M')}->{b1.astimezone(CET).strftime('%H:%M')} ({max(1, int((b1 - b0).total_seconds() // 60))}m, {cnt} samp)"
+            for b0, b1, cnt in blackout_spans
+        )
+        print(f"Blackout / Stale: {len(blackout_spans)} episodi esclusi da energia/defrost: {bo_desc}")
 
     # Modes & programs seen
     modes = sorted({str(s.get("active_mode")) for _, s in window if s.get("active_mode")})
@@ -267,20 +318,21 @@ def main() -> int:
 
     # Calibrated energy consumption summary via storage.analytics
     try:
-        from storage.analytics import analyze_telemetry_period
-        an = analyze_telemetry_period([s for _, s in window], period_hours=args.hours)
+        an = analyze_telemetry_period([s for _, s in window], hours_requested=args.hours)
         co = an.get("consumption", {})
         print(
             f"Consumi Stimati : {co.get('total_elec_kwh', 0):.2f} kWh_e (~{co.get('estimated_cost_eur', 0):.2f} EUR) "
             f"| Resa netta={co.get('total_thermal_net_kwh', 0):.1f} kWh_t | COP netto={co.get('avg_cop', '--')}"
         )
-    except Exception:
-        pass
+    except Exception as e:
+        print(f"[!] Errore analytics: {e}")
 
-    # Cycle breakdown (filtering out single empty Viessmann poll glitches)
+    # Cycle breakdown (filtering out single empty polls & blackout clones)
     cycles = []
     cur_cycle = []
-    for dt, s in window:
+    for wi, (dt, s) in enumerate(window):
+        if blackout_flags[wi]:
+            continue
         v_empty = (
             s.get("pdc_supply_temp_c") is None
             and s.get("buffer_temp_c") is None
@@ -301,7 +353,8 @@ def main() -> int:
     # Precompute 7209 saturation gauge across window for cycle & global audit
     gauge_by_ts: dict[datetime, dict[str, Any]] = {}
     for w_i, (dt_w, s_w) in enumerate(window):
-        gauge_by_ts[dt_w] = eval_wo1c_7209_sample(dt_w, s_w, window[max(0, w_i - 16):w_i])
+        prev_slice = [window[k] for k in range(max(0, w_i - 25), w_i) if not blackout_flags[k]]
+        gauge_by_ts[dt_w] = eval_wo1c_7209_sample(dt_w, s_w, prev_slice) if not blackout_flags[w_i] else {"mode": "offline", "tone": "idle", "pct": 0}
 
     print(f"\n--- DETTAGLIO CICLI COMPRESSORE ({len(cycles)} rilevati) ---")
     short_with_gf = 0

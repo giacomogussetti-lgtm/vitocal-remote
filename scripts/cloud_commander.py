@@ -645,11 +645,14 @@ def execute_command(
                 raise ValueError("t_max_c deve essere maggiore di t_min_c.")
             saved_cfg = save_config(cfg)
 
-            # Configure hardware fail-safes immediately on both devices
+            # Configure hardware fail-safes immediately on both devices (include +10 min WO1C clock drift buffer)
+            from scripts.autopilot import _hhmm_to_minutes, _round_hhmm_10m
+            end_hw_min = min(23 * 60 + 50, _hhmm_to_minutes(str(saved_cfg["cop_window_end"])) + 10)
+            end_hw_hhmm = _round_hhmm_10m(f"{end_hw_min // 60:02d}:{end_hw_min % 60:02d}", round_up=True)
             ok_s, msg_s = v_conn.set_heating_schedule_simple(
                 days=["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
                 start=str(saved_cfg["cop_window_start"]),
-                end=str(saved_cfg["cop_window_end"]),
+                end=end_hw_hhmm,
                 mode="reduced",
                 clear=False,
             )

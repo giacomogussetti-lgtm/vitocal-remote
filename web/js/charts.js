@@ -169,6 +169,26 @@ const CHANNEL_DEFS = [
     keywords: "target lwt curva climatica setpoint mandata",
     computed: (s) => computeVitocalTargetLwt(s, false),
   },
+  {
+    key: "_wo1c_off_ceiling_c",
+    label: "Soglia Stacco OFF",
+    unit: "°C",
+    color: "#fb7185",
+    yAxis: "yTemp",
+    group: "temp",
+    borderDash: [3, 3],
+    borderWidth: 1.9,
+    active: true,
+    defaultInLegend: true,
+    spanGaps: false,
+    keywords: "soglia stacco off anti stacco 7209 tetto mandata target",
+    computed: (s, idx, arr) => {
+      if (typeof computeWo1cCutoffMargin !== "function" || !s) return null;
+      const slice = Array.isArray(arr) ? arr.slice(Math.max(0, idx - 25), idx + 1) : [s];
+      const info = computeWo1cCutoffMargin(s, slice);
+      return (info && info.mode === "heating" && info.ceilLwt != null) ? Number(info.ceilLwt) : null;
+    },
+  },
   { key: "buffer_temp_c", label: "Puffer 200L", unit: "°C", color: "#ff9f0a", yAxis: "yTemp", group: "temp", borderWidth: 2.2, active: true, defaultInLegend: true, keywords: "puffer accumulo inerziale 200l" },
   { key: "indoor_temp_bticino_c", label: "T Casa Corridoio", unit: "°C", color: "#22c55e", yAxis: "yTemp", group: "temp", borderWidth: 2.4, active: true, defaultInLegend: true, keywords: "interna casa corridoio bticino smarther" },
   { key: "external_temp_c", label: "T Esterna OAT", unit: "°C", color: "#00d4ff", yAxis: "yTemp", group: "temp", borderWidth: 2.0, active: true, defaultInLegend: true, keywords: "esterna oat fuori sonda climatica" },
@@ -361,7 +381,7 @@ const CHANNEL_DEFS = [
     keywords: "anti stacco 7209 saturazione margine puffer on off isteresi",
     computed: (s, idx, arr) => {
       if (typeof computeWo1cCutoffMargin !== "function" || !s) return null;
-      const slice = Array.isArray(arr) ? arr.slice(Math.max(0, idx - 14), idx + 1) : [s];
+      const slice = Array.isArray(arr) ? arr.slice(Math.max(0, idx - 25), idx + 1) : [s];
       const info = computeWo1cCutoffMargin(s, slice);
       return (info && info.mode === "heating" && info.pct != null) ? Number(info.pct) : null;
     },
@@ -429,8 +449,8 @@ const CHANNEL_DEFS = [
 })();
 
 const CHART_PRESETS = {
-  thermo: ["pdc_supply_temp_c", "_target_lwt_c", "buffer_temp_c", "indoor_temp_bticino_c", "external_temp_c", "compressor_modulation_percent"],
-  inverter: ["pdc_supply_temp_c", "pdc_return_temp_c", "_target_lwt_c", "_delta_lwt_ewt", "primary_pump_rotation_percent", "compressor_modulation_percent", "hot_gas_pressure_bar", "cop_heating"],
+  thermo: ["pdc_supply_temp_c", "_target_lwt_c", "_wo1c_off_ceiling_c", "buffer_temp_c", "indoor_temp_bticino_c", "external_temp_c", "compressor_modulation_percent"],
+  inverter: ["pdc_supply_temp_c", "pdc_return_temp_c", "_target_lwt_c", "_wo1c_off_ceiling_c", "_delta_lwt_ewt", "primary_pump_rotation_percent", "compressor_modulation_percent", "hot_gas_pressure_bar", "cop_heating"],
   home: ["indoor_temp_bticino_c", "indoor_setpoint_bticino_c", "external_temp_c", "buffer_temp_c", "humidity_percent"],
   all: null,
 };
@@ -515,18 +535,75 @@ function parseSamplesChrono(samples) {
   return list;
 }
 
+function getBlackoutFlags(chronoFiltered) {
+  if (!chronoFiltered || !chronoFiltered.length) return [];
+  const rawSamples = chronoFiltered.map(it => it.sample);
+  if (typeof window.markFrozenBlackoutSamples === "function") {
+    return window.markFrozenBlackoutSamples(rawSamples);
+  }
+  return rawSamples.map(s => Boolean(
+    s && (
+      s.viessmann_ok === false ||
+      String(s.compressor_phase || "").toLowerCase() === "unreachable"
+    )
+  ));
+}
+
+function buildOfflineRuns(chronoFiltered, blackoutFlags) {
+  const runs = [];
+  if (!chronoFiltered || !chronoFiltered.length || !blackoutFlags) return runs;
+  let cur = null;
+  const maxGapMs = 20 * 60 * 1000;
+  for (let i = 0; i < chronoFiltered.length; i++) {
+    const ts = chronoFiltered[i].ts;
+    const isOff = Boolean(blackoutFlags[i]);
+    if (!isOff) {
+      if (cur) {
+        runs.push(cur);
+        cur = null;
+      }
+      continue;
+    }
+    if (cur && (ts - cur.endTs) <= maxGapMs) {
+      cur.endTs = ts;
+      cur.endIdx = i;
+    } else {
+      if (cur) runs.push(cur);
+      cur = { startTs: ts, endTs: ts, startIdx: i, endIdx: i, segStart: ts, segEnd: ts, durationMin: 0 };
+    }
+  }
+  if (cur) runs.push(cur);
+  for (let i = 0; i < runs.length; i++) {
+    const r = runs[i];
+    if (r.startIdx > 0 && (r.startTs - chronoFiltered[r.startIdx - 1].ts) <= maxGapMs) {
+      r.segStart = (chronoFiltered[r.startIdx - 1].ts + r.startTs) / 2;
+    }
+    if (r.endIdx + 1 < chronoFiltered.length && (chronoFiltered[r.endIdx + 1].ts - r.endTs) <= maxGapMs) {
+      r.segEnd = (r.endTs + chronoFiltered[r.endIdx + 1].ts) / 2;
+    }
+    r.durationMin = Math.max(1, Math.round((r.segEnd - r.segStart) / 60000));
+  }
+  return runs;
+}
+
 /**
  * Classifies each sample into 0=Standby, 1=Solo PdC, 2=Solo Grundfos, 3=PdC+Grundfos,
  * smoothing isolated single-sample nulls and transient cloud glitches (e.g. Viessmann empty
  * poll with all sensors null, or BTicino Wi-Fi sleep code 6 logging GF=0 while SP >> T_in).
+ * Blackout/frozen fallback samples are kept strictly neutral (state=0) so offline bands render cleanly.
  */
-function classifyActivityStates(chronoFiltered) {
+function classifyActivityStates(chronoFiltered, blackoutFlags) {
   const n = chronoFiltered.length;
-  const raw = chronoFiltered.map(({ sample, ts }) => {
+  const bo = Array.isArray(blackoutFlags) ? blackoutFlags : getBlackoutFlags(chronoFiltered);
+  const raw = chronoFiltered.map(({ sample, ts }, idx) => {
+    if (bo[idx]) {
+      return { ts, compOn: false, gfOn: false, btDemanding: false, offline: true };
+    }
     const viessmannCorrupted =
-      sample.pdc_supply_temp_c == null &&
-      sample.active_program == null &&
-      sample.compressor_modulation_percent == null;
+      sample.viessmann_ok === false ||
+      (sample.pdc_supply_temp_c == null &&
+       sample.active_program == null &&
+       sample.compressor_modulation_percent == null);
     const compKnown = !viessmannCorrupted && (sample.compressor_active != null || sample.compressor_modulation_percent != null);
     const compOn = compKnown ? (sample.compressor_active === 1 || (Number(sample.compressor_modulation_percent) || 0) > 0) : null;
     const gfKnown = sample.grundfos_pump_active != null;
@@ -535,12 +612,15 @@ function classifyActivityStates(chronoFiltered) {
       sample.indoor_setpoint_bticino_c != null &&
       sample.indoor_temp_bticino_c != null &&
       Number(sample.indoor_setpoint_bticino_c) >= Number(sample.indoor_temp_bticino_c) + 1.5;
-    return { ts, compOn, gfOn, btDemanding };
+    return { ts, compOn, gfOn, btDemanding, offline: false };
   });
 
   const maxNeighborSpan = 20 * 60 * 1000;
   const maxGlitchSpan = 6 * 60 * 1000;
   return raw.map((item, i) => {
+    if (item.offline) {
+      return { ts: item.ts, state: 0, comp: false, gf: false, offline: true };
+    }
     let comp = item.compOn;
     if (comp === null) {
       comp = (i > 0 && i < n - 1 && (raw[i + 1].ts - raw[i - 1].ts) <= maxNeighborSpan && raw[i - 1].compOn === true && raw[i + 1].compOn === true);
@@ -561,7 +641,7 @@ function classifyActivityStates(chronoFiltered) {
       gf = true;
     }
     const state = (comp ? 1 : 0) + (gf ? 2 : 0);
-    return { ts: item.ts, state, comp: Boolean(comp), gf: Boolean(gf) };
+    return { ts: item.ts, state, comp: Boolean(comp), gf: Boolean(gf), offline: false };
   });
 }
 
@@ -774,11 +854,19 @@ function detectSetpointCutoffEvents(chronoFiltered, states) {
   return events;
 }
 
-function detectDefrostEvents(chronoFiltered) {
+function detectDefrostEvents(chronoFiltered, blackoutFlags) {
   const episodes = [];
   if (!chronoFiltered || !chronoFiltered.length) return episodes;
+  const bo = Array.isArray(blackoutFlags) ? blackoutFlags : getBlackoutFlags(chronoFiltered);
   let cur = null;
   for (let i = 0; i < chronoFiltered.length; i++) {
+    if (bo[i]) {
+      if (cur) {
+        episodes.push(cur);
+        cur = null;
+      }
+      continue;
+    }
     const phase = String(chronoFiltered[i].sample.compressor_phase || "").toLowerCase();
     const ts = chronoFiltered[i].ts;
     if (phase.includes("defrost")) {
@@ -822,10 +910,11 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
 const activityBandsPlugin = {
   id: "activityBands",
   beforeDatasetsDraw(chart) {
-    const runs = chart._activityRuns;
+    const runs = chart._activityRuns || [];
+    const offlineRuns = chart._offlineRuns || [];
     const area = chart.chartArea;
     const xScale = chart.scales && chart.scales.x;
-    if (!runs || !runs.length || !area || !xScale) return;
+    if ((!runs.length && !offlineRuns.length) || !area || !xScale) return;
 
     const ctx = chart.ctx;
     const viewMin = xScale.min;
@@ -898,6 +987,45 @@ const activityBandsPlugin = {
         ctx.stroke();
 
         ctx.fillStyle = "#f8fafc";
+        ctx.fillText(pillText, cx, py + ph / 2 + 0.5);
+      }
+    }
+
+    // Blackout / Offline cloud intervals
+    for (let i = 0; i < offlineRuns.length; i++) {
+      const r = offlineRuns[i];
+      if (r.segEnd < viewMin || r.segStart > viewMax) continue;
+      let x1 = xScale.getPixelForValue(r.segStart);
+      let x2 = xScale.getPixelForValue(r.segEnd);
+      if (x2 - x1 < 4) {
+        const mid = (x1 + x2) / 2;
+        x1 = mid - 2;
+        x2 = mid + 2;
+      }
+      const w = x2 - x1;
+      ctx.fillStyle = "rgba(100, 116, 139, 0.14)";
+      ctx.fillRect(x1, area.top, w, area.bottom - area.top);
+
+      ctx.fillStyle = "rgba(148, 163, 184, 0.65)";
+      ctx.fillRect(x1, area.top, w, 6);
+
+      const visLeft = Math.max(area.left + 2, x1);
+      const visRight = Math.min(area.right - 2, x2);
+      const visW = visRight - visLeft;
+      const pillText = `📡 Offline ${formatDurationCompact(r.durationMin)}`;
+      const pillW = ctx.measureText(pillText).width + 12;
+      if (visW >= Math.max(48, pillW + 8)) {
+        const cx = (visLeft + visRight) / 2;
+        const px = cx - pillW / 2;
+        const py = area.top + 8;
+        const ph = 16;
+        drawRoundedRect(ctx, px, py, pillW, ph, 5);
+        ctx.fillStyle = "rgba(15, 23, 42, 0.92)";
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.6)";
+        ctx.stroke();
+        ctx.fillStyle = "#cbd5e1";
         ctx.fillText(pillText, cx, py + ph / 2 + 0.5);
       }
     }
@@ -1256,6 +1384,88 @@ function jumpToLastCycle() {
   jumpToCycle("last");
 }
 
+function updateChartOffMarginStrip(entry) {
+  const strip = document.getElementById("chartOffMarginStrip");
+  if (!strip) return;
+  const titleEl = document.getElementById("chartOffMarginTitle");
+  const valueEl = document.getElementById("chartOffMarginValue");
+  const detailEl = document.getElementById("chartOffMarginDetail");
+  const fillEl = document.getElementById("chartOffMarginFill");
+
+  const chrono = (telemetryChart && telemetryChart._activityChrono && telemetryChart._activityChrono.length)
+    ? telemetryChart._activityChrono
+    : parseSamplesChrono(currentSamples);
+  if (!chrono.length || typeof computeWo1cCutoffMargin !== "function") {
+    strip.className = "chart-off-margin-strip state-neutral";
+    if (titleEl) titleEl.textContent = "🛡️ Margine OFF";
+    if (valueEl) valueEl.textContent = "--";
+    if (detailEl) detailEl.textContent = "In attesa telemetria";
+    if (fillEl) fillEl.style.width = "0%";
+    return;
+  }
+
+  let targetEntry = entry;
+  let isInspecting = Boolean(targetEntry && targetEntry.sample);
+  if (!targetEntry) {
+    targetEntry = chrono[chrono.length - 1];
+  }
+  const idx = chrono.indexOf(targetEntry);
+  const startSlice = idx >= 0 ? Math.max(0, idx - 25) : Math.max(0, chrono.length - 26);
+  const endSlice = idx >= 0 ? idx + 1 : chrono.length;
+  const sliceSamples = chrono.slice(startSlice, endSlice).map(it => it.sample);
+  const boFlags = (telemetryChart && telemetryChart._blackoutFlags) ? telemetryChart._blackoutFlags : [];
+  const isOffline = (idx >= 0 && boFlags[idx]) ||
+    targetEntry.sample.viessmann_ok === false ||
+    String(targetEntry.sample.compressor_phase || "").toLowerCase() === "unreachable";
+
+  const d = new Date(targetEntry.ts);
+  const hhmm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const prefix = isInspecting ? `📍 ${hhmm}` : "🛡️ Live";
+
+  if (isOffline) {
+    strip.className = "chart-off-margin-strip state-offline";
+    if (titleEl) titleEl.textContent = `${prefix} · Offline`;
+    if (valueEl) valueEl.textContent = "N/D";
+    if (detailEl) detailEl.textContent = "Blackout connettività cloud — dato sospeso";
+    if (fillEl) fillEl.style.width = "0%";
+    return;
+  }
+
+  const info = computeWo1cCutoffMargin(targetEntry.sample, sliceSamples);
+  if (!info || info.mode === "idle") {
+    strip.className = "chart-off-margin-strip state-neutral";
+    if (titleEl) titleEl.textContent = `${prefix} · Standby`;
+    if (valueEl) valueEl.textContent = "OFF";
+    if (detailEl) detailEl.textContent = info && info.detail ? info.detail : "Compressore fermo";
+    if (fillEl) fillEl.style.width = "0%";
+    return;
+  }
+  if (info.mode === "offline") {
+    strip.className = "chart-off-margin-strip state-offline";
+    if (titleEl) titleEl.textContent = `${prefix} · Offline`;
+    if (valueEl) valueEl.textContent = "N/D";
+    if (detailEl) detailEl.textContent = info.detail || "Connessione assente";
+    if (fillEl) fillEl.style.width = "0%";
+    return;
+  }
+
+  const pct = Math.max(0, Math.min(100, Math.round(Number(info.pct) || 0)));
+  const marginStr = info.marginOffC != null
+    ? `${info.marginOffC >= 0 ? "+" : ""}${info.marginOffC.toFixed(1)}°C`
+    : "--";
+  const levelClass = info.level === "red"
+    ? "state-red"
+    : (info.level === "amber" ? "state-amber" : "state-green");
+
+  strip.className = `chart-off-margin-strip ${levelClass}`;
+  if (titleEl) titleEl.textContent = `${prefix} · Lontano da OFF:`;
+  if (valueEl) valueEl.textContent = marginStr;
+  if (detailEl) {
+    detailEl.textContent = `${info.ceilLwt != null ? `Soglia ${info.ceilLwt.toFixed(1)}°` : ""} · Sat ${pct}% · ${info.headline || ""}`.trim();
+  }
+  if (fillEl) fillEl.style.width = `${pct}%`;
+}
+
 function renderScrubHud(entry) {
   const hud = document.getElementById("chartScrubHud");
   if (!hud || !entry || !entry.sample || !telemetryChart) return;
@@ -1268,7 +1478,9 @@ function renderScrubHud(entry) {
   let stateTxt = "⏸ Standby";
   let blockTxt = "";
   const st = findClosestByTs(telemetryChart._activityStates, targetTs);
-  if (st) {
+  if (st && st.offline) {
+    stateTxt = "📡 Offline (dati congelati/assenti)";
+  } else if (st) {
     const info = ACTIVITY_STYLES[st.state];
     const runsList = telemetryChart._activityRuns || [];
     const hitRun = runsList.find(r => targetTs >= r.segStart && targetTs <= r.segEnd);
@@ -1281,22 +1493,24 @@ function renderScrubHud(entry) {
 
   const metaParts = [];
   if (blockTxt) metaParts.push(`<span style="color:#fde047;">${blockTxt}</span>`);
-  if (s.pdc_supply_temp_c != null && s.pdc_return_temp_c != null) {
-    const dtPrim = (Number(s.pdc_supply_temp_c) - Number(s.pdc_return_temp_c)).toFixed(1);
-    const p1Txt = s.primary_pump_rotation_percent != null ? ` · P1 ${Math.round(Number(s.primary_pump_rotation_percent))}%` : "";
-    metaParts.push(`<span>ΔTp ${Number(dtPrim) >= 0 ? "+" : ""}${dtPrim}K${p1Txt}</span>`);
-  }
-  if (s.pdc_supply_temp_c != null && s.buffer_temp_c != null) {
-    const dtSb = (Number(s.pdc_supply_temp_c) - Number(s.buffer_temp_c)).toFixed(1);
-    metaParts.push(`<span>ΔLWT−Buf ${Number(dtSb) >= 0 ? "+" : ""}${dtSb}K</span>`);
+  if (!(st && st.offline)) {
+    if (s.pdc_supply_temp_c != null && s.pdc_return_temp_c != null) {
+      const dtPrim = (Number(s.pdc_supply_temp_c) - Number(s.pdc_return_temp_c)).toFixed(1);
+      const p1Txt = s.primary_pump_rotation_percent != null ? ` · P1 ${Math.round(Number(s.primary_pump_rotation_percent))}%` : "";
+      metaParts.push(`<span>ΔTp ${Number(dtPrim) >= 0 ? "+" : ""}${dtPrim}K${p1Txt}</span>`);
+    }
+    if (s.pdc_supply_temp_c != null && s.buffer_temp_c != null) {
+      const dtSb = (Number(s.pdc_supply_temp_c) - Number(s.buffer_temp_c)).toFixed(1);
+      metaParts.push(`<span>ΔLWT−Buf ${Number(dtSb) >= 0 ? "+" : ""}${dtSb}K</span>`);
+    }
+    const phase = String(s.compressor_phase || "").toLowerCase();
+    if (phase.includes("defrost")) {
+      metaParts.push('<span style="color:#38bdf8;font-weight:700;">❄️ DEFROST</span>');
+    }
   }
   if (s.indoor_temp_bticino_c != null) {
     const gfTxt = s.grundfos_pump_active === 1 ? "GF ON" : "GF OFF";
     metaParts.push(`<span>🏠 ${Number(s.indoor_temp_bticino_c).toFixed(1)}°C (${gfTxt})</span>`);
-  }
-  const phase = String(s.compressor_phase || "").toLowerCase();
-  if (phase.includes("defrost")) {
-    metaParts.push('<span style="color:#38bdf8;font-weight:700;">❄️ DEFROST</span>');
   }
   const nearbyCutoff = (telemetryChart._setpointCutoffs || []).find(ev => Math.abs(ev.ts - targetTs) <= 10 * 60 * 1000);
   if (nearbyCutoff) {
@@ -1313,7 +1527,8 @@ function renderScrubHud(entry) {
   hud.classList.add("active");
   isScrubHudOpen = true;
   document.querySelectorAll(".legend-chip").forEach(el => el.classList.add("is-scrubbing"));
-  updateLegendValues(s);
+  updateLegendValues(s, telemetryChart._activityChrono);
+  updateChartOffMarginStrip(entry);
 }
 
 function clearScrubSelection() {
@@ -1328,7 +1543,8 @@ function clearScrubSelection() {
     telemetryChart.update("none");
   }
   const chronoAll = parseSamplesChrono(currentSamples);
-  updateLegendValues(chronoAll.length ? chronoAll[chronoAll.length - 1].sample : null);
+  updateLegendValues(chronoAll.length ? chronoAll[chronoAll.length - 1].sample : null, chronoAll);
+  updateChartOffMarginStrip(null);
 }
 
 function scrubChartAtClientX(clientX) {
@@ -1429,14 +1645,18 @@ function updateChartData(samples) {
   const fullBounds = getFullXBounds(chronoAll, activeTimeframeHours);
   const panLimits = getPanLimits(chronoAll, activeTimeframeHours);
 
-  const states = classifyActivityStates(chronoAll);
+  const blackoutFlags = getBlackoutFlags(chronoAll);
+  const offlineRuns = buildOfflineRuns(chronoAll, blackoutFlags);
+  const states = classifyActivityStates(chronoAll, blackoutFlags);
   telemetryChart._activityChrono = chronoAll;
+  telemetryChart._blackoutFlags = blackoutFlags;
+  telemetryChart._offlineRuns = offlineRuns;
   telemetryChart._activityStates = states;
   telemetryChart._activityRuns = buildActivityRuns(states, chronoAll);
   telemetryChart._compRuns = buildCompressorOnRuns(states, chronoAll);
   telemetryChart._setpointCutoffs = detectSetpointCutoffEvents(chronoAll, states);
-  telemetryChart._defrostEvents = detectDefrostEvents(chronoAll);
-  telemetryChart.data.datasets = getDatasets(chronoAll);
+  telemetryChart._defrostEvents = detectDefrostEvents(chronoAll, blackoutFlags);
+  telemetryChart.data.datasets = getDatasets(chronoAll, blackoutFlags, offlineRuns);
 
   if (xZoomRange && panLimits.min !== undefined && panLimits.max !== undefined) {
     const panSpan = Math.max(MIN_X_SPAN_MS, panLimits.max - panLimits.min);
@@ -1465,7 +1685,8 @@ function updateChartData(samples) {
   applyYScaleOptions(telemetryChart);
   updateResetButtonUI();
   telemetryChart.update("none");
-  updateLegendValues(chronoAll.length ? chronoAll[chronoAll.length - 1].sample : null);
+  updateLegendValues(chronoAll.length ? chronoAll[chronoAll.length - 1].sample : null, chronoAll);
+  updateChartOffMarginStrip(null);
   renderChannelSearchResults();
   updateVisibleWindowStats();
 }
@@ -1523,10 +1744,34 @@ function filterChronoByBounds(chronoAll, bounds) {
   return filtered.length > 0 ? filtered : chronoAll.slice(-Math.min(50, chronoAll.length));
 }
 
-function getDatasets(chronoFiltered) {
+const BTICINO_ONLY_KEYS = new Set([
+  "indoor_temp_bticino_c",
+  "indoor_setpoint_bticino_c",
+  "humidity_percent",
+  "grundfos_pump_active",
+]);
+
+function getDatasets(chronoFiltered, blackoutFlags, offlineRuns) {
+  const bo = Array.isArray(blackoutFlags) ? blackoutFlags : getBlackoutFlags(chronoFiltered);
+  const offRuns = Array.isArray(offlineRuns) ? offlineRuns : buildOfflineRuns(chronoFiltered, bo);
+  const rawSamples = chronoFiltered.map(item => item.sample);
+
+  const spanCrossesOffline = (x0, x1) => {
+    if (!offRuns.length || x0 == null || x1 == null) return false;
+    for (let k = 0; k < offRuns.length; k++) {
+      const r = offRuns[k];
+      if (x1 > r.segStart && x0 < r.segEnd) return true;
+    }
+    return false;
+  };
+
   return CHANNEL_DEFS.filter(ch => ch.active).map(ch => {
-    const points = chronoFiltered.map(({ sample, ts }) => {
-      const val = ch.computed ? ch.computed(sample) : sample[ch.key];
+    const isBticinoOnly = BTICINO_ONLY_KEYS.has(ch.key);
+    const points = chronoFiltered.map(({ sample, ts }, idx) => {
+      if (!isBticinoOnly && (bo[idx] || sample.viessmann_ok === false)) {
+        return { x: ts, y: null };
+      }
+      const val = ch.computed ? ch.computed(sample, idx, rawSamples) : sample[ch.key];
       const num = (val !== null && val !== undefined && val !== "") ? Number(val) : null;
       return {
         x: ts,
@@ -1534,7 +1779,7 @@ function getDatasets(chronoFiltered) {
       };
     });
 
-    return {
+    const ds = {
       label: ch.label,
       data: points,
       borderColor: ch.color,
@@ -1549,6 +1794,15 @@ function getDatasets(chronoFiltered) {
       yAxisID: ch.yAxis,
       spanGaps: ch.spanGaps !== undefined ? ch.spanGaps : true,
     };
+
+    if (!isBticinoOnly && offRuns.length) {
+      ds.segment = {
+        borderColor: ctx => spanCrossesOffline(ctx.p0.parsed.x, ctx.p1.parsed.x) ? "rgba(100, 116, 139, 0.25)" : undefined,
+        borderDash: ctx => spanCrossesOffline(ctx.p0.parsed.x, ctx.p1.parsed.x) ? [3, 4] : undefined,
+      };
+    }
+
+    return ds;
   });
 }
 
@@ -1582,10 +1836,13 @@ function updateVisibleWindowStats() {
 
   const visibleChrono = chrono.filter(it => it.ts >= vMin && it.ts <= vMax);
   const sub = visibleChrono.length ? visibleChrono : chrono;
-  const subStates = classifyActivityStates(sub);
+  const subBlackouts = getBlackoutFlags(sub);
+  const subOfflineRuns = buildOfflineRuns(sub, subBlackouts);
+  const subStates = classifyActivityStates(sub, subBlackouts);
   const subCompRuns = buildCompressorOnRuns(subStates, sub);
   const subCutoffs = detectSetpointCutoffEvents(sub, subStates);
-  const subDefrosts = detectDefrostEvents(sub);
+  const subDefrosts = detectDefrostEvents(sub, subBlackouts);
+  const totalOfflineMin = subOfflineRuns.reduce((acc, r) => acc + (r.durationMin || 0), 0);
 
   let totalOnMin = 0;
   let totalThermalKwh = 0;
@@ -1600,13 +1857,14 @@ function updateVisibleWindowStats() {
 
   let tinMin = Infinity, tinMax = -Infinity;
   let oatMin = Infinity, oatMax = -Infinity;
-  for (const { sample } of sub) {
+  for (let i = 0; i < sub.length; i++) {
+    const sample = sub[i].sample;
     if (sample.indoor_temp_bticino_c != null) {
       const v = Number(sample.indoor_temp_bticino_c);
       tinMin = Math.min(tinMin, v);
       tinMax = Math.max(tinMax, v);
     }
-    if (sample.external_temp_c != null) {
+    if (!subBlackouts[i] && sample.external_temp_c != null) {
       const v = Number(sample.external_temp_c);
       oatMin = Math.min(oatMin, v);
       oatMax = Math.max(oatMax, v);
@@ -1629,6 +1887,9 @@ function updateVisibleWindowStats() {
   if (subCutoffs.length > 0) {
     parts.push(`<span class="chart-stat-item" style="color:#fca5a5;">🎯 Stop SP: <strong>${subCutoffs.length}</strong></span>`);
   }
+  if (totalOfflineMin > 0) {
+    parts.push(`<span class="chart-stat-item" style="color:#cbd5e1;">📡 Offline: <strong>${formatDurationCompact(totalOfflineMin)}</strong></span>`);
+  }
   if (tinMin < Infinity) {
     parts.push(`<span class="chart-stat-item">🏠 Casa: <strong>${tinMin.toFixed(1)}–${tinMax.toFixed(1)}°</strong></span>`);
   }
@@ -1638,7 +1899,9 @@ function updateVisibleWindowStats() {
   box.innerHTML = parts.join("");
 }
 
-function updateLegendValues(sample) {
+function updateLegendValues(sample, chronoRef) {
+  const arr = Array.isArray(chronoRef) ? chronoRef.map(it => it.sample) : null;
+  const idx = (arr && sample) ? arr.indexOf(sample) : -1;
   document.querySelectorAll(".legend-val[data-legend-key]").forEach(el => {
     const key = el.getAttribute("data-legend-key");
     const ch = CHANNEL_DEFS.find(c => c.key === key);
@@ -1646,7 +1909,11 @@ function updateLegendValues(sample) {
       el.textContent = "--";
       return;
     }
-    const raw = ch.computed ? ch.computed(sample) : sample[ch.key];
+    if (!BTICINO_ONLY_KEYS.has(ch.key) && sample.viessmann_ok === false) {
+      el.textContent = "--";
+      return;
+    }
+    const raw = ch.computed ? ch.computed(sample, idx >= 0 ? idx : 0, arr || [sample]) : sample[ch.key];
     if (raw === null || raw === undefined || raw === "" || isNaN(Number(raw))) {
       el.textContent = "--";
       return;
@@ -1663,11 +1930,13 @@ function buildChart() {
 
   const chronoAll = parseSamplesChrono(currentSamples);
   const bounds = getFullXBounds(chronoAll, activeTimeframeHours);
-  const states = classifyActivityStates(chronoAll);
+  const blackoutFlags = getBlackoutFlags(chronoAll);
+  const offlineRuns = buildOfflineRuns(chronoAll, blackoutFlags);
+  const states = classifyActivityStates(chronoAll, blackoutFlags);
   const runs = buildActivityRuns(states, chronoAll);
   const compRuns = buildCompressorOnRuns(states, chronoAll);
   const cutoffs = detectSetpointCutoffEvents(chronoAll, states);
-  const defrosts = detectDefrostEvents(chronoAll);
+  const defrosts = detectDefrostEvents(chronoAll, blackoutFlags);
 
   if (telemetryChart) {
     telemetryChart.destroy();
@@ -1680,7 +1949,7 @@ function buildChart() {
     type: "line",
     plugins: [activityBandsPlugin, telemetryAnnotationsPlugin],
     data: {
-      datasets: getDatasets(chronoAll),
+      datasets: getDatasets(chronoAll, blackoutFlags, offlineRuns),
     },
     options: {
       responsive: true,
@@ -1751,7 +2020,8 @@ function buildChart() {
               const rawEntry = findClosestByTs(telemetryChart._activityChrono, targetTs);
               if (rawEntry && rawEntry.sample) {
                 const s = rawEntry.sample;
-                updateLegendValues(s);
+                updateLegendValues(s, telemetryChart._activityChrono);
+                updateChartOffMarginStrip(rawEntry);
                 const tin = s.indoor_temp_bticino_c != null ? `${Number(s.indoor_temp_bticino_c).toFixed(1)}°C` : "--";
                 const sp = s.indoor_setpoint_bticino_c != null ? `${Number(s.indoor_setpoint_bticino_c).toFixed(1)}°C` : "--";
                 const gfTxt = s.grundfos_pump_active === 1 ? "GF ON" : (s.grundfos_pump_active === 0 ? "GF OFF" : "GF --");
@@ -1839,6 +2109,8 @@ function buildChart() {
   });
 
   telemetryChart._activityChrono = chronoAll;
+  telemetryChart._blackoutFlags = blackoutFlags;
+  telemetryChart._offlineRuns = offlineRuns;
   telemetryChart._activityStates = states;
   telemetryChart._activityRuns = runs;
   telemetryChart._compRuns = compRuns;
@@ -1848,7 +2120,8 @@ function buildChart() {
 
   applyYScaleOptions(telemetryChart);
   telemetryChart.update("none");
-  updateLegendValues(chronoAll.length ? chronoAll[chronoAll.length - 1].sample : null);
+  updateLegendValues(chronoAll.length ? chronoAll[chronoAll.length - 1].sample : null, chronoAll);
+  updateChartOffMarginStrip(null);
   updateVisibleWindowStats();
 
   attachChartInteractions(canvas);
@@ -2128,7 +2401,8 @@ function attachChartInteractions(canvas) {
       telemetryChart.update("none");
     }
     const chronoAll = parseSamplesChrono(currentSamples);
-    updateLegendValues(chronoAll.length ? chronoAll[chronoAll.length - 1].sample : null);
+    updateLegendValues(chronoAll.length ? chronoAll[chronoAll.length - 1].sample : null, chronoAll);
+    updateChartOffMarginStrip(null);
   });
 
   // Desktop mouse wheel X-only zoom

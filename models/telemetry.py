@@ -52,4 +52,7 @@ class TelemetrySample(BaseModel):
     load_class_3_h: Optional[float] = None
     load_class_4_h: Optional[float] = None
     load_class_5_h: Optional[float] = None
+    viessmann_ok: Optional[bool] = None
+    bticino_ok: Optional[bool] = None
+    stale_fallback: Optional[bool] = None
     active_preset: Optional[str] = "manual"

@@ -12,6 +12,52 @@ import math
 from typing import Any, Optional
 
 
+def mark_frozen_blackout_samples(chrono_samples: list[tuple[datetime, dict[str, Any]]]) -> list[bool]:
+    """
+    Identifies communication blackout / frozen-gateway samples in chronological order:
+    1. Explicit flags (`viessmann_ok is False`, `stale_fallback is True`, `compressor_phase == "unreachable"`).
+    2. Historical frozen-clone streaks (e.g. 27/11 14:08-15:16): >=5 consecutive active samples
+       spanning >=4.5 minutes with identical dynamic Viessmann sensor signatures.
+    """
+    n = len(chrono_samples)
+    flags = [False] * n
+    for i, (_, s) in enumerate(chrono_samples):
+        phase = str(s.get("compressor_phase") or "").lower()
+        if s.get("viessmann_ok") is False or phase == "unreachable":
+            flags[i] = True
+
+    def _sig(s: dict[str, Any]) -> tuple[Any, ...]:
+        return (
+            s.get("pdc_supply_temp_c"),
+            s.get("pdc_return_temp_c"),
+            s.get("buffer_temp_c"),
+            s.get("compressor_hours"),
+            s.get("hot_gas_temp_c"),
+            s.get("compressor_modulation_percent"),
+        )
+
+    i = 0
+    while i < n:
+        _, s = chrono_samples[i]
+        is_act = (s.get("compressor_active") == 1) or ((s.get("compressor_modulation_percent") or 0) > 0) or ("defrost" in str(s.get("compressor_phase") or "").lower())
+        if not is_act or s.get("pdc_supply_temp_c") is None:
+            i += 1
+            continue
+        sig0 = _sig(s)
+        j = i + 1
+        while j < n:
+            _, sj = chrono_samples[j]
+            if _sig(sj) != sig0:
+                break
+            j += 1
+        span_min = (chrono_samples[j - 1][0] - chrono_samples[i][0]).total_seconds() / 60.0
+        if (j - i) >= 5 and span_min >= 4.5:
+            for k in range(i + 1, j):
+                flags[k] = True
+        i = j
+    return flags
+
+
 def analyze_telemetry_period(
     samples: list[dict[str, Any]],
     hours_requested: float = 24.0,
@@ -48,10 +94,12 @@ def analyze_telemetry_period(
     latest_dt = valid_samples[-1][0]
     cutoff_dt = latest_dt - timedelta(hours=hours_requested)
     
-    window_samples = [s for dt, s in valid_samples if dt >= cutoff_dt]
-    if not window_samples:
+    window_pairs = [(dt, s) for dt, s in valid_samples if dt >= cutoff_dt]
+    if not window_pairs:
         # Fallback to all valid samples if window yields nothing
-        window_samples = [s for _, s in valid_samples]
+        window_pairs = valid_samples
+    window_samples = [s for _, s in window_pairs]
+    blackout_flags = mark_frozen_blackout_samples(window_pairs)
 
     n_samples = len(window_samples)
     first_sample = window_samples[0]
@@ -76,14 +124,16 @@ def analyze_telemetry_period(
         hw_hours_delta = max(0.0, float(hours_vals[-1] - hours_vals[0]))
 
     # ------------------------------------------------------------------
-    # 3. SAMPLE-BY-SAMPLE CYCLE DETECTION (ignoring empty Viessmann polls)
+    # 3. SAMPLE-BY-SAMPLE CYCLE DETECTION (ignoring empty polls & frozen blackouts)
     # ------------------------------------------------------------------
     detected_cycles = []
     current_cycle_samples = []
     defrost_episodes = 0
     prev_defrost = False
 
-    for s in window_samples:
+    for idx_s, s in enumerate(window_samples):
+        if blackout_flags[idx_s]:
+            continue
         viessmann_corrupted = (
             s.get("pdc_supply_temp_c") is None
             and s.get("active_program") is None
@@ -145,11 +195,11 @@ def analyze_telemetry_period(
     # ------------------------------------------------------------------
     # 5. MODULATION QUALITY ANALYSIS ("Ha modulato bene?")
     # ------------------------------------------------------------------
-    # Gather modulation samples during active periods
+    # Gather modulation samples during active non-blackout periods
     active_mods = [
         float(s.get("compressor_modulation_percent") or 0)
-        for s in window_samples
-        if (s.get("compressor_active") == 1 or (s.get("compressor_modulation_percent") or 0) > 0)
+        for idx_m, s in enumerate(window_samples)
+        if not blackout_flags[idx_m] and (s.get("compressor_active") == 1 or (s.get("compressor_modulation_percent") or 0) > 0)
     ]
 
     avg_active_mod = round(sum(active_mods) / len(active_mods), 1) if active_mods else 0.0
@@ -210,19 +260,22 @@ def analyze_telemetry_period(
     standby_hours = max(0.0, effective_hours - total_run_hours)
     integ_elec_kwh = 0.0
     integ_thermal_kwh = 0.0
+    blackout_samples = sum(1 for f in blackout_flags if f)
     for idx_s, s in enumerate(window_samples):
+        if blackout_flags[idx_s]:
+            continue
         t_cur = datetime.fromisoformat(s["timestamp_utc"])
-        if idx_s + 1 < len(window_samples):
+        if idx_s + 1 < len(window_samples) and not blackout_flags[idx_s + 1]:
             t_next = datetime.fromisoformat(window_samples[idx_s + 1]["timestamp_utc"])
             dt_s = max(15.0, min(1800.0, (t_next - t_cur).total_seconds()))
-        elif idx_s > 0:
+        elif idx_s > 0 and not blackout_flags[idx_s - 1]:
             t_prev = datetime.fromisoformat(window_samples[idx_s - 1]["timestamp_utc"])
             dt_s = max(15.0, min(1800.0, (t_cur - t_prev).total_seconds()))
         else:
             dt_s = 300.0
         dt_h = dt_s / 3600.0
         corrupted = s.get("pdc_supply_temp_c") is None and s.get("active_program") is None
-        ref = window_samples[idx_s - 1] if (corrupted and idx_s > 0) else s
+        ref = window_samples[idx_s - 1] if (corrupted and idx_s > 0 and not blackout_flags[idx_s - 1]) else s
         gf_kw = 0.030 if ref.get("grundfos_pump_active") == 1 else 0.0
         is_comp = (ref.get("compressor_active") == 1) or ((ref.get("compressor_modulation_percent") or 0) > 0)
         if not is_comp:

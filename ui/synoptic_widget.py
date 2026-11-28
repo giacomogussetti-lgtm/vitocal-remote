@@ -394,7 +394,7 @@ class SynopticCanvas(QWidget):
         strat_text = (
             "• Circuito Primario: la Vitocal da 11 kW scalda il Puffer 200 L.\n"
             "• Circuito Secondario: il termostato Smarther attiva la Grundfos per riversare\n"
-            "  l'energia nel massetto radiante da 200 m², evitando pendolazioni della PdC."
+            "  l'energia nel massetto radiante (~120 m²), evitando pendolazioni della PdC."
         )
         painter.drawText(QRectF(strat_box.left() + 8, strat_box.top() + 24, strat_box.width() - 16, 48), strat_text)
 

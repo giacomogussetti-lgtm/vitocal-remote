@@ -40,8 +40,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "debounce_minutes": 20,
     "cop_window_start": "11:00",
     "cop_window_end": "16:00",
-    "target_lwt_delta_k": 15.5,
-    "min_target_lwt_c": 23.5,
+    "target_lwt_delta_k": 17.0,
+    "min_target_lwt_c": 24.5,
     "max_target_lwt_c": 26.5,
     "max_cycle_minutes": 300,
     "puffer_drain_minutes": 25,
@@ -53,32 +53,32 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "cron_idle_minutes": 15,
     "cron_armed_minutes": 5,
     "cron_active_minutes": 1,
-    "soft_start_enabled": True,
+    "soft_start_enabled": False,
     "soft_start_step_minutes": 25,
     "soft_start_min_lwt_c": 22.8,
-    "defrost_guard_enabled": True,
+    "defrost_guard_enabled": False,
     "defrost_trim_threshold_count": 2,
     "defrost_guard_oat_max_c": 5.5,
     "defrost_min_safe_lwt_c": 23.0,
     "defrost_min_delta_k": 13.5,
     "inverter_min_mod_pct": 38,
-    "soft_curve_tuning_enabled": True,
+    "soft_curve_tuning_enabled": False,
     "soft_curve_max_shift_delta_k": 2,
     "soft_curve_cooldown_minutes": 45,
     "anti_seize_days": 4,
     "adaptive_model_enabled": True,
-    "adaptive_model_apply_targets": True,
+    "adaptive_model_apply_targets": False,
     "weather_planner_enabled": True,
     "weather_dynamic_window_enabled": True,
-    "weather_search_start": "09:00",
-    "weather_search_end": "18:00",
+    "weather_search_start": "11:00",
+    "weather_search_end": "17:00",
     "weather_window_hours": 5,
     "weather_refresh_hours": 3,
     "weather_min_cop_gain": 0.08,
     "anti_short_cycle_enabled": True,
     "min_cycle_minutes": 120,
     "max_window_extension_minutes": 120,
-    "predictive_prearm_enabled": True,
+    "predictive_prearm_enabled": False,
     "prearm_max_above_tmin_c": 0.6,
     "prearm_emergency_margin_c": 0.4,
     "weather_defer_enabled": True,
@@ -622,13 +622,10 @@ def _apply_start_heating(
             mode="reduced",
             clear=False,
         )
-    elif active_start_hhmm and active_end_hhmm and (
-        active_start_hhmm != str(cfg.get("cop_window_start", "11:00"))
-        or active_end_hhmm != str(cfg.get("cop_window_end", "16:00"))
-    ):
+    elif active_start_hhmm and active_end_hhmm:
         s10 = _round_hhmm_10m(active_start_hhmm, round_up=False)
-        # Add +10 min buffer on WO1C hardware schedule end to absorb ~3-5 min WO1C internal clock drift
-        # (Autopilot still issues explicit set_mode('standby') at exact end of cycle).
+        # Always add +10 min buffer on WO1C hardware schedule end (even on static 11:00-16:00)
+        # to absorb ~3.5-5 min WO1C internal clock drift (Autopilot stops cleanly at eff_win_end).
         end_buf_min = min(23 * 60 + 50, _hhmm_to_minutes(active_end_hhmm) + 10)
         e10 = _round_hhmm_10m(f"{end_buf_min // 60:02d}:{end_buf_min % 60:02d}", round_up=True)
         if e10 > s10:
@@ -746,7 +743,7 @@ def run_autopilot_tick(
     now_local = now_utc.astimezone(rome_tz)
     now_iso = now_utc.isoformat()
 
-    recent = _load_recent_samples(limit=250)
+    recent = _load_recent_samples(limit=2500)
     if sample and (not recent or recent[-1].get("timestamp_utc") != sample.get("timestamp_utc")):
         recent.append(sample)
 
@@ -767,6 +764,16 @@ def run_autopilot_tick(
     frost_status = str(sample.get("frost_protection_status") or "").lower()
 
     st["last_eval_utc"] = now_iso
+    is_comm_blackout = (
+        sample.get("viessmann_ok") is False
+        or comp_phase == "unreachable"
+        or (sample.get("stale_fallback") is True and t_in is None)
+    )
+    if is_comm_blackout:
+        st["comm_status"] = "offline"
+        st["last_action_reason"] = "📡 Comunicazione impianto assente (offline/gateway fermo): mantengo stato hardware sicuro senza inviare comandi."
+        return save_state(st)
+    st["comm_status"] = "partial_bticino" if sample.get("bticino_ok") is False else "online"
     st["indoor_slope_c_per_h"] = slope_c_h
     st["defrost_detected_today"] = defrost_cnt
     st["heating_rod_delta_s"] = rod_delta_s
@@ -805,14 +812,41 @@ def run_autopilot_tick(
         and st.get("calculated_target_lwt_c") is not None
         and st.get("calculated_pdc_setpoint_c") is not None
     ):
-        # Keep active setpoint locked during HEATING_SYNC / PUFFER_DRAIN except controlled Soft-Start / Defrost Guard steps
-        target_lwt = float(st["calculated_target_lwt_c"])
+        # Keep active setpoint locked during HEATING_SYNC / PUFFER_DRAIN: NEVER lower mid-cycle when OAT warms.
+        # Only step UP +1 C if sharp outdoor cooling pushes live LWT curve >= 0.5 K below min_target_lwt_c.
         pdc_setpoint = int(st["calculated_pdc_setpoint_c"])
         regime_sp = int(st.get("target_pdc_setpoint_c") or pdc_setpoint)
         target_shift = int(st.get("calculated_curve_shift") if st.get("calculated_curve_shift") is not None else round(float(curve_shift)))
+        min_lwt_floor = float(cfg.get("min_target_lwt_c") or 24.5)
+        live_lwt_now = compute_wo1c_lwt(float(oat), float(pdc_setpoint), float(curve_slope), float(target_shift))
+        if (
+            st.get("state") == "HEATING_SYNC"
+            and "defrost" not in comp_phase
+            and live_lwt_now < (min_lwt_floor - 0.5)
+            and pdc_setpoint < 22
+        ):
+            up_sp = pdc_setpoint + 1
+            if not dry_run:
+                v_conn = ViessmannConnector()
+                v_conn.connect()
+                ok_r, _ = v_conn.set_reduced_temperature(float(up_sp))
+                ok_n, _ = v_conn.set_normal_temperature(float(up_sp))
+                record_api_usage(v_reads=3, v_writes=2, event_label="ap_cold_drop_lift", state_dict=st)
+                if ok_r or ok_n:
+                    pdc_setpoint = up_sp
+                    regime_sp = max(regime_sp, up_sp)
+                    live_lwt_now = compute_wo1c_lwt(float(oat), float(pdc_setpoint), float(curve_slope), float(target_shift))
+            else:
+                pdc_setpoint = up_sp
+                regime_sp = max(regime_sp, up_sp)
+                live_lwt_now = compute_wo1c_lwt(float(oat), float(pdc_setpoint), float(curve_slope), float(target_shift))
+            st["calculated_pdc_setpoint_c"] = pdc_setpoint
+            st["target_pdc_setpoint_c"] = regime_sp
+            st["calculated_target_lwt_c"] = round(live_lwt_now, 1)
+        target_lwt = float(st["calculated_target_lwt_c"])
     else:
         target_lwt = _clamp_target_lwt(ref_tin, cfg, oat=float(oat), model=tm_model)
-        min_lwt_floor = float(cfg.get("min_target_lwt_c") or 23.5)
+        min_lwt_floor = float(cfg.get("min_target_lwt_c") or 24.5)
         if cfg.get("fine_shift_tuning_enabled", True):
             regime_sp, target_shift, actual_regime_lwt = compute_optimal_sp_and_shift_for_target_lwt(
                 target_lwt_c=target_lwt,
@@ -868,12 +902,16 @@ def run_autopilot_tick(
         )
         st["weather_plan"] = weather_plan
         today_str_loc = now_local.strftime("%Y-%m-%d")
-        # Only latch daily committed_window from 05:00 onward (or during active heating) so 00:00-04:59
-        # overnight forecasts never prematurely lock in a pessimistic early start for the entire day.
-        if now_local.hour >= 5 or st.get("state") == "HEATING_SYNC":
+        # Latch daily committed_window ONLY during active heating or inside lock horizon in ARMED
+        # (never prematurely freeze a 05:00 draft window while house is still in IDLE).
+        if st.get("state") == "HEATING_SYNC" or (st.get("state") == "ARMED" and weather_plan.get("window_locked")):
             st["committed_window_date"] = today_str_loc
             st["committed_window_start"] = weather_plan.get("committed_window_start") or weather_plan.get("effective_window_start")
             st["committed_window_end"] = weather_plan.get("committed_window_end") or weather_plan.get("effective_window_end")
+        elif st.get("state") == "IDLE" and st.get("committed_window_date") == today_str_loc:
+            st["committed_window_date"] = None
+            st["committed_window_start"] = None
+            st["committed_window_end"] = None
         if weather_plan.get("was_postponed_now"):
             st["window_postponed_date"] = today_str_loc
     except Exception as wp_err:
@@ -900,8 +938,9 @@ def run_autopilot_tick(
 
     # ---------------- STATE MACHINE ----------------
     if cur_state == "IDLE":
-        # Edge case 1: autonomous PdC frost protection heating puffer above threshold
-        if (frost_status == "on" or comp_active == 1) and buf_temp is not None and float(buf_temp) >= float(cfg["antifrost_pdc_assist_buffer_c"]) and gf_active == 0:
+        # Edge case 1: autonomous PdC frost protection actively running compressor/P1 and overheating buffer
+        prim_rot = float(sample.get("primary_pump_rotation_percent") or 0)
+        if (comp_active == 1 or (frost_status == "on" and prim_rot > 0)) and buf_temp is not None and float(buf_temp) >= float(cfg["antifrost_pdc_assist_buffer_c"]) and gf_active == 0:
             if not dry_run:
                 ok, msg = _apply_antifrost_assist_grundfos(cfg)
                 record_api_usage(b_reads=1, b_writes=1, event_label="ap_antifrost_assist", state_dict=st)

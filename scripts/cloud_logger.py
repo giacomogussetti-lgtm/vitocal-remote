@@ -29,6 +29,56 @@ logging.basicConfig(
 logger = logging.getLogger("cloud_logger")
 
 
+def _parse_ts_utc(ts_str: str | None) -> datetime | None:
+    if not ts_str:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(ts_str))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt
+    except Exception:
+        return None
+
+
+def _is_frozen_viessmann_snapshot(v_data: dict, prev_recs: list[dict], now_utc: datetime) -> bool:
+    """
+    Detects when ViCare/gateway keeps returning an identical active snapshot (freezing during
+    an active run or defrost) instead of throwing an HTTP error.
+    """
+    if not v_data or len(prev_recs) < 3:
+        return False
+    comp_on = (v_data.get("compressor_active") == 1) or ((v_data.get("compressor_modulation_percent") or 0) > 0)
+    phase = str(v_data.get("compressor_phase") or "").lower()
+    if not (comp_on or phase in ("heating", "defrost")):
+        return False
+
+    sig_now = (
+        v_data.get("supply_temp_c"),
+        v_data.get("return_temp_c"),
+        v_data.get("buffer_temp_c"),
+        v_data.get("compressor_hours"),
+        v_data.get("hot_gas_temp_c"),
+        v_data.get("compressor_modulation_percent"),
+    )
+    tail = prev_recs[-3:]
+    first_dt = _parse_ts_utc(tail[0].get("timestamp_utc"))
+    if first_dt is None or ((now_utc - first_dt).total_seconds() / 60.0) < 3.0:
+        return False
+    for rec in tail:
+        sig_prev = (
+            rec.get("pdc_supply_temp_c"),
+            rec.get("pdc_return_temp_c"),
+            rec.get("buffer_temp_c"),
+            rec.get("compressor_hours"),
+            rec.get("hot_gas_temp_c"),
+            rec.get("compressor_modulation_percent"),
+        )
+        if sig_prev != sig_now:
+            return False
+    return True
+
+
 def log_sample(run_autopilot: bool = True) -> bool:
     logger.info("Avvio campionamento telemetria cloud (Vitocal 111-S & BTicino)...")
 
@@ -44,9 +94,10 @@ def log_sample(run_autopilot: bool = True) -> bool:
 
     # 1. Fetch Viessmann telemetry
     v_data = {}
+    v_exc = False
     try:
         v_conn = ViessmannConnector()
-        v_data = v_conn.get_telemetry()
+        v_data = v_conn.get_telemetry() or {}
         logger.info(
             "Viessmann OK: OAT=%.1f °C, LWT=%.1f °C, Puffer=%.1f °C, Modulazione=%.0f%%",
             v_data.get("outside_temp_c", 0.0) or 0.0,
@@ -55,13 +106,15 @@ def log_sample(run_autopilot: bool = True) -> bool:
             v_data.get("compressor_modulation_percent", 0.0) or 0.0,
         )
     except Exception as e:
+        v_exc = True
         logger.error("Errore lettura Viessmann: %s", e)
 
     # 2. Fetch BTicino telemetry
     b_data = {}
+    b_exc = False
     try:
         b_conn = BTicinoConnector()
-        b_data = b_conn.get_status()
+        b_data = b_conn.get_status() or {}
         logger.info(
             "BTicino OK: Stanza=%s, T=%s °C, Setpoint=%s °C, Pompa Grundfos=%s",
             b_data.get("room_name", "Corridoio"),
@@ -70,111 +123,111 @@ def log_sample(run_autopilot: bool = True) -> bool:
             "ACCESA" if b_data.get("grundfos_pump_active") == 1 else "SPENTA",
         )
     except Exception as e:
+        b_exc = True
         logger.error("Errore lettura BTicino: %s", e)
 
-    # 2b. Fallback to previous valid telemetry if BTicino was momentarily in sleep/Wi-Fi retry (code 6)
-    #     OR if Viessmann cloud returned a transient timeout/empty response.
+    # 2b. Load recent cloud records to detect frozen gateway snapshots & handle safe fallbacks
+    # CRITICAL: NEVER clone active transient states (defrost / active compressor / sensors) across
+    # a blackout! Mark unreachable samples explicitly via viessmann_ok / bticino_ok / stale_fallback.
     cloud_file = Config.DATA_DIR / "cloud_telemetry.jsonl"
     prev_lines: list[str] = []
+    prev_recs: list[dict] = []
     if cloud_file.exists():
         try:
             with open(cloud_file, "r", encoding="utf-8") as f:
                 prev_lines = [ln.strip() for ln in f if ln.strip()]
+            for ln in prev_lines[-10:]:
+                try:
+                    prev_recs.append(json.loads(ln))
+                except Exception:
+                    pass
         except Exception:
             prev_lines = []
 
+    now_utc = datetime.now(timezone.utc)
     bticino_unreachable = (
-        not b_data
+        b_exc
+        or not b_data
         or b_data.get("indoor_temp_c") is None
         or b_data.get("device_reachable") is False
     )
-    if bticino_unreachable and prev_lines:
+    bticino_ok = not bticino_unreachable
+
+    if bticino_unreachable and prev_recs:
         try:
-            for prev_ln in reversed(prev_lines):
-                prev_rec = json.loads(prev_ln)
+            for prev_rec in reversed(prev_recs):
+                if prev_rec.get("bticino_ok") is False:
+                    continue
                 if prev_rec.get("indoor_temp_bticino_c") is not None:
-                    if b_data.get("indoor_temp_c") is None:
-                        b_data["indoor_temp_c"] = prev_rec.get("indoor_temp_bticino_c")
-                    if b_data.get("setpoint_c") is None:
-                        b_data["setpoint_c"] = prev_rec.get("indoor_setpoint_bticino_c")
-                    if b_data.get("humidity_percent") is None:
-                        b_data["humidity_percent"] = prev_rec.get("humidity_percent")
-                    if b_data.get("grundfos_pump_active") is None or b_data.get("device_reachable") is False:
-                        b_data["grundfos_pump_active"] = prev_rec.get("grundfos_pump_active")
-                    logger.info(
-                        "Recuperati valori precedenti BTicino da cache cloud (code 6/retry): T=%.1f °C, GF=%s",
-                        b_data["indoor_temp_c"],
-                        b_data.get("grundfos_pump_active"),
-                    )
+                    prev_dt = _parse_ts_utc(prev_rec.get("timestamp_utc"))
+                    age_min = ((now_utc - prev_dt).total_seconds() / 60.0) if prev_dt else 999.0
+                    # Preserve brief (<20m) Netatmo radio-sleep readings only; clear on longer blackouts
+                    if age_min <= 20.0:
+                        if b_data.get("indoor_temp_c") is None:
+                            b_data["indoor_temp_c"] = prev_rec.get("indoor_temp_bticino_c")
+                        if b_data.get("setpoint_c") is None:
+                            b_data["setpoint_c"] = prev_rec.get("indoor_setpoint_bticino_c")
+                        if b_data.get("humidity_percent") is None:
+                            b_data["humidity_percent"] = prev_rec.get("humidity_percent")
+                        if (b_data.get("grundfos_pump_active") is None or b_data.get("device_reachable") is False) and age_min <= 10.0:
+                            b_data["grundfos_pump_active"] = prev_rec.get("grundfos_pump_active")
+                        logger.info(
+                            "BTicino offline da %.1fm: mantenuto fallback temporaneo (T=%.1f °C).",
+                            age_min,
+                            b_data["indoor_temp_c"],
+                        )
+                    else:
+                        b_data = {}
+                        logger.warning("BTicino offline da %.0f min (>20m): azzerato fallback per evitare falsi grafici.", age_min)
                     break
         except Exception as fb_err:
             logger.debug("Fallback cloud cache BTicino: %s", fb_err)
 
     viessmann_missing = (
-        not v_data
+        v_exc
+        or not v_data
         or (v_data.get("supply_temp_c") is None and v_data.get("outside_temp_c") is None)
     )
-    if viessmann_missing and prev_lines:
-        try:
-            for prev_ln in reversed(prev_lines):
-                prev_rec = json.loads(prev_ln)
-                if prev_rec.get("pdc_supply_temp_c") is not None and prev_rec.get("active_mode") is not None:
-                    v_map = {
-                        "outside_temp_c": "external_temp_c",
-                        "supply_temp_c": "pdc_supply_temp_c",
-                        "return_temp_c": "pdc_return_temp_c",
-                        "buffer_temp_c": "buffer_temp_c",
-                        "dhw_storage_temp_c": "dhw_storage_temp_c",
-                        "compressor_active": "compressor_active",
-                        "compressor_hours": "compressor_hours",
-                        "compressor_starts": "compressor_starts",
-                        "heating_curve_slope": "heating_curve_slope",
-                        "heating_curve_shift": "heating_curve_shift",
-                        "active_mode": "active_mode",
-                        "active_program": "active_program",
-                        "hot_gas_pressure_bar": "hot_gas_pressure_bar",
-                        "hot_gas_temp_c": "hot_gas_temp_c",
-                        "liquid_gas_temp_c": "liquid_gas_temp_c",
-                        "suction_gas_temp_c": "suction_gas_temp_c",
-                        "compressor_modulation_percent": "compressor_modulation_percent",
-                        "primary_pump_rotation_percent": "primary_pump_rotation_percent",
-                        "primary_supply_temp_c": "primary_supply_temp_c",
-                        "cop_heating": "cop_heating",
-                        "cop_dhw": "cop_dhw",
-                        "cop_total": "cop_total",
-                        "target_supply_temp_c": "target_supply_temp_c",
-                        "normal_setpoint_c": "normal_setpoint_c",
-                        "reduced_setpoint_c": "reduced_setpoint_c",
-                        "dhw_setpoint_c": "dhw_setpoint_c",
-                        "compressor_phase": "compressor_phase",
-                        "frost_protection_status": "frost_protection_status",
-                        "heating_rod_level1_s": "heating_rod_level1_s",
-                        "heating_rod_level2_s": "heating_rod_level2_s",
-                        "error_counter_d6": "error_counter_d6",
-                        "load_class_1_h": "load_class_1_h",
-                        "load_class_2_h": "load_class_2_h",
-                        "load_class_3_h": "load_class_3_h",
-                        "load_class_4_h": "load_class_4_h",
-                        "load_class_5_h": "load_class_5_h",
-                    }
-                    for v_key, rec_key in v_map.items():
-                        if v_data.get(v_key) is None and prev_rec.get(rec_key) is not None:
-                            v_data[v_key] = prev_rec.get(rec_key)
-                    logger.warning(
-                        "Viessmann API non disponibile in questo tick: mantenuti valori precedenti (Comp=%s, LWT=%s °C).",
-                        v_data.get("compressor_active"),
-                        v_data.get("supply_temp_c"),
-                    )
-                    break
-        except Exception as fb_v_err:
-            logger.debug("Fallback cloud cache Viessmann: %s", fb_v_err)
+    viessmann_frozen = (not viessmann_missing) and _is_frozen_viessmann_snapshot(v_data, prev_recs, now_utc)
+    viessmann_ok = (not viessmann_missing) and (not viessmann_frozen)
 
-    if not v_data and not b_data:
-        logger.error("Nessun dato ottenuto da Viessmann o BTicino. Interruzione.")
+    if not viessmann_ok:
+        why_v = "gateway congelato" if viessmann_frozen else "API non raggiungibile"
+        logger.warning(
+            "Viessmann offline (%s): NON clono defrost/compressore/sonde dinamiche; marco viessmann_ok=False.",
+            why_v,
+        )
+        static_curve = {}
+        for prev_rec in reversed(prev_recs):
+            if prev_rec.get("heating_curve_slope") is not None:
+                static_curve = {
+                    "heating_curve_slope": prev_rec.get("heating_curve_slope"),
+                    "heating_curve_shift": prev_rec.get("heating_curve_shift"),
+                    "active_mode": prev_rec.get("active_mode"),
+                    "active_program": prev_rec.get("active_program"),
+                    "normal_setpoint_c": prev_rec.get("normal_setpoint_c"),
+                    "reduced_setpoint_c": prev_rec.get("reduced_setpoint_c"),
+                    "dhw_setpoint_c": prev_rec.get("dhw_setpoint_c"),
+                }
+                break
+        v_data = {
+            **static_curve,
+            "compressor_phase": "unreachable",
+            "compressor_active": None,
+            "compressor_modulation_percent": None,
+            "supply_temp_c": None,
+            "return_temp_c": None,
+            "buffer_temp_c": None,
+        }
+
+    if not prev_lines and not viessmann_ok and not bticino_ok:
+        logger.error("Nessun dato ottenuto da Viessmann o BTicino e nessuna storia locale. Interruzione.")
         return False
 
+    stale_fallback = bool((not viessmann_ok) or (not bticino_ok))
+
     # 3. Assemble TelemetrySample
-    comp_raw_known = (
+    comp_raw_known = viessmann_ok and (
         v_data.get("compressor_active") is not None
         or v_data.get("compressor_modulation_percent") is not None
     )
@@ -227,6 +280,9 @@ def log_sample(run_autopilot: bool = True) -> bool:
         load_class_3_h=v_data.get("load_class_3_h"),
         load_class_4_h=v_data.get("load_class_4_h"),
         load_class_5_h=v_data.get("load_class_5_h"),
+        viessmann_ok=viessmann_ok,
+        bticino_ok=bticino_ok,
+        stale_fallback=stale_fallback,
         active_preset="cloud_github_actions",
     )
 

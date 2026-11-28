@@ -322,6 +322,13 @@ function updateCommandsTransportUI() {
   }
   if (warn) {
     warn.style.display = (!hasBackend && !hasToken) ? "block" : "none";
+    if (warn.dataset.bound !== "1") {
+      warn.dataset.bound = "1";
+      warn.style.cursor = "pointer";
+      warn.addEventListener("click", () => {
+        if (typeof window.openSettingsModal === "function") window.openSettingsModal();
+      });
+    }
   }
 }
 
@@ -1099,7 +1106,7 @@ function readAutopilotFormValues() {
     t_max_c: parseFloat(document.getElementById("apTMax").value),
     t_emergency_c: parseFloat(document.getElementById("apTEmergency").value),
     target_lwt_delta_k: parseFloat(document.getElementById("apDeltaLwt").value),
-    min_target_lwt_c: parseFloat(document.getElementById("apMinLwt")?.value || "22.5"),
+    min_target_lwt_c: parseFloat(document.getElementById("apMinLwt")?.value || "24.5"),
     max_target_lwt_c: parseFloat(document.getElementById("apMaxLwt")?.value || "26.5"),
     max_cycle_minutes: parseInt(document.getElementById("apMaxCycle").value, 10),
     puffer_drain_minutes: parseInt(document.getElementById("apDrainMin").value, 10),
@@ -1127,8 +1134,8 @@ function readAutopilotFormValues() {
     anti_short_cycle_enabled: Boolean(document.getElementById("apAntiShortCycleEnabled")?.checked),
     predictive_prearm_enabled: Boolean(document.getElementById("apPredictivePrearmEnabled")?.checked),
     weather_defer_enabled: Boolean(document.getElementById("apWeatherDeferEnabled")?.checked),
-    weather_search_start: document.getElementById("apWeatherSearchStart")?.value || "09:00",
-    weather_search_end: document.getElementById("apWeatherSearchEnd")?.value || "18:00",
+    weather_search_start: document.getElementById("apWeatherSearchStart")?.value || "11:00",
+    weather_search_end: document.getElementById("apWeatherSearchEnd")?.value || "17:00",
     weather_window_hours: clampInt(document.getElementById("apWeatherWindowHours")?.value, 2, 9, 5),
     min_cycle_minutes: clampInt(document.getElementById("apMinCycleMin")?.value, 45, 240, 120),
     max_window_extension_minutes: clampInt(document.getElementById("apMaxWinExtMin")?.value, 0, 240, 120),
@@ -1257,6 +1264,9 @@ async function refreshAutopilotStatus() {
 function renderAutopilotUI(cfg, st) {
   cmdState.lastAutopilotConfig = cfg;
   cmdState.lastAutopilotState = st;
+  if (typeof updateConnectionHealthUI === "function" && typeof state !== "undefined" && state.latestSample) {
+    updateConnectionHealthUI(state.latestSample);
+  }
 
   const enabled = Boolean(cfg.enabled);
   const stateCode = enabled ? (st.state || "IDLE") : "DISABLED";
@@ -1554,7 +1564,7 @@ function renderWeatherBrainUI(cfg, st, wf) {
   assumpEl.innerHTML =
     `<strong>Assunzioni &amp; Self-Tuning (${escapeHtmlSafe((wf && wf.model) || "Open-Meteo")})</strong><br>` +
     `• Bias OAT appreso: <strong>${biasStr}</strong> · MAE OAT: <strong>${maeStr}</strong> · MAE proiezione T_casa: <strong>${tinMaeStr}</strong><br>` +
-    `• Dispersione usata: UA=${a.ua_raw_c_24h_k ?? "--"} × ${a.ua_safety_factor ?? 1.15} = <strong>${a.ua_effective_c_24h_k ?? "--"} (°C/24h)/K</strong> · ΔEvap: −${a.t_evap_offset_k ?? 7.5} K · Scala brina: ${a.frost_penalty_scale ?? 1.0}×<br>` +
+    `• Dispersione usata: UA=${a.ua_raw_c_24h_k ?? "--"} × ${a.ua_safety_factor ?? 1.15} = <strong>${a.ua_effective_c_24h_k ?? "--"} (°C/24h)/K</strong> · ΔEvap: −${a.t_evap_offset_k ?? 6.5} K · Scala brina: ${a.frost_penalty_scale ?? 1.0}×<br>` +
     `• Pavimento notte sicuro: <strong>${a.safe_floor_c ?? "--"} °C</strong> · Ciclo min: <strong>${a.min_cycle_minutes ?? "--"} min</strong> · Arbitraggio ΔCOP: ≥ ${a.arbitrage_cop_delta ?? "--"} · Agg. ${escapeHtmlSafe(fetchedTxt)}`;
 }
 
@@ -1686,11 +1696,17 @@ function renderSynopticWeatherDrawer(cfg, st, wf) {
   const lockIcon = (wp && wp.window_locked) ? " 🔒" : "";
   const tw = wp && wp.today_window;
   const tmw = wp && wp.tomorrow_window;
+  const isNextTmw = Boolean(wp && wp.next_target_day === "tomorrow" && tmw);
   const copStr = tw && tw.avg_cop_net != null ? ` · COP ${Number(tw.avg_cop_net).toFixed(2)}` : "";
   const proj = wp && wp.projection_to_tomorrow;
   const minTinStr = proj && proj.min_tin_c != null ? ` · Min attesa ${Number(proj.min_tin_c).toFixed(1)}°C` : "";
 
-  sumEl.textContent = `☀️ Finestra Target: ${effStart}–${effEnd}${lockIcon}${copStr}${minTinStr}`;
+  if (isNextTmw) {
+    const tmwCopStr = tmw.avg_cop_net != null ? ` · COP ${Number(tmw.avg_cop_net).toFixed(2)}` : "";
+    sumEl.textContent = `📆 Prossima Finestra (Domani): ${tmw.start_hhmm}–${tmw.end_hhmm}${tmwCopStr}${minTinStr}`;
+  } else {
+    sumEl.textContent = `☀️ Finestra Target: ${effStart}–${effEnd}${lockIcon}${copStr}${minTinStr}`;
+  }
   verdictEl.textContent = (wp && wp.decision_summary) || `Finestra statica ${effStart}–${effEnd}`;
 
   const chips = [];

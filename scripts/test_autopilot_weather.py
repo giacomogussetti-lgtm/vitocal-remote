@@ -175,7 +175,7 @@ def test_3_predictive_prearm_night_freeze_and_no_bounce(cfg_file: Path, st_file:
     tz = _rome_tz()
     now_local = datetime(2026, 11, 27, 12, 0, tzinfo=tz)
     now_utc = now_local.astimezone(timezone.utc)
-    cfg = dict(autopilot.DEFAULT_CONFIG, enabled=True, weather_dynamic_window_enabled=False)
+    cfg = dict(autopilot.DEFAULT_CONFIG, enabled=True, weather_dynamic_window_enabled=False, predictive_prearm_enabled=True)
     autopilot.save_config(cfg)
     autopilot.save_state({"state": "IDLE", "state_since_utc": (now_utc - timedelta(hours=4)).isoformat()})
     hourly = _make_hourly_series(
@@ -686,7 +686,7 @@ def test_16_weather_aware_extension_gate_and_second_step(cfg_file: Path, st_file
 
 def test_17_smart_cold_lwt_and_anti_onoff_floor(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
     from scripts import thermal_model as tm
-    cfg = dict(autopilot.DEFAULT_CONFIG, enabled=True, adaptive_model_apply_targets=True)
+    cfg = dict(autopilot.DEFAULT_CONFIG, enabled=True, adaptive_model_apply_targets=True, min_target_lwt_c=23.5)
     model = {
         "k_rad_kw_per_k": 0.413,
         "p_min_continuous_kw_ref": 5.18,
@@ -865,6 +865,151 @@ def test_20_counter_audit_fine_shift_and_midwindow_ext_exit(cfg_file: Path, st_f
     assert res_exit["state"] == "PUFFER_DRAIN", f"Expected clean exit at 16:15 on 8.2C, got {res_exit['state']}"
 
 
+def test_21_core_no_morning_frost_start_no_prearm(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    tz = _rome_tz()
+    cfg = dict(autopilot.DEFAULT_CONFIG, enabled=True)
+    autopilot.save_config(cfg)
+
+    # Part A: At 09:05 on T_in=7.8 > T_min(7.5), default Core must NOT pre-arm on freezing night
+    # and MUST clear any stale IDLE committed_window_start_local ("09:00")
+    t_morn_local = datetime(2026, 11, 28, 9, 5, tzinfo=tz)
+    t_morn_utc = t_morn_local.astimezone(timezone.utc)
+    autopilot.save_state({
+        "state": "IDLE",
+        "state_since_utc": (t_morn_utc - timedelta(hours=10)).isoformat(),
+        "committed_window_date": "2026-11-28",
+        "committed_window_start": "09:00",
+        "committed_window_end": "14:00",
+    })
+    # Clear cold dawn 09:00 (+0.3C, RH 60%) vs foggy warm afternoon 11-16 (+2.0C, RH 92%) -> solar band >= 11:00 must forbid 09:00!
+    hourly = _make_hourly_series(
+        t_morn_local.replace(hour=0),
+        48,
+        day1_temp_fn=lambda h: 0.3 if h == 9 else (2.2 if 11 <= h <= 16 else -2.0),
+        day1_rh_fn=lambda h: 60 if h == 9 else (88 if 11 <= h <= 16 else 80),
+        solar_fn=lambda h, d1: 120.0 if h == 9 else (250.0 if 11 <= h <= 15 else 0.0),
+    )
+    _write_weather_cache(wx_file, t_morn_utc, hourly)
+    res = autopilot.run_autopilot_tick(
+        _sample(t_morn_utc, t_in=7.8, oat=0.3),
+        dry_run=True,
+        now_utc_override=t_morn_utc,
+        weather_cache_file=wx_file,
+    )
+    assert res["state"] == "IDLE", f"Core must stay IDLE at 7.8C (>7.5C), got {res['state']} ({res['last_action_reason']})"
+    assert not res.get("committed_window_start"), f"IDLE must clear committed window latch, got {res.get('committed_window_start')}"
+    wp_out = res.get("weather_plan") or {}
+    tw = wp_out.get("today_window") or {}
+    assert str(tw.get("start_hhmm", "11:00")) >= "11:00", f"Window must never start before 11:00 in Core: {tw}"
+
+
+def test_22_blackout_viessmann_unreachable_holds_safe_state(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    from storage.analytics import mark_frozen_blackout_samples, analyze_telemetry_period
+    tz = _rome_tz()
+    now_local = datetime(2026, 11, 27, 14, 30, tzinfo=tz)
+    now_utc = now_local.astimezone(timezone.utc)
+    cfg = dict(autopilot.DEFAULT_CONFIG, enabled=True)
+    autopilot.save_config(cfg)
+    autopilot.save_state({
+        "state": "HEATING_SYNC",
+        "state_since_utc": (now_utc - timedelta(hours=2)).isoformat(),
+        "cycle_started_utc": (now_utc - timedelta(hours=2)).isoformat(),
+        "active_window_start_local": "11:00",
+        "active_window_end_local": "16:00",
+        "calculated_pdc_setpoint_c": 15,
+        "target_pdc_setpoint_c": 15,
+    })
+
+    # Part A: unreachable Viessmann holds HEATING_SYNC safely & marks comm_status="offline"
+    bad_sample = {
+        **_sample(now_utc, t_in=8.1, oat=2.0, buf=20.0),
+        "viessmann_ok": False,
+        "compressor_phase": "unreachable",
+        "compressor_active": None,
+    }
+    res = autopilot.run_autopilot_tick(
+        bad_sample,
+        dry_run=True,
+        now_utc_override=now_utc,
+        weather_cache_file=wx_file,
+    )
+    assert res["state"] == "HEATING_SYNC", f"Blackout must hold HEATING_SYNC cleanly, got {res['state']}"
+    assert res.get("comm_status") == "offline", f"Expected comm_status=offline, got {res.get('comm_status')}"
+
+    # Part B: 61 consecutive identical active "defrost" clones spanning 60 min:
+    # sample 0 is preserved as last real poll, indices 1..60 are flagged as blackout clones;
+    # energy stays capped to single sample 0 (~0.12 kWh vs ~1.4 kWh if leaked);
+    # explicit viessmann_ok=False samples are excluded completely from KPIs/defrosts.
+    clone_pairs = []
+    clone_rows = []
+    for m in range(61):
+        dt_m = now_utc + timedelta(minutes=m)
+        s = {
+            **_sample(dt_m, t_in=8.1, oat=2.0, buf=20.0),
+            "compressor_active": 1,
+            "compressor_modulation_percent": 78,
+            "compressor_phase": "defrost",
+            "grundfos_pump_active": 1,
+        }
+        clone_pairs.append((dt_m, s))
+        clone_rows.append(s)
+    flags = mark_frozen_blackout_samples(clone_pairs)
+    assert flags == [False] + [True] * 60, f"Expected [False, True..True] for frozen clones, got len={len(flags)}"
+    report = analyze_telemetry_period(clone_rows, hours_requested=24.0)
+    assert report["consumption"]["total_elec_kwh"] <= 0.15, f"Blackout duration leaked into energy: {report['consumption']}"
+    assert report["consumption"]["defrost_episodes"] == 1, f"Expected single real defrost onset, got {report['consumption']}"
+
+    explicit_outage = [{**r, "viessmann_ok": False, "compressor_phase": "unreachable"} for r in clone_rows]
+    rep_out = analyze_telemetry_period(explicit_outage, hours_requested=24.0)
+    assert rep_out["consumption"]["defrost_episodes"] == 0, f"Explicit blackout leaked defrost: {rep_out['consumption']}"
+    assert rep_out["starts_and_cycles"]["detected_cycles_count"] == 0, f"Explicit blackout counted cycle: {rep_out['starts_and_cycles']}"
+
+
+def test_23_static_window_gets_10min_wo1c_clock_buffer(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    tz = _rome_tz()
+    local_dt = datetime(2026, 11, 28, 11, 0, tzinfo=tz)
+    cfg = dict(autopilot.DEFAULT_CONFIG, enabled=True)
+    sched_calls: list[dict[str, Any]] = []
+
+    class DummyBT:
+        def set_thermostat_setpoint(self, **kwargs):
+            return True, "OK"
+
+    class DummyVi:
+        def connect(self):
+            return None
+
+        def set_reduced_temperature(self, v):
+            return True, "OK"
+
+        def set_normal_temperature(self, v):
+            return True, "OK"
+
+        def set_mode(self, m):
+            return True, "OK"
+
+        def set_heating_curve(self, **kwargs):
+            return True, "OK"
+
+        def set_heating_schedule_simple(self, **kwargs):
+            sched_calls.append(kwargs)
+            return True, "OK"
+
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()):
+        ok, _ = autopilot._apply_start_heating(
+            cfg=cfg,
+            pdc_setpoint=14,
+            local_dt=local_dt,
+            is_emergency=False,
+            active_start_hhmm="11:00",
+            active_end_hhmm="16:00",
+        )
+    assert ok is True
+    assert len(sched_calls) == 1, f"Expected schedule update even for static 11:00-16:00, got {sched_calls}"
+    assert sched_calls[0]["end"] == "16:10", f"Expected +10m WO1C clock buffer (16:10), got {sched_calls[0]}"
+
+
 def main() -> int:
     print("=" * 72)
     print("  VITOCAL REMOTE - TEST SUITE METEO & CASI LIMITE AUTOPILOTA")
@@ -890,6 +1035,9 @@ def main() -> int:
         ("18. Floor setpoint ceil (no SP=12) & anticipo 15m estensione", test_18_ceil_setpoint_floor_and_early_15m_extension),
         ("19. MAE T_casa solo standby & preview 30h continua", test_19_standby_only_tin_mae_and_full_30h_preview),
         ("20. Fine tuning (SP, Shift) 0.5°C & fix stop_ext mid-window", test_20_counter_audit_fine_shift_and_midwindow_ext_exit),
+        ("21. Core v24: no pre-arm/alba 09:00 & clear window IDLE", test_21_core_no_morning_frost_start_no_prearm),
+        ("22. Blackout hold comm_status=offline & de-cloning KPI", test_22_blackout_viessmann_unreachable_holds_safe_state),
+        ("23. Buffer +10 min clock WO1C su fascia statica 11-16", test_23_static_window_gets_10min_wo1c_clock_buffer),
     ]
     for title, fn in cases:
         _run_case(title, fn)
