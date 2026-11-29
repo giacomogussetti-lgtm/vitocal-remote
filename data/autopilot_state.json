@@ -5,10 +5,10 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-11-29T06:46:05.524049+00:00",
+  "last_eval_utc": "2026-11-29T07:01:34.593011+00:00",
   "last_action_utc": "2026-11-28T13:27:24.630907+00:00",
-  "last_action_reason": "📡 Comunicazione impianto assente (offline/gateway fermo): mantengo stato hardware sicuro senza inviare comandi.",
-  "indoor_slope_c_per_h": -0.077,
+  "last_action_reason": "Standby OK: T=7.6°C > 7.5°C (pendenza -0.07°C/h). 🕒 Fuori finestra (11:00–16:00): attesa ora migliore o emergenza ≤ 6.8°C",
+  "indoor_slope_c_per_h": -0.071,
   "calculated_target_lwt_c": 24.5,
   "calculated_pdc_setpoint_c": 13,
   "target_pdc_setpoint_c": 13,
@@ -71,7 +71,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "29/11 07:31",
+    "evaluated_local": "29/11 08:01",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -81,8 +81,8 @@
     "in_window_now": false,
     "next_target_day": "today",
     "remaining_window_min": 0,
-    "next_hour_cop_net": 4.0,
-    "next_hour_label": "Oggi 07:00",
+    "next_hour_cop_net": 4.12,
+    "next_hour_label": "Oggi 08:00",
     "today_window": {
       "start_hhmm": "11:00",
       "end_hhmm": "16:00",
@@ -122,13 +122,13 @@
       "is_dynamic_shifted": false
     },
     "projection_to_tomorrow": {
-      "start_tin_c": 7.7,
-      "min_tin_c": 6.22,
-      "end_tin_c": 6.22,
-      "hours_simulated": 27.5,
+      "start_tin_c": 7.6,
+      "min_tin_c": 6.15,
+      "end_tin_c": 6.15,
+      "hours_simulated": 27.0,
       "target_local": "30/11 11:00",
-      "first_below_tmin_local": "29/11 11:31",
-      "first_below_safe_local": "29/11 18:31"
+      "first_below_tmin_local": "29/11 10:01",
+      "first_below_safe_local": "29/11 17:01"
     },
     "short_cycle_action": "normal",
     "extended_end_hhmm": null,
@@ -140,7 +140,7 @@
     "decision_trace": [
       "Finestra Oggi: 11:00–16:00 (COP netto stimato 4.43, OAT +2.3°C, RH 71%, Brina BASSO, allineata a statica).",
       "Finestra Domani: 11:00–16:00 (COP netto 3.79, OAT +0.7°C, RH 90%, Brina MEDIO).",
-      "Proiezione prudenziale sicurezza fino a domani 11:00 (27.5h, UA×1.15=0.204): 7.7°C → 6.2°C (min 6.2°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.177)."
+      "Proiezione prudenziale sicurezza fino a domani 11:00 (27.0h, UA×1.15=0.204): 7.6°C → 6.2°C (min 6.2°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.177)."
     ],
     "assumptions": {
       "ua_raw_c_24h_k": 0.177,
@@ -153,30 +153,23 @@
       "min_cycle_minutes": 120,
       "arbitrage_cop_delta": 0.25,
       "oat_bias_c": 0.52,
-      "oat_raw_mae_c": 0.99,
-      "oat_mae_c": 0.86,
+      "oat_raw_mae_c": 1.0,
+      "oat_mae_c": 0.88,
       "oat_max_abs_err_c": 2.82,
-      "oat_samples_matched": 80,
+      "oat_samples_matched": 81,
       "frost_penalty_scale": 0.98,
       "tin_projection_mae_c": 0.09
     }
   },
   "api_usage": {
     "date_utc": "2026-11-29",
-    "viessmann_reads": 56,
+    "viessmann_reads": 58,
     "viessmann_writes": 0,
-    "bticino_reads": 52,
+    "bticino_reads": 54,
     "bticino_writes": 0,
     "cronjob_patches": 0,
-    "github_runs": 28,
+    "github_runs": 29,
     "recent_events": [
-      {
-        "ts": "2026-11-28T07:01:16.572144+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-11-28T07:15:52.260302+00:00",
         "lbl": "telemetry_poll",
@@ -2936,6 +2929,13 @@
         "lbl": "telemetry_poll",
         "vr": 2,
         "gh": 1
+      },
+      {
+        "ts": "2026-11-29T07:01:34.590088+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
       }
     ]
   },
@@ -2947,8 +2947,8 @@
     "defrost_lwt_drop_p90_k": 9.1,
     "ua_building_c_24h_per_k": 0.177,
     "recommended_target_lwt_c": 24.5,
-    "pred_autonomy_hours": 20.7,
+    "pred_autonomy_hours": 21.0,
     "updated_utc": "2026-11-28T13:27:37.062086+00:00"
   },
-  "comm_status": "offline"
+  "comm_status": "online"
 }
