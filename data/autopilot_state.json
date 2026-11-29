@@ -5,10 +5,10 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-11-29T02:46:07.887767+00:00",
+  "last_eval_utc": "2026-11-29T03:01:24.989908+00:00",
   "last_action_utc": "2026-11-28T13:27:24.630907+00:00",
-  "last_action_reason": "Standby OK: T=8.0°C > 7.5°C (pendenza -0.08°C/h). 🕒 Fuori finestra (11:00–16:00): attesa ora migliore o emergenza ≤ 6.8°C",
-  "indoor_slope_c_per_h": -0.082,
+  "last_action_reason": "Standby OK: T=8.0°C > 7.5°C (pendenza -0.07°C/h). 🕒 Fuori finestra (11:00–16:00): attesa ora migliore o emergenza ≤ 6.8°C",
+  "indoor_slope_c_per_h": -0.074,
   "calculated_target_lwt_c": 24.9,
   "calculated_pdc_setpoint_c": 12,
   "target_pdc_setpoint_c": 12,
@@ -71,7 +71,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "29/11 03:46",
+    "evaluated_local": "29/11 04:01",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -125,10 +125,10 @@
       "start_tin_c": 8.0,
       "min_tin_c": 6.32,
       "end_tin_c": 6.32,
-      "hours_simulated": 31.2,
+      "hours_simulated": 31.0,
       "target_local": "30/11 11:00",
-      "first_below_tmin_local": "29/11 14:46",
-      "first_below_safe_local": "29/11 20:46"
+      "first_below_tmin_local": "29/11 15:01",
+      "first_below_safe_local": "29/11 21:01"
     },
     "short_cycle_action": "normal",
     "extended_end_hhmm": null,
@@ -140,7 +140,7 @@
     "decision_trace": [
       "Finestra Oggi: 11:00–16:00 (COP netto stimato 4.54, OAT +2.5°C, RH 67%, Brina BASSO, allineata a statica).",
       "Finestra Domani: 11:00–16:00 (COP netto 3.84, OAT +1.0°C, RH 90%, Brina MEDIO).",
-      "Proiezione prudenziale sicurezza fino a domani 11:00 (31.2h, UA×1.15=0.204): 8.0°C → 6.3°C (min 6.3°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.177)."
+      "Proiezione prudenziale sicurezza fino a domani 11:00 (31.0h, UA×1.15=0.204): 8.0°C → 6.3°C (min 6.3°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.177)."
     ],
     "assumptions": {
       "ua_raw_c_24h_k": 0.177,
@@ -153,30 +153,23 @@
       "min_cycle_minutes": 120,
       "arbitrage_cop_delta": 0.25,
       "oat_bias_c": 0.52,
-      "oat_raw_mae_c": 0.94,
-      "oat_mae_c": 0.78,
-      "oat_max_abs_err_c": 2.08,
-      "oat_samples_matched": 76,
+      "oat_raw_mae_c": 0.96,
+      "oat_mae_c": 0.8,
+      "oat_max_abs_err_c": 2.62,
+      "oat_samples_matched": 77,
       "frost_penalty_scale": 0.98,
       "tin_projection_mae_c": 0.08
     }
   },
   "api_usage": {
     "date_utc": "2026-11-29",
-    "viessmann_reads": 24,
+    "viessmann_reads": 26,
     "viessmann_writes": 0,
-    "bticino_reads": 22,
+    "bticino_reads": 24,
     "bticino_writes": 0,
     "cronjob_patches": 0,
-    "github_runs": 12,
+    "github_runs": 13,
     "recent_events": [
-      {
-        "ts": "2026-11-28T03:01:16.527283+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-11-28T03:15:59.435933+00:00",
         "lbl": "telemetry_poll",
@@ -2937,6 +2930,13 @@
         "vr": 2,
         "br": 2,
         "gh": 1
+      },
+      {
+        "ts": "2026-11-29T03:01:24.987783+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
       }
     ]
   },
@@ -2951,5 +2951,5 @@
     "pred_autonomy_hours": 20.7,
     "updated_utc": "2026-11-28T13:27:37.062086+00:00"
   },
-  "comm_status": "partial_bticino"
+  "comm_status": "online"
 }
