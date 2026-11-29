@@ -1,14 +1,14 @@
 {
-  "state": "HEATING_SYNC",
+  "state": "PUFFER_DRAIN",
   "active_mode_profile": "away_antifrost",
-  "state_since_utc": "2026-11-29T10:01:17.949707+00:00",
+  "state_since_utc": "2026-11-29T15:01:13.674116+00:00",
   "below_threshold_since_utc": "2026-11-29T08:01:15.570869+00:00",
   "cycle_started_utc": "2026-11-29T10:01:17.949707+00:00",
   "cycle_is_emergency": false,
-  "drain_started_utc": null,
-  "last_eval_utc": "2026-11-29T14:59:29.251160+00:00",
-  "last_action_utc": "2026-11-29T10:01:17.949707+00:00",
-  "last_action_reason": "📡 Comunicazione impianto assente (offline/gateway fermo): mantengo stato hardware sicuro senza inviare comandi.",
+  "drain_started_utc": "2026-11-29T15:01:13.674116+00:00",
+  "last_eval_utc": "2026-11-29T15:01:13.674116+00:00",
+  "last_action_utc": "2026-11-29T15:01:13.674116+00:00",
+  "last_action_reason": "Stop PdC (Fine finestra COP (16:00)), avvio scarico puffer 25 min. Modalità PdC impostata e verificata: standby | Setpoint BTicino aggiornato con successo a 18.0 °C (modalità: manual)",
   "indoor_slope_c_per_h": 0.208,
   "calculated_target_lwt_c": 25.4,
   "calculated_pdc_setpoint_c": 14,
@@ -25,7 +25,7 @@
   "heating_rod_delta_s": 0,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-11-29T14:59:29.251160+00:00",
+  "last_grundfos_run_utc": "2026-11-29T15:01:13.674116+00:00",
   "last_anti_seize_utc": null,
   "error_counter_d6": 0,
   "recent_wo1c_events": [
@@ -74,16 +74,16 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "29/11 15:59",
+    "evaluated_local": "29/11 16:01",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": true,
     "was_postponed_now": false,
     "committed_window_start": "11:00",
     "committed_window_end": "16:00",
-    "in_window_now": true,
-    "next_target_day": "today",
-    "remaining_window_min": 1,
+    "in_window_now": false,
+    "next_target_day": "tomorrow",
+    "remaining_window_min": 0,
     "next_hour_cop_net": 3.97,
     "next_hour_label": "Oggi 16:00",
     "today_window": {
@@ -126,12 +126,12 @@
     },
     "projection_to_tomorrow": {
       "start_tin_c": 8.3,
-      "min_tin_c": 7.09,
-      "end_tin_c": 7.09,
+      "min_tin_c": 7.06,
+      "end_tin_c": 7.06,
       "hours_simulated": 19.0,
       "target_local": "30/11 11:00",
-      "first_below_tmin_local": "30/11 04:59",
-      "first_below_safe_local": "30/11 09:59"
+      "first_below_tmin_local": "30/11 05:01",
+      "first_below_safe_local": "30/11 09:01"
     },
     "short_cycle_action": "normal",
     "extended_end_hhmm": null,
@@ -139,7 +139,7 @@
     "prearm_reason": null,
     "defer_recommended": false,
     "defer_reason": null,
-    "decision_summary": "☀️ In finestra COP attiva (11:00–16:00, restano 1m)",
+    "decision_summary": "🌙 Finestra odierna terminata: prossimo target Domani 11:00–16:00 (attesa T ≤ 7.5°C o emergenza ≤ 6.8°C)",
     "decision_trace": [
       "Finestra Oggi: 11:00–16:00 🔒 (COP netto stimato 4.33, OAT +2.8°C, RH 79%, Brina MEDIO, allineata a statica).",
       "Finestra Domani: 11:00–16:00 (COP netto 4.00, OAT +1.5°C, RH 84%, Brina MEDIO).",
@@ -156,10 +156,10 @@
       "min_cycle_minutes": 120,
       "arbitrage_cop_delta": 0.25,
       "oat_bias_c": 0.44,
-      "oat_raw_mae_c": 0.93,
-      "oat_mae_c": 0.84,
+      "oat_raw_mae_c": 0.92,
+      "oat_mae_c": 0.83,
       "oat_max_abs_err_c": 2.74,
-      "oat_samples_matched": 88,
+      "oat_samples_matched": 89,
       "frost_penalty_scale": 1.08,
       "tin_projection_mae_c": 0.11
     }
@@ -179,9 +179,9 @@
     "hours_min": 79.5,
     "hours_max": 98.2,
     "progress_pct": 0,
-    "ready_min_local": "02/12 23:29",
-    "ready_max_local": "03/12 18:11",
-    "summary": "Circa 80–98 ore (02/12 23:29 – 03/12 18:11)",
+    "ready_min_local": "02/12 23:31",
+    "ready_max_local": "03/12 18:13",
+    "summary": "Circa 80–98 ore (02/12 23:31 – 03/12 18:13)",
     "weather_used": true,
     "forecast_days_count": 3,
     "oat_min_c": -1.1,
@@ -218,12 +218,12 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-11-29",
-    "viessmann_reads": 701,
-    "viessmann_writes": 5,
-    "bticino_reads": 691,
-    "bticino_writes": 1,
+    "viessmann_reads": 705,
+    "viessmann_writes": 6,
+    "bticino_reads": 694,
+    "bticino_writes": 2,
     "cronjob_patches": 2,
-    "github_runs": 347,
+    "github_runs": 348,
     "recent_events": [
       {
         "ts": "2026-11-28T15:01:26.814468+00:00",
@@ -2927,6 +2927,21 @@
         "vr": 2,
         "br": 2,
         "gh": 1
+      },
+      {
+        "ts": "2026-11-29T15:01:13.671713+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
+      },
+      {
+        "ts": "2026-11-29T15:01:18.395532+00:00",
+        "lbl": "ap_stop_pdc_drain",
+        "vr": 2,
+        "vw": 1,
+        "br": 1,
+        "bw": 1
       }
     ]
   },
