@@ -87,6 +87,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "min_cycle_end_temp_c": 8.2,
     "fine_shift_tuning_enabled": True,
     "comfort_target_temp_c": 21.0,
+    "comfort_dhw_enabled": False,
     "comfort_dhw_temp_c": 45,
     "comfort_boost_lwt_c": 39.0,
     "comfort_base_shift_k": -5,
@@ -97,6 +98,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "cron_comfort_steady_minutes": 5,
     "cron_summer_minutes": 15,
     "summer_dhw_temp_c": 45,
+    "defrost_clean_finish_enabled": True,
+    "defrost_clean_finish_min_age_min": 30,
+    "defrost_clean_finish_max_wait_min": 20,
+    "defrost_clean_finish_oat_max_c": 5.0,
 }
 
 DEFAULT_STATE: dict[str, Any] = {
@@ -121,6 +126,8 @@ DEFAULT_STATE: dict[str, Any] = {
     "defrost_detected_today": 0,
     "cycle_defrost_episodes": 0,
     "prev_phase_was_defrost": False,
+    "last_defrost_ended_utc": None,
+    "clean_finish_started_utc": None,
     "heating_rod_delta_s": 0,
     "soft_curve_trim_k": 0,
     "soft_curve_last_trim_utc": None,
@@ -827,6 +834,7 @@ def compute_comfort_warmup_eta(
     started_utc: Optional[str] = None,
     now_utc: Optional[datetime] = None,
     start_temp_c: Optional[float] = None,
+    dhw_enabled: bool = True,
 ) -> dict[str, Any]:
     """
     Simulates continuous warm-up ETA from current indoor temperature to target comfort temperature
@@ -852,7 +860,7 @@ def compute_comfort_warmup_eta(
     p_max_net = max(5.5, min(10.5, 8.2 + 0.35 * float(oat_c)))
     h_tot = 0.210
     k_rad = 0.44
-    dhw_rem_init = 9.0 if (dhw_temp_c is not None and float(dhw_temp_c) < float(dhw_target_c) - 10.0) else 0.0
+    dhw_rem_init = 9.0 if (dhw_enabled and dhw_temp_c is not None and float(dhw_temp_c) < float(dhw_target_c) - 10.0) else 0.0
     lwt_maint = max(
         t_tgt + (h_tot * max(0.0, t_tgt - float(oat_c))) / k_rad + 1.8,
         t_tgt + 0.6 * 1.83 * (max(1.0, t_tgt - float(oat_c)) ** 0.8),
@@ -923,7 +931,9 @@ def _run_comfort_home_tick(
     """
     now_iso = now_utc.isoformat()
     target_t = float(cfg.get("comfort_target_temp_c") or 21.0)
+    dhw_enabled = bool(cfg.get("comfort_dhw_enabled", False))
     dhw_target = int(cfg.get("comfort_dhw_temp_c") or 45)
+    effective_dhw_target = dhw_target if dhw_enabled else 10
     force_temp = min(30.0, max(float(cfg.get("comfort_bticino_force_on_temp_c") or 26.0), target_t + 4.0))
 
     if st.get("state") != "COMFORT_ACTIVE" or not st.get("comfort_started_utc"):
@@ -1011,7 +1021,7 @@ def _run_comfort_home_tick(
     else:
         need_mode = (active_mode != "dhwAndHeating") and (prev_phase != "OVERHEAT_PAUSE" or t_in_f <= target_t + 0.8)
         need_sp = (live_norm is None or int(round(float(live_norm))) != sp_int) or (live_red is None or int(round(float(live_red))) != sp_int)
-        need_dhw = (live_dhw is not None and int(round(float(live_dhw))) != dhw_target)
+        need_dhw = (live_dhw is not None and int(round(float(live_dhw))) != effective_dhw_target)
         need_curve = (live_shift != desired_shift) and curve_cd_ok
 
         if (need_mode or need_sp or need_dhw or need_curve) and not dry_run:
@@ -1032,10 +1042,10 @@ def _run_comfort_home_tick(
                 v_writes += 2
                 v_ops.append(f"SP={sp_int}°C")
             if need_dhw:
-                v_conn.set_dhw_temperature(dhw_target)
+                v_conn.set_dhw_temperature(effective_dhw_target)
                 v_reads += 1
                 v_writes += 1
-                v_ops.append(f"ACS={dhw_target}°C")
+                v_ops.append(f"ACS={effective_dhw_target}°C")
             if need_mode:
                 v_conn.set_mode("dhwAndHeating")
                 v_reads += 1
@@ -1048,7 +1058,7 @@ def _run_comfort_home_tick(
             if need_sp:
                 v_ops.append(f"SP={sp_int}°C")
             if need_dhw:
-                v_ops.append(f"ACS={dhw_target}°C")
+                v_ops.append(f"ACS={effective_dhw_target}°C")
             if need_mode:
                 v_ops.append("dhwAndHeating")
 
@@ -1072,9 +1082,10 @@ def _run_comfort_home_tick(
         "MAINTAIN": f"Mantenimento Efficiente (LWT {desired_lwt:.1f}°C, Trim {trim_k:+d}K)",
         "OVERHEAT_PAUSE": "Pausa Sovratemperatura",
     }
+    acs_tag = f"ACS ON {dhw_target}°C" if dhw_enabled else "ACS OFF (10°C)"
     ops_txt = f" [{', '.join(v_ops)}]" if v_ops else ""
     st["last_action_reason"] = (
-        f"🔥 Comfort Casa H24 ({t_in_f:.1f}°C → {target_t:.1f}°C, ACS {dhw_target}°C): "
+        f"🔥 Comfort Casa H24 ({t_in_f:.1f}°C → {target_t:.1f}°C, {acs_tag}): "
         f"{phase_labels.get(phase, phase)}{ops_txt}{bt_note}"
     )
     return st
@@ -1326,6 +1337,7 @@ def run_autopilot_tick(
         started_utc=st.get("comfort_started_utc"),
         now_utc=now_utc,
         start_temp_c=st.get("comfort_start_temp_c"),
+        dhw_enabled=bool(cfg.get("comfort_dhw_enabled", False)),
     )
 
     # Evaluate Weather-Aware Dynamic Window, Anti-Short-Cycle & Predictive Plan (fail-safe wrapped)
@@ -1592,6 +1604,8 @@ def run_autopilot_tick(
                             st["soft_start_last_step_utc"] = now_iso
                             st["cycle_defrost_episodes"] = 0
                             st["prev_phase_was_defrost"] = False
+                            st["last_defrost_ended_utc"] = None
+                            st["clean_finish_started_utc"] = None
                             st["soft_curve_trim_k"] = 0
                             st["soft_curve_last_trim_utc"] = None
                             st["last_action_utc"] = now_iso
@@ -1619,6 +1633,8 @@ def run_autopilot_tick(
                         st["soft_start_last_step_utc"] = now_iso
                         st["cycle_defrost_episodes"] = 0
                         st["prev_phase_was_defrost"] = False
+                        st["last_defrost_ended_utc"] = None
+                        st["clean_finish_started_utc"] = None
                         st["soft_curve_trim_k"] = 0
                         sh_note = f",Sh={target_shift:+d}" if target_shift != 0 else ""
                         st["last_action_reason"] = f"[DRY-RUN] Avvio ({trigger_why}) LWT={start_lwt}°C (SP={start_sp}->{regime_sp}°C{sh_note})"
@@ -1632,6 +1648,8 @@ def run_autopilot_tick(
             is_defrost_now = "defrost" in comp_phase
             if is_defrost_now and not bool(st.get("prev_phase_was_defrost")):
                 st["cycle_defrost_episodes"] = int(st.get("cycle_defrost_episodes") or 0) + 1
+            elif bool(st.get("prev_phase_was_defrost")) and not is_defrost_now:
+                st["last_defrost_ended_utc"] = now_iso
             st["prev_phase_was_defrost"] = is_defrost_now
 
             # Re-assert Grundfos ON only if truly dropped (and setpoint actually fell below room + 2 C)
@@ -1879,7 +1897,68 @@ def run_autopilot_tick(
                         f"e domani COP migliore ({float(tom_cop):.2f} vs {float(next_h_cop):.2f})"
                     )
 
-            if stop_target or stop_max_dur or stop_window:
+            # Defrost Clean-End Guard: avoid stopping right before WO1C's ~46m cumulative defrost timer,
+            # which would leave a cold-start defrost pending for the next day. Hold up to +20m to finish
+            # the impending defrost on a warm buffer (~25 C), then stop cleanly immediately after.
+            clean_hold_active = False
+            clean_done_note = None
+            want_stop_now = bool(stop_target or stop_max_dur or stop_window)
+            clean_cfg_on = bool(cfg.get("defrost_clean_finish_enabled", True)) and float(oat) <= float(cfg.get("defrost_clean_finish_oat_max_c", 5.0))
+            if want_stop_now and clean_cfg_on and (comp_active == 1 or is_defrost_now):
+                last_def_dt = _parse_iso(st.get("last_defrost_ended_utc")) or cycle_dt
+                min_since_last_def = (now_utc - last_def_dt).total_seconds() / 60.0
+                min_age = float(cfg.get("defrost_clean_finish_min_age_min", 30))
+                max_wait = float(cfg.get("defrost_clean_finish_max_wait_min", 20))
+                cf_start_dt = _parse_iso(st.get("clean_finish_started_utc"))
+
+                if cf_start_dt is not None:
+                    wait_elapsed = (now_utc - cf_start_dt).total_seconds() / 60.0
+                    if (not is_defrost_now) and st.get("last_defrost_ended_utc") and min_since_last_def <= 3.5:
+                        st["clean_finish_started_utc"] = None
+                        clean_done_note = "Defrost finale completato a puffer caldo (timer WO1C azzerato)"
+                    elif is_defrost_now or wait_elapsed < max_wait:
+                        clean_hold_active = True
+                    else:
+                        st["clean_finish_started_utc"] = None
+                        clean_done_note = f"Attesa defrost terminata ({max_wait:.0f}m senza brina)"
+                elif is_defrost_now or (min_age <= min_since_last_def <= 55.0):
+                    st["clean_finish_started_utc"] = now_iso
+                    clean_hold_active = True
+                    if (not is_emerg_cycle) and cur_local_min >= active_win_end_min - 25:
+                        cf_end_min = min(_hhmm_to_minutes("23:50"), max(active_win_end_min, cur_local_min) + 30)
+                        st["active_window_end_local"] = f"{cf_end_min // 60:02d}:{cf_end_min % 60:02d}"
+                        if not dry_run:
+                            v_conn = ViessmannConnector()
+                            v_conn.connect()
+                            active_win_start = str(st.get("active_window_start_local") or eff_win_start)
+                            hw_cf_end_min = min(23 * 60 + 50, cf_end_min + 10)
+                            hw_cf_end = f"{hw_cf_end_min // 60:02d}:{hw_cf_end_min % 60:02d}"
+                            v_conn.set_heating_schedule_simple(
+                                days=[_weekday_code(now_local)],
+                                start=_round_hhmm_10m(active_win_start, round_up=False),
+                                end=_round_hhmm_10m(hw_cf_end, round_up=True),
+                                mode="reduced",
+                                clear=False,
+                            )
+                            b_conn = BTicinoConnector()
+                            b_conn.set_thermostat_setpoint(
+                                float(cfg["bticino_force_on_temp_c"]),
+                                mode="manual",
+                                duration_minutes=int(max_wait) + int(cfg["puffer_drain_minutes"]) + 15,
+                            )
+                            record_api_usage(v_reads=2, v_writes=1, b_reads=1, b_writes=1, event_label="ap_clean_finish_ext", state_dict=st)
+                            st["last_action_utc"] = now_iso
+                    st["last_action_reason"] = (
+                        f"❄️ Clean-End Guard: rimando spegnimento (max +{int(max_wait)}m, {min_since_last_def:.0f}m dall'ultimo defrost) "
+                        f"per completare sbrinamento a puffer caldo ed evitare defrost al prossimo avvio."
+                    )
+                if clean_hold_active and cf_start_dt is not None:
+                    st["last_action_reason"] = (
+                        f"❄️ Clean-End Guard attivo ({'sbrinamento in corso' if is_defrost_now else f'attesa brina {wait_elapsed:.0f}/{int(max_wait)}m'}): "
+                        f"stop immediato appena terminato."
+                    )
+
+            if want_stop_now and not clean_hold_active:
                 if stop_ext_target:
                     why = f"Target minimo fine ciclo raggiunto ({t_in_f:.1f}°C ≥ {min_end_t:.1f}°C in estensione)"
                 elif stop_target:
@@ -1888,6 +1967,8 @@ def run_autopilot_tick(
                     why = f"Durata max raggiunta ({int(effective_max_min)}m)"
                 else:
                     why = f"Fine finestra COP ({active_win_end})"
+                if clean_done_note:
+                    why = f"{why} — {clean_done_note}"
                 if ext_refusal_note:
                     why = f"{why} — {ext_refusal_note}"
                 if not dry_run:
@@ -1900,6 +1981,7 @@ def run_autopilot_tick(
                 st["state"] = "PUFFER_DRAIN"
                 st["state_since_utc"] = now_iso
                 st["drain_started_utc"] = now_iso
+                st["clean_finish_started_utc"] = None
 
         elif cur_state == "PUFFER_DRAIN":
             drain_dt = _parse_iso(st.get("drain_started_utc")) or now_utc
@@ -1939,6 +2021,8 @@ def run_autopilot_tick(
                 st["soft_curve_last_trim_utc"] = None
                 st["cycle_defrost_episodes"] = 0
                 st["prev_phase_was_defrost"] = False
+                st["last_defrost_ended_utc"] = None
+                st["clean_finish_started_utc"] = None
                 st["soft_start_last_step_utc"] = None
                 # Auto-recalibrate physical mathematical model at end of every completed heating cycle
                 if cfg.get("adaptive_model_enabled", True) and not dry_run:

@@ -478,6 +478,96 @@ def main() -> int:
     if not cfg.get("enabled"):
         print("  [i] Autopilota attualmente DISATTIVATO (enabled=false). Attivabile dalla PWA con un tocco.")
 
+    # Comfort H24 Sessions & 24h API Quota Audit (mandatory on every check)
+    print("\n--- AUDIT SESSIONI HEATING COMFORT H24 & QUOTE API ---")
+    ap_mode = str(cfg.get("mode") or "away_antifrost")
+    c_tgt = float(cfg.get("comfort_target_temp_c") or 21.0)
+    c_dhw_on = bool(cfg.get("comfort_dhw_enabled", False))
+    c_dhw_t = int(cfg.get("comfort_dhw_temp_c") or 45)
+    c_phase = st.get("comfort_phase") or "--"
+    c_trim = int(st.get("comfort_trim_k") or 0)
+    c_shift_app = st.get("comfort_applied_shift_k")
+    c_lwt_app = st.get("comfort_target_lwt_c")
+    c_eta = st.get("comfort_eta") if isinstance(st.get("comfort_eta"), dict) else {}
+    print(
+        f"  Modalità Attiva : {ap_mode} (enabled={cfg.get('enabled')}) | Fase={c_phase} | "
+        f"T_target={c_tgt:.1f}°C | ACS={'ON ' + str(c_dhw_t) + '°C' if c_dhw_on else 'OFF (10°C)'} | "
+        f"Shift={c_shift_app if c_shift_app is not None else '--'} (Trim {c_trim:+d}K) | "
+        f"LWT_tgt={c_lwt_app if c_lwt_app is not None else '--'}°C"
+    )
+    if c_eta and not c_eta.get("at_target"):
+        print(f"  Stima ETA Casa  : {c_eta.get('summary', '--')} (progresso {c_eta.get('progress_pct', 0)}%)")
+
+    comfort_pts = [
+        (dt, s) for wi, (dt, s) in enumerate(window)
+        if not blackout_flags[wi]
+        and (
+            str(s.get("active_program") or "").lower() == "normal"
+            or (s.get("normal_setpoint_c") is not None and float(s["normal_setpoint_c"]) >= 18.0 and str(s.get("active_mode") or "") == "dhwAndHeating")
+            or (s.get("indoor_temp_bticino_c") is not None and float(s["indoor_temp_bticino_c"]) >= 13.0 and (s.get("compressor_active") == 1 or s.get("grundfos_pump_active") == 1))
+        )
+    ]
+    if comfort_pts:
+        c_segs: list[list[tuple[datetime, dict[str, Any]]]] = []
+        cur_cs: list[tuple[datetime, dict[str, Any]]] = []
+        for dt_c, s_c in comfort_pts:
+            if cur_cs and (dt_c - cur_cs[-1][0]).total_seconds() > 3600:
+                c_segs.append(cur_cs)
+                cur_cs = [(dt_c, s_c)]
+            else:
+                cur_cs.append((dt_c, s_c))
+        if cur_cs:
+            c_segs.append(cur_cs)
+        print(f"  Sessioni Comfort: {len(c_segs)} rilevate nella finestra ({len(comfort_pts)} campioni)")
+        for ci, seg in enumerate(c_segs[-4:], 1):
+            t0, t1 = seg[0][0], seg[-1][0]
+            dur_h = max(0.05, (t1 - t0).total_seconds() / 3600.0)
+            tins_c = [float(s["indoor_temp_bticino_c"]) for _, s in seg if s.get("indoor_temp_bticino_c") is not None]
+            mods_c = [float(s["compressor_modulation_percent"]) for _, s in seg if s.get("compressor_modulation_percent") is not None and float(s["compressor_modulation_percent"]) > 0]
+            lwts_c = [float(s["pdc_supply_temp_c"]) for _, s in seg if s.get("pdc_supply_temp_c") is not None]
+            defs_c = 0
+            prev_dc = False
+            for _, sc in seg:
+                isc = "defrost" in str(sc.get("compressor_phase") or "").lower()
+                if isc and not prev_dc:
+                    defs_c += 1
+                prev_dc = isc
+            tin_desc = f"{tins_c[0]:.1f}->{tins_c[-1]:.1f}°C ({tins_c[-1]-tins_c[0]:+.1f}K, {(tins_c[-1]-tins_c[0])/dur_h:+.2f}°C/h, max {max(tins_c):.1f}°C)" if tins_c else "n/a"
+            low_m_pct = (100.0 * sum(1 for m in mods_c if m <= 48.0) / len(mods_c)) if mods_c else 0.0
+            mod_desc = f"Mod={sum(mods_c)/len(mods_c):.0f}% (<=48%:{low_m_pct:.0f}%)" if mods_c else "Mod=0%"
+            lwt_desc = f"LWT avg={sum(lwts_c)/len(lwts_c):.1f}/max={max(lwts_c):.1f}°C" if lwts_c else "LWT=n/a"
+            print(
+                f"    • #{ci} {t0.astimezone(CET).strftime('%d/%m %H:%M')}->{t1.astimezone(CET).strftime('%d/%m %H:%M')} ({dur_h:.1f}h) | "
+                f"Casa={tin_desc} | {mod_desc} | {lwt_desc} | Def={defs_c} ({defs_c/dur_h:.2f}/h)"
+            )
+    else:
+        print("  Sessioni Comfort: Nessuna sessione Heating Comfort H24 attiva nella finestra analizzata.")
+
+    au = st.get("api_usage") if isinstance(st.get("api_usage"), dict) else {}
+    au_evs = au.get("recent_events") if isinstance(au.get("recent_events"), list) else []
+    cutoff_24h = latest_dt - timedelta(hours=24)
+    v_24h_ev = 0
+    reassert_24h = 0
+    for ev in au_evs:
+        if not isinstance(ev, dict):
+            continue
+        ts_e = ev.get("ts")
+        try:
+            dt_e = datetime.fromisoformat(str(ts_e).replace("Z", "+00:00"))
+            if dt_e >= cutoff_24h:
+                v_24h_ev += int(ev.get("vr") or 0) + int(ev.get("vw") or 0)
+                if ev.get("lbl") == "ap_comfort_bticino_reassert":
+                    reassert_24h += 1
+        except Exception:
+            pass
+    v_24h_disp = v_24h_ev or (int(au.get("viessmann_reads") or 0) + int(au.get("viessmann_writes") or 0))
+    q_guard = bool(st.get("quota_guard_active", False))
+    print(
+        f"  Quote API 24h   : Viessmann ~{v_24h_disp}/1450 ({100.0*v_24h_disp/1450.0:.0f}%) | "
+        f"Cron={st.get('current_cron_interval_min', '--')}m | QuotaGuard={'ATTIVO' if q_guard else 'OFF'} | "
+        f"Ripristini BTicino da muro (24h)={reassert_24h}"
+    )
+
     # Self-converging physical model summary
     try:
         from scripts.thermal_model import fit_thermal_model, recommend_operating_targets

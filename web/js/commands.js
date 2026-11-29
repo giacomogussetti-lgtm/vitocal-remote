@@ -992,6 +992,7 @@ function setHomePendingState(isPending, text) {
     "btnHomeActivateAway",
     "btnHomeActivateSummer",
     "btnHomeApplyTargets",
+    "btnHomeToggleDhw",
     "btnHomeDhwBoost",
   ]) {
     const btn = document.getElementById(id);
@@ -1161,6 +1162,8 @@ function readAutopilotFormValues() {
     comfort_base_shift_k: clampInt(document.getElementById("apComfortBaseShift")?.value, -10, 5, -5),
     comfort_trim_cooldown_minutes: clampInt(document.getElementById("apComfortTrimCooldown")?.value, 60, 480, 180),
     comfort_bticino_force_on_temp_c: parseFloat(document.getElementById("apComfortBticinoForce")?.value || "26.0"),
+    defrost_clean_finish_enabled: Boolean(document.getElementById("apDefrostCleanFinishEnabled")?.checked),
+    defrost_clean_finish_max_wait_min: clampInt(document.getElementById("apDefrostCleanFinishMaxWait")?.value, 5, 30, 20),
     soft_curve_tuning_enabled: Boolean(document.getElementById("apSoftCurveTuning")?.checked),
     adaptive_model_enabled: Boolean(document.getElementById("apAdaptiveModelEnabled")?.checked),
     adaptive_model_apply_targets: Boolean(document.getElementById("apAdaptiveModelApply")?.checked),
@@ -1388,7 +1391,8 @@ function renderAutopilotUI(cfg, st) {
     } else if (cfgMode === "comfort_home") {
       const cT = cfg.comfort_target_temp_c != null ? Number(cfg.comfort_target_temp_c).toFixed(1) : "21.0";
       const cD = cfg.comfort_dhw_temp_c != null ? Math.round(Number(cfg.comfort_dhw_temp_c)) : 45;
-      synText.textContent = `🔥 COMFORT CASA H24 ATTIVO (Target ${cT}°C · ACS ${cD}°C · ${st.comfort_phase || stateCode})`;
+      const dTag = cfg.comfort_dhw_enabled ? `ACS ${cD}°C` : "ACS OFF";
+      synText.textContent = `🔥 COMFORT CASA H24 ATTIVO (Target ${cT}°C · ${dTag} · ${st.comfort_phase || stateCode})`;
     } else if (cfgMode === "summer_dhw") {
       const sD = cfg.summer_dhw_temp_c != null ? Math.round(Number(cfg.summer_dhw_temp_c)) : 45;
       synText.textContent = `☀️ ESTATE SOLO ACQUA CALDA ATTIVO (ACS ${sD}°C · Risc. OFF)`;
@@ -1431,6 +1435,7 @@ function renderAutopilotUI(cfg, st) {
       apComfortBaseShift: cfg.comfort_base_shift_k,
       apComfortTrimCooldown: cfg.comfort_trim_cooldown_minutes,
       apComfortBticinoForce: cfg.comfort_bticino_force_on_temp_c,
+      apDefrostCleanFinishMaxWait: cfg.defrost_clean_finish_max_wait_min,
       apWeatherSearchStart: cfg.weather_search_start,
       apWeatherSearchEnd: cfg.weather_search_end,
       apWeatherWindowHours: cfg.weather_window_hours,
@@ -1470,6 +1475,8 @@ function renderAutopilotUI(cfg, st) {
     if (chkPpa && cfg.predictive_prearm_enabled != null) chkPpa.checked = Boolean(cfg.predictive_prearm_enabled);
     const chkWdf = document.getElementById("apWeatherDeferEnabled");
     if (chkWdf && cfg.weather_defer_enabled != null) chkWdf.checked = Boolean(cfg.weather_defer_enabled);
+    const chkCf = document.getElementById("apDefrostCleanFinishEnabled");
+    if (chkCf && cfg.defrost_clean_finish_enabled != null) chkCf.checked = Boolean(cfg.defrost_clean_finish_enabled);
     updateCronQuotaPreview();
   }
 
@@ -1990,11 +1997,12 @@ window.renderApiQuotaMonitor = renderApiQuotaMonitor;
 const homeTabState = {
   targetTempC: 21.0,
   dhwTempC: 45,
+  dhwEnabled: false,
   userEdited: false,
   initialized: false,
 };
 
-function computeComfortWarmupEtaClient(tInC, targetTempC, oatC, boostLwtC, dhwTempC, dhwTargetC, startTempC) {
+function computeComfortWarmupEtaClient(tInC, targetTempC, oatC, boostLwtC, dhwTempC, dhwTargetC, startTempC, dhwEnabled = false) {
   const tNow = tInC != null && !isNaN(tInC) ? Number(tInC) : 8.0;
   const tTgt = Number(targetTempC || 21.0);
   const arrivalT = tTgt - 0.3;
@@ -2005,7 +2013,7 @@ function computeComfortWarmupEtaClient(tInC, targetTempC, oatC, boostLwtC, dhwTe
   const pMax = Math.max(5.5, Math.min(10.5, 8.2 + 0.35 * oat));
   const hTot = 0.210;
   const kRad = 0.44;
-  const dhwRemInit = (dhwTempC != null && Number(dhwTempC) < Number(dhwTargetC || 45) - 10) ? 9.0 : 0.0;
+  const dhwRemInit = (dhwEnabled && dhwTempC != null && Number(dhwTempC) < Number(dhwTargetC || 45) - 10) ? 9.0 : 0.0;
   const lwtMaint = Math.max(
     tTgt + (hTot * Math.max(0, tTgt - oat)) / kRad + 1.8,
     tTgt + 0.6 * 1.83 * Math.pow(Math.max(1.0, tTgt - oat), 0.8)
@@ -2079,26 +2087,53 @@ function initHomeTabUI() {
   document.getElementById("btnHomeActivateComfort")?.addEventListener("click", () => {
     const tC = homeTabState.targetTempC;
     const dC = homeTabState.dhwTempC;
+    const dOn = Boolean(homeTabState.dhwEnabled);
     const cfg = cmdState.lastAutopilotConfig || {};
     const alreadyOn = Boolean(cfg.enabled) && cfg.mode === "comfort_home";
+    const acsNote = dOn
+      ? `e l'acqua calda sanitaria a ${dC} °C`
+      : `(Acqua Calda Sanitaria spenta finché non la accendi sotto prima di arrivare)`;
     const msg = alreadyOn
-      ? `Il Riscaldamento Casa è già attivo. Vuoi applicare Casa a ${tC.toFixed(1)} °C e Acqua Calda a ${dC} °C?`
-      : `Accendere il RISCALDAMENTO CASA in automatico?\n\nLa caldaia scalderà casa fino a ${tC.toFixed(1)} °C e l'acqua calda sanitaria a ${dC} °C, lavorando H24 al massimo risparmio.`;
+      ? `Il Riscaldamento Casa è già attivo. Vuoi applicare Casa a ${tC.toFixed(1)} °C (${dOn ? `ACS ON ${dC} °C` : "ACS OFF"})?`
+      : `Accendere il RISCALDAMENTO CASA in automatico?\n\nLa caldaia scalderà casa fino a ${tC.toFixed(1)} °C ${acsNote}, lavorando H24 al massimo risparmio.`;
     requestCommandConfirm(
       "autopilot_activate_comfort",
-      { comfort_target_temp_c: tC, comfort_dhw_temp_c: dC },
+      { comfort_target_temp_c: tC, comfort_dhw_temp_c: dC, comfort_dhw_enabled: dOn },
       msg,
       "home_targets"
     );
   });
 
+  document.getElementById("btnHomeToggleDhw")?.addEventListener("click", () => {
+    const cfg = cmdState.lastAutopilotConfig || {};
+    const isComfortNow = Boolean(cfg.enabled) && cfg.mode === "comfort_home";
+    const nextOn = !homeTabState.dhwEnabled;
+    if (isComfortNow) {
+      const dC = homeTabState.dhwTempC;
+      const msg = nextOn
+        ? `Accendere adesso l'ACQUA CALDA SANITARIA a ${dC} °C?\n\nIl bollitore si scalderà in circa 1 ora e mezza (ideale da premere prima di arrivare in montagna).`
+        : `Spegnere l'ACQUA CALDA SANITARIA (bollitore a 10 °C)?\n\nIl riscaldamento della casa resterà acceso normalmente.`;
+      requestCommandConfirm(
+        "autopilot_update_comfort_targets",
+        { comfort_dhw_enabled: nextOn, comfort_dhw_temp_c: dC },
+        msg,
+        "home_targets"
+      );
+    } else {
+      homeTabState.dhwEnabled = nextOn;
+      homeTabState.userEdited = true;
+      renderHomeTab();
+    }
+  });
+
   document.getElementById("btnHomeApplyTargets")?.addEventListener("click", () => {
     const tC = homeTabState.targetTempC;
     const dC = homeTabState.dhwTempC;
+    const dOn = Boolean(homeTabState.dhwEnabled);
     requestCommandConfirm(
       "autopilot_update_comfort_targets",
-      { comfort_target_temp_c: tC, comfort_dhw_temp_c: dC },
-      `Impostare la nuova temperatura desiderata?\n\n🏠 Casa: ${tC.toFixed(1)} °C\n🚿 Acqua Calda: ${dC} °C`,
+      { comfort_target_temp_c: tC, comfort_dhw_temp_c: dC, comfort_dhw_enabled: dOn },
+      `Impostare la nuova temperatura desiderata?\n\n🏠 Casa: ${tC.toFixed(1)} °C\n🚿 Acqua Calda: ${dOn ? `${dC} °C (ACCESA)` : "SPENTA"}`,
       "home_targets"
     );
   });
@@ -2140,9 +2175,11 @@ function renderHomeTab() {
 
   const cfgTarget = cfg.comfort_target_temp_c != null ? Number(cfg.comfort_target_temp_c) : 21.0;
   const cfgDhw = cfg.comfort_dhw_temp_c != null ? Math.round(Number(cfg.comfort_dhw_temp_c)) : 45;
+  const cfgDhwEnabled = Boolean(cfg.comfort_dhw_enabled);
   if (!homeTabState.userEdited) {
     homeTabState.targetTempC = cfgTarget;
     homeTabState.dhwTempC = cfgDhw;
+    homeTabState.dhwEnabled = cfgDhwEnabled;
   }
 
   // Big Temperatures
@@ -2191,18 +2228,33 @@ function renderHomeTab() {
   if (subComfort) {
     subComfort.textContent = isComfort
       ? `${phaseMap[st.comfort_phase] || "Riscaldamento attivo H24"} · Obiettivo ${cfgTarget.toFixed(1)} °C`
-      : "Scalda casa e acqua calda in automatico";
+      : "Scalda solo casa in automatico (acqua calda a parte)";
   }
+
+  // Dedicated ACS sub-button & stepper visibility
+  const btnToggleDhw = document.getElementById("btnHomeToggleDhw");
+  const dhwPill = document.getElementById("homeDhwPill");
+  const dhwHint = document.getElementById("homeDhwSubHint");
+  const dhwStepRow = document.getElementById("homeDhwStepperRow");
+  const dhwActiveShown = isSummer ? true : homeTabState.dhwEnabled;
+  if (btnToggleDhw) btnToggleDhw.classList.toggle("is-on", dhwActiveShown);
+  if (dhwPill) dhwPill.textContent = dhwActiveShown ? "✅ ACCESA" : "SPENTA";
+  if (dhwHint) {
+    dhwHint.textContent = dhwActiveShown
+      ? `Bollitore attivo a ${homeTabState.dhwTempC} °C (pronto in ~1.5h da freddo)`
+      : "Spenta — accendila ~2h prima di arrivare";
+  }
+  if (dhwStepRow) dhwStepRow.classList.toggle("is-dimmed", !dhwActiveShown);
 
   // Apply Targets button visibility (only when Comfort active and edited)
   const btnApply = document.getElementById("btnHomeApplyTargets");
-  const targetsDirty = Math.abs(homeTabState.targetTempC - cfgTarget) >= 0.1 || Math.round(homeTabState.dhwTempC) !== cfgDhw;
+  const targetsDirty = Math.abs(homeTabState.targetTempC - cfgTarget) >= 0.1 || Math.round(homeTabState.dhwTempC) !== cfgDhw || Boolean(homeTabState.dhwEnabled) !== cfgDhwEnabled;
   if (btnApply) {
     btnApply.style.display = (isComfort && targetsDirty) ? "block" : "none";
   }
   const btnBoost = document.getElementById("btnHomeDhwBoost");
   if (btnBoost) {
-    btnBoost.style.display = (isComfort || isSummer) ? "inline-block" : "none";
+    btnBoost.style.display = ((isComfort && cfgDhwEnabled) || isSummer) ? "inline-block" : "none";
   }
 
   // Status Badge & Subtitle
@@ -2213,7 +2265,8 @@ function renderHomeTab() {
     if (isComfort) {
       badge.classList.add("is-comfort");
       badge.textContent = "🔥 RISCALDAMENTO CASA ATTIVO";
-      sub.textContent = `Obiettivo: Casa ${cfgTarget.toFixed(1)} °C · Acqua Calda ${cfgDhw} °C (${phaseMap[st.comfort_phase] || "H24 automatico"})`;
+      const acsStatus = cfgDhwEnabled ? `Acqua Calda ${cfgDhw} °C` : "Acqua Calda SPENTA";
+      sub.textContent = `Obiettivo: Casa ${cfgTarget.toFixed(1)} °C · ${acsStatus} (${phaseMap[st.comfort_phase] || "H24 automatico"})`;
     } else if (isSummer) {
       badge.classList.add("is-summer");
       badge.textContent = "☀️ MODALITÀ ESTATE — SOLO ACQUA CALDA";
@@ -2248,7 +2301,8 @@ function renderHomeTab() {
       cfg.comfort_boost_lwt_c || 39.0,
       dhwNow,
       homeTabState.dhwTempC,
-      st.comfort_start_temp_c
+      st.comfort_start_temp_c,
+      homeTabState.dhwEnabled
     );
 
     if (eta.atTarget) {

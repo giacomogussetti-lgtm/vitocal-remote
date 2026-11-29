@@ -1259,6 +1259,110 @@ def test_29_comfort_warmup_eta_ranges(cfg_file: Path, st_file: Path, wx_file: Pa
     assert eta_warm["at_target"] is True and eta_warm["hours_min"] == 0.0 and eta_warm["progress_pct"] == 100
 
 
+def test_30_comfort_separate_dhw_toggle(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    from scripts import cloud_commander
+    recorded_dhw: list[int] = []
+
+    class DummyVi:
+        def connect(self): return None
+        def get_telemetry(self): return {"outside_temp_c": 2.0, "dhw_storage_temp_c": 11.4}
+        def set_heating_schedule_simple(self, **kw): return True, "OK"
+        def set_heating_curve(self, **kw): return True, "OK"
+        def set_normal_temperature(self, v): return True, "OK"
+        def set_reduced_temperature(self, v): return True, "OK"
+        def set_dhw_temperature(self, v): recorded_dhw.append(int(round(v))); return True, "OK"
+        def set_mode(self, m): return True, "OK"
+
+    class DummyBT:
+        def get_status(self): return {"indoor_temp_c": 9.0}
+        def set_thermostat_setpoint(self, **kw): return True, "OK"
+
+    with patch.object(cloud_commander, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(cloud_commander, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(cloud_commander, "log_sample", return_value=True), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")), \
+         patch.object(cloud_commander.time, "sleep", return_value=None):
+        r1 = cloud_commander.execute_command("autopilot_activate_comfort", {"comfort_target_temp_c": 21.0, "comfort_dhw_temp_c": 45}, write_receipt_file=False)
+        assert r1["success"] is True and recorded_dhw == [10], f"Expected DHW=10 by default, got {recorded_dhw}"
+
+        recorded_dhw.clear()
+        r2 = cloud_commander.execute_command("autopilot_update_comfort_targets", {"comfort_dhw_enabled": True, "comfort_dhw_temp_c": 45}, write_receipt_file=False)
+        assert r2["success"] is True and recorded_dhw == [45], f"Expected DHW=45 when toggled ON, got {recorded_dhw}"
+
+    eta_no_dhw = autopilot.compute_comfort_warmup_eta(t_in_c=8.0, target_temp_c=21.0, oat_c=2.0, dhw_temp_c=11.4, dhw_target_c=45.0, dhw_enabled=False)
+    eta_with_dhw = autopilot.compute_comfort_warmup_eta(t_in_c=8.0, target_temp_c=21.0, oat_c=2.0, dhw_temp_c=11.4, dhw_target_c=45.0, dhw_enabled=True)
+    assert eta_with_dhw["hours_min"] > eta_no_dhw["hours_min"]
+
+
+def test_31_defrost_clean_finish_holds_then_stops_on_defrost_end(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    tz = _rome_tz()
+    t0_utc = datetime(2026, 11, 29, 16, 0, tzinfo=tz).astimezone(timezone.utc)
+    autopilot.save_config(dict(
+        autopilot.DEFAULT_CONFIG,
+        enabled=True,
+        mode="away_antifrost",
+        t_max_c=8.8,
+        defrost_clean_finish_enabled=True,
+        defrost_clean_finish_min_age_min=30,
+        defrost_clean_finish_max_wait_min=20,
+        defrost_clean_finish_oat_max_c=5.0,
+    ))
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE,
+        "state": "HEATING_SYNC",
+        "cycle_started_utc": (t0_utc - timedelta(minutes=180)).isoformat(),
+        "last_defrost_ended_utc": (t0_utc - timedelta(minutes=38)).isoformat(),
+        "active_window_start_local": "11:00",
+        "active_window_end_local": "16:00",
+        "base_window_end_local": "16:00",
+        "calculated_pdc_setpoint_c": 14,
+        "target_pdc_setpoint_c": 14,
+        "calculated_curve_shift": 0,
+        "calculated_target_lwt_c": 25.0,
+    })
+
+    # Tick 1 at 16:00 (T_in=8.9 >= T_max 8.8, 38m since last defrost -> MUST HOLD!)
+    s_hold = {**_sample(t0_utc, t_in=8.9, oat=2.0, buf=25.5), "compressor_active": 1, "compressor_modulation_percent": 58, "compressor_phase": "heating"}
+    r1 = autopilot.run_autopilot_tick(s_hold, dry_run=True, now_utc_override=t0_utc, weather_cache_file=wx_file)
+    assert r1["state"] == "HEATING_SYNC" and r1.get("clean_finish_started_utc") is not None, f"Should hold for Clean-End: {r1}"
+
+    # Tick 2 at 16:07 (defrost active -> still HOLD)
+    t1_utc = t0_utc + timedelta(minutes=7)
+    s_def = {**_sample(t1_utc, t_in=8.9, oat=2.0, buf=24.0), "compressor_active": 1, "compressor_modulation_percent": 50, "compressor_phase": "defrost"}
+    r2 = autopilot.run_autopilot_tick(s_def, dry_run=True, now_utc_override=t1_utc, weather_cache_file=wx_file)
+    assert r2["state"] == "HEATING_SYNC"
+
+    # Tick 3 at 16:10 (defrost just ended -> MUST STOP IMMEDIATELY to PUFFER_DRAIN)
+    t2_utc = t0_utc + timedelta(minutes=10)
+    s_done = {**_sample(t2_utc, t_in=8.9, oat=2.0, buf=21.5), "compressor_active": 1, "compressor_modulation_percent": 74, "compressor_phase": "heating"}
+    r3 = autopilot.run_autopilot_tick(s_done, dry_run=True, now_utc_override=t2_utc, weather_cache_file=wx_file)
+    assert r3["state"] == "PUFFER_DRAIN", f"Expected immediate stop after final defrost, got {r3['state']}"
+
+    # Part B: Hard timeout after 20 min with no defrost -> stops cleanly
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE,
+        "state": "HEATING_SYNC",
+        "cycle_started_utc": (t0_utc - timedelta(minutes=180)).isoformat(),
+        "last_defrost_ended_utc": (t0_utc - timedelta(minutes=58)).isoformat(),
+        "clean_finish_started_utc": (t0_utc - timedelta(minutes=21)).isoformat(),
+        "active_window_start_local": "11:00",
+        "active_window_end_local": "16:30",
+        "base_window_end_local": "16:00",
+        "calculated_pdc_setpoint_c": 14,
+        "target_pdc_setpoint_c": 14,
+        "calculated_curve_shift": 0,
+        "calculated_target_lwt_c": 25.0,
+    })
+    r_to = autopilot.run_autopilot_tick(s_hold, dry_run=True, now_utc_override=t0_utc, weather_cache_file=wx_file)
+    assert r_to["state"] == "PUFFER_DRAIN", f"Expected Clean-End timeout stop after 20m, got {r_to['state']}"
+
+
+def test_32_audit_strategy_comfort_and_quota_runs_cleanly(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    import subprocess
+    out = subprocess.check_output([sys.executable, "scripts/audit_strategy.py", "--local-only", "--hours", "24"], cwd=str(BASE_DIR)).decode("utf-8", errors="replace")
+    assert "AUDIT SESSIONI HEATING COMFORT H24 & QUOTE API" in out
+
+
 def main() -> int:
     print("=" * 72)
     print("  VITOCAL REMOTE - TEST SUITE METEO & CASI LIMITE AUTOPILOTA")
@@ -1293,6 +1397,9 @@ def main() -> int:
         ("27. Comfort polling 3m/5h -> 5m H24 & Quota Guard anti-429", test_27_comfort_polling_startup_to_steady_and_quota_guard),
         ("28. Estate Solo ACS & reset Casa Vuota (dhw=10, Shift=0, SP=12)", test_28_summer_dhw_and_away_resets_dhw_10c),
         ("29. Stima ETA riscaldamento da casa fredda (8 -> 21 °C)", test_29_comfort_warmup_eta_ranges),
+        ("30. ACS separata in Comfort (OFF default -> ON su richiesta)", test_30_comfort_separate_dhw_toggle),
+        ("31. Clean-End Guard: attende defrost imminente & stop subito dopo", test_31_defrost_clean_finish_holds_then_stops_on_defrost_end),
+        ("32. Audit strategy include sezione Comfort H24 & Quote API", test_32_audit_strategy_comfort_and_quota_runs_cleanly),
     ]
     for title, fn in cases:
         _run_case(title, fn)

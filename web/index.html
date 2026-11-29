@@ -14,7 +14,7 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png">
 
   <!-- CSS Stylesheet -->
-  <link rel="stylesheet" href="css/styles.css?v=25">
+  <link rel="stylesheet" href="css/styles.css?v=26">
 
   <!-- Chart.js & Continuous Time Date Adapter (Offline First & PWA Ready) -->
   <script src="js/chart.min.js"></script>
@@ -112,15 +112,24 @@
               </div>
             </div>
 
-            <div class="home-stepper-row home-stepper-row-sm">
-              <div class="home-stepper-info">
-                <span class="home-stepper-label-sm">🚿 Acqua Calda Sanitaria</span>
-                <button type="button" class="home-mini-boost-btn" id="btnHomeDhwBoost" style="display: none;" title="Scalda subito il bollitore una volta">⚡ Doccia Extra</button>
-              </div>
-              <div class="home-stepper-ctrl home-stepper-sm">
-                <button type="button" class="home-step-btn-sm" id="btnHomeDhwMinus" aria-label="Abbassa acqua calda">−</button>
-                <span class="home-step-value-sm" id="homeDhwTempVal">45 °C</span>
-                <button type="button" class="home-step-btn-sm" id="btnHomeDhwPlus" aria-label="Alza acqua calda">+</button>
+            <div class="home-dhw-subblock">
+              <button type="button" class="home-dhw-subbtn" id="btnHomeToggleDhw">
+                <div class="home-dhw-subbtn-left">
+                  <span class="home-dhw-subbtn-title">🚿 ACQUA CALDA SANITARIA</span>
+                  <span class="home-dhw-subbtn-hint" id="homeDhwSubHint">Spenta (accendila ~2h prima di arrivare)</span>
+                </div>
+                <span class="home-dhw-pill" id="homeDhwPill">SPENTA</span>
+              </button>
+              <div class="home-stepper-row home-stepper-row-sm" id="homeDhwStepperRow">
+                <div class="home-stepper-info">
+                  <span class="home-stepper-label-sm">Temperatura Acqua Calda</span>
+                  <button type="button" class="home-mini-boost-btn" id="btnHomeDhwBoost" style="display: none;" title="Scalda subito il bollitore una volta">⚡ Doccia Extra</button>
+                </div>
+                <div class="home-stepper-ctrl home-stepper-sm">
+                  <button type="button" class="home-step-btn-sm" id="btnHomeDhwMinus" aria-label="Abbassa acqua calda">−</button>
+                  <span class="home-step-value-sm" id="homeDhwTempVal">45 °C</span>
+                  <button type="button" class="home-step-btn-sm" id="btnHomeDhwPlus" aria-label="Alza acqua calda">+</button>
+                </div>
               </div>
             </div>
 
@@ -574,7 +583,15 @@
                 <label for="apComfortBticinoForce">BTicino Forzato ON (°C)</label>
                 <input type="number" id="apComfortBticinoForce" class="form-input" min="22.0" max="30.0" step="0.5" value="26.0">
               </div>
+              <div class="cmd-inline-field">
+                <label for="apDefrostCleanFinishMaxWait">Clean-End Defrost Max Attesa (min)</label>
+                <input type="number" id="apDefrostCleanFinishMaxWait" class="form-input" min="5" max="30" step="5" value="20">
+              </div>
             </div>
+            <label class="ap-checkbox-row" style="margin-top: 8px; margin-bottom: 4px;">
+              <input type="checkbox" id="apDefrostCleanFinishEnabled" checked>
+              <span>Clean-End Guard: attendi fine defrost imminente a fine ciclo (evita defrost al prossimo avvio)</span>
+            </label>
             <div class="cmd-quota-hint" id="apCronQuotaPreview">
               Stima polling: ~96–576 chiamate/24h (limite Viessmann 1.450/24h)
             </div>
@@ -1168,11 +1185,11 @@
   <div id="toast"></div>
 
   <!-- Scripts -->
-  <script src="js/synoptic.js?v=25"></script>
-  <script src="js/charts.js?v=25"></script>
-  <script src="js/analytics.js?v=25"></script>
-  <script src="js/commands.js?v=25"></script>
-  <script src="js/help.js?v=25"></script>
-  <script src="js/app.js?v=25"></script>
+  <script src="js/synoptic.js?v=26"></script>
+  <script src="js/charts.js?v=26"></script>
+  <script src="js/analytics.js?v=26"></script>
+  <script src="js/commands.js?v=26"></script>
+  <script src="js/help.js?v=26"></script>
+  <script src="js/app.js?v=26"></script>
 </body>
 </html>

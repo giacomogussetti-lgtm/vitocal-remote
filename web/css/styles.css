@@ -3217,6 +3217,80 @@ nav.bottom-nav {
   border-top: 1px dashed rgba(148, 163, 184, 0.15);
 }
 
+.home-dhw-subblock {
+  border-top: 1px dashed rgba(148, 163, 184, 0.18);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.home-dhw-subbtn {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(148, 163, 184, 0.28);
+  background: rgba(30, 41, 59, 0.72);
+  color: #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.2s;
+}
+.home-dhw-subbtn.is-on {
+  border-color: rgba(192, 132, 252, 0.75);
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.24), rgba(126, 34, 206, 0.12));
+  box-shadow: 0 0 14px rgba(168, 85, 247, 0.2);
+}
+.home-dhw-subbtn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.home-dhw-subbtn-left {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.home-dhw-subbtn-title {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.home-dhw-subbtn-hint {
+  font-size: 0.71rem;
+  color: #94a3b8;
+}
+.home-dhw-subbtn.is-on .home-dhw-subbtn-hint {
+  color: #e9d5ff;
+}
+
+.home-dhw-pill {
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  background: rgba(100, 116, 139, 0.28);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+}
+.home-dhw-subbtn.is-on .home-dhw-pill {
+  background: #c084fc;
+  color: #0c1322;
+  border-color: #d8b4fe;
+}
+
+.home-stepper-row-sm.is-dimmed {
+  opacity: 0.55;
+}
+
 .home-stepper-label-sm {
   font-size: 0.78rem;
   font-weight: 600;

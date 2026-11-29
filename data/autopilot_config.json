@@ -55,6 +55,7 @@
   "min_cycle_end_temp_c": 8.2,
   "fine_shift_tuning_enabled": true,
   "comfort_target_temp_c": 21.0,
+  "comfort_dhw_enabled": false,
   "comfort_dhw_temp_c": 45,
   "comfort_boost_lwt_c": 39.0,
   "comfort_base_shift_k": -5,
@@ -64,5 +65,9 @@
   "comfort_startup_hours": 5,
   "cron_comfort_steady_minutes": 5,
   "cron_summer_minutes": 15,
-  "summer_dhw_temp_c": 45
+  "summer_dhw_temp_c": 45,
+  "defrost_clean_finish_enabled": true,
+  "defrost_clean_finish_min_age_min": 30,
+  "defrost_clean_finish_max_wait_min": 20,
+  "defrost_clean_finish_oat_max_c": 5.0
 }

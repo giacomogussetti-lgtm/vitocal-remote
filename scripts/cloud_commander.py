@@ -225,6 +225,7 @@ def _validate_command(command: str, params: dict[str, Any]) -> dict[str, Any]:
             if not (35 <= d_c <= 58):
                 raise ValueError("Temperatura acqua sanitaria fuori range (35 – 58 °C).")
             clean["comfort_dhw_temp_c"] = d_c
+        clean["comfort_dhw_enabled"] = bool(params.get("comfort_dhw_enabled", False))
         return clean
 
     if command == "autopilot_update_comfort_targets":
@@ -239,8 +240,10 @@ def _validate_command(command: str, params: dict[str, Any]) -> dict[str, Any]:
             if not (35 <= d_c <= 58):
                 raise ValueError("Temperatura acqua sanitaria fuori range (35 – 58 °C).")
             clean["comfort_dhw_temp_c"] = d_c
+        if "comfort_dhw_enabled" in params:
+            clean["comfort_dhw_enabled"] = bool(params["comfort_dhw_enabled"])
         if not clean:
-            raise ValueError("Specificare almeno una temperatura da aggiornare.")
+            raise ValueError("Specificare almeno un parametro da aggiornare.")
         return clean
 
     if command == "autopilot_activate_summer":
@@ -314,6 +317,9 @@ def _validate_autopilot_params(params: dict[str, Any], force_enable: bool = Fals
         "cron_comfort_steady_minutes": (2, 30, int),
         "cron_summer_minutes": (5, 60, int),
         "summer_dhw_temp_c": (35, 58, int),
+        "defrost_clean_finish_min_age_min": (20, 42, int),
+        "defrost_clean_finish_max_wait_min": (5, 30, int),
+        "defrost_clean_finish_oat_max_c": (0.0, 8.0, float),
     }
     for key, (lo, hi, caster) in bounds.items():
         if params.get(key) is not None:
@@ -334,6 +340,8 @@ def _validate_autopilot_params(params: dict[str, Any], force_enable: bool = Fals
         "anti_short_cycle_enabled",
         "predictive_prearm_enabled",
         "weather_defer_enabled",
+        "comfort_dhw_enabled",
+        "defrost_clean_finish_enabled",
     ):
         if bool_key in params:
             clean[bool_key] = bool(params[bool_key])
@@ -633,6 +641,7 @@ def execute_command(
             cfg.update(clean_params)
             if float(cfg["t_max_c"]) <= float(cfg["t_min_c"]):
                 raise ValueError("t_max_c deve essere maggiore di t_min_c.")
+            cfg["comfort_dhw_enabled"] = False
             saved_cfg = save_config(cfg)
             st = load_state()
             if not saved_cfg.get("enabled"):
@@ -705,6 +714,7 @@ def execute_command(
             cfg.update(clean_params)
             if float(cfg["t_max_c"]) <= float(cfg["t_min_c"]):
                 raise ValueError("t_max_c deve essere maggiore di t_min_c.")
+            cfg["comfort_dhw_enabled"] = False
             saved_cfg = save_config(cfg)
 
             # Configure hardware fail-safes immediately on both devices (include +10 min WO1C clock drift buffer)
@@ -745,6 +755,8 @@ def execute_command(
             st["comfort_phase"] = None
             st["comfort_trim_k"] = 0
             st["comfort_last_trim_utc"] = None
+            st["last_defrost_ended_utc"] = None
+            st["clean_finish_started_utc"] = None
             st["last_action_utc"] = now_iso
             st["last_action_reason"] = f"Assenza Montagna Full-Auto ATTIVATA (T_min={saved_cfg['t_min_c']}°C, ACS 10°C, Standby+Antigelo)."
             if saved_cfg.get("dynamic_cron_enabled"):
@@ -783,10 +795,13 @@ def execute_command(
             cfg.update(clean_params)
             cfg["enabled"] = True
             cfg["mode"] = "comfort_home"
+            cfg["comfort_dhw_enabled"] = bool(clean_params.get("comfort_dhw_enabled", False))
             saved_cfg = save_config(cfg)
 
             target_t = float(saved_cfg.get("comfort_target_temp_c") or 21.0)
+            dhw_on = bool(saved_cfg.get("comfort_dhw_enabled", False))
             dhw_t = int(saved_cfg.get("comfort_dhw_temp_c") or 45)
+            effective_dhw_t = dhw_t if dhw_on else 10
             force_temp = min(30.0, max(float(saved_cfg.get("comfort_bticino_force_on_temp_c") or 26.0), target_t + 4.0))
 
             v_tel = v_conn.get_telemetry() or {}
@@ -823,7 +838,7 @@ def execute_command(
             ok_c, msg_c = v_conn.set_heating_curve(slope=0.6, shift=desired_shift)
             ok_n, msg_n = v_conn.set_normal_temperature(float(sp_int))
             ok_r, msg_r = v_conn.set_reduced_temperature(float(sp_int))
-            ok_d, msg_d = v_conn.set_dhw_temperature(dhw_t)
+            ok_d, msg_d = v_conn.set_dhw_temperature(effective_dhw_t)
             ok_v, msg_v = v_conn.set_mode("dhwAndHeating")
             ok_b, msg_b = b_conn.set_thermostat_setpoint(temp=force_temp, mode="manual", duration_minutes=1440)
             v_writes += 6
@@ -863,11 +878,13 @@ def execute_command(
                 started_utc=now_iso,
                 now_utc=now_utc,
                 start_temp_c=t_in_f,
+                dhw_enabled=dhw_on,
             )
             st["last_action_utc"] = now_iso
+            acs_txt = f"ACS ON {dhw_t}°C" if dhw_on else "ACS OFF (10°C)"
             st["last_action_reason"] = (
                 f"🔥 Riscaldamento Casa H24 ATTIVATO (T_casa {t_in_f:.1f}°C → {target_t:.1f}°C, "
-                f"ACS {dhw_t}°C, Curva SP={sp_int}°C Shift={desired_shift:+d} → LWT {desired_lwt:.1f}°C)."
+                f"{acs_txt}, Curva SP={sp_int}°C Shift={desired_shift:+d} → LWT {desired_lwt:.1f}°C)."
             )
             startup_cron = int(saved_cfg.get("cron_comfort_startup_minutes") or 3)
             if saved_cfg.get("dynamic_cron_enabled"):
@@ -906,7 +923,9 @@ def execute_command(
             cfg.update(clean_params)
             saved_cfg = save_config(cfg)
             new_t = float(saved_cfg.get("comfort_target_temp_c") or 21.0)
+            dhw_on = bool(saved_cfg.get("comfort_dhw_enabled", False))
             new_dhw = int(saved_cfg.get("comfort_dhw_temp_c") or 45)
+            effective_dhw = new_dhw if dhw_on else 10
             st = load_state()
 
             if saved_cfg.get("enabled") and saved_cfg.get("mode") == "comfort_home":
@@ -933,7 +952,7 @@ def execute_command(
                 ok_c, msg_c = v_conn.set_heating_curve(slope=0.6, shift=desired_shift)
                 ok_n, msg_n = v_conn.set_normal_temperature(float(sp_int))
                 ok_r, msg_r = v_conn.set_reduced_temperature(float(sp_int))
-                ok_d, msg_d = v_conn.set_dhw_temperature(new_dhw)
+                ok_d, msg_d = v_conn.set_dhw_temperature(effective_dhw)
                 v_writes += 4
                 v_reads += 4
 
@@ -964,9 +983,11 @@ def execute_command(
                     started_utc=st.get("comfort_started_utc"),
                     now_utc=now_utc,
                     start_temp_c=st.get("comfort_start_temp_c"),
+                    dhw_enabled=dhw_on,
                 )
                 st["last_action_utc"] = now_iso
-                st["last_action_reason"] = f"🌡️ Aggiornato Comfort: Casa {new_t:.1f}°C, ACS {new_dhw}°C (LWT {desired_lwt:.1f}°C)."
+                acs_txt = f"ACS ON {new_dhw}°C" if dhw_on else "ACS OFF (10°C)"
+                st["last_action_reason"] = f"🌡️ Aggiornato Comfort: Casa {new_t:.1f}°C, {acs_txt} (LWT {desired_lwt:.1f}°C)."
                 record_api_usage(v_reads=v_reads, v_writes=v_writes, b_reads=b_reads, b_writes=b_writes, gh_runs=1 if is_gha else 0, event_label="cmd:autopilot_update_comfort_targets", state_dict=st)
                 state_already_recorded = True
                 save_state(st)
