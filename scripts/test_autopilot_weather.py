@@ -1475,6 +1475,75 @@ def test_34_comfort_eta_uses_multiday_weather_and_frost(cfg_file: Path, st_file:
     assert st_out["comfort_eta"]["forecast_days_count"] >= 5
 
 
+def test_35_clean_end_guard_ignores_non_icing_evap_and_aborts_on_warm(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    tz = _rome_tz()
+    t0_utc = datetime(2026, 11, 29, 16, 0, tzinfo=tz).astimezone(timezone.utc)
+    autopilot.save_config(dict(
+        autopilot.DEFAULT_CONFIG,
+        enabled=True,
+        mode="away_antifrost",
+        t_max_c=8.8,
+        defrost_clean_finish_enabled=True,
+        defrost_clean_finish_min_age_min=30,
+        defrost_clean_finish_max_wait_min=20,
+        defrost_clean_finish_oat_max_c=5.0,
+    ))
+    base_state = {
+        **autopilot.DEFAULT_STATE,
+        "state": "HEATING_SYNC",
+        "cycle_started_utc": (t0_utc - timedelta(minutes=38)).isoformat(),
+        "active_window_start_local": "11:00",
+        "active_window_end_local": "16:00",
+        "base_window_end_local": "16:00",
+        "calculated_pdc_setpoint_c": 14,
+        "target_pdc_setpoint_c": 14,
+        "calculated_curve_shift": 0,
+        "calculated_target_lwt_c": 25.0,
+    }
+
+    # Case A: OAT 3.5 C, T_suc +0.5 C (evaporator NOT icing), 38m into cycle, zero defrosts -> stop immediately
+    autopilot.save_state({**base_state, "cold_evap_minutes_since_defrost": 0.0})
+    s_dry = {
+        **_sample(t0_utc, t_in=8.9, oat=3.5, buf=25.5),
+        "compressor_active": 1,
+        "compressor_modulation_percent": 55,
+        "compressor_phase": "heating",
+        "suction_gas_temp_c": 0.5,
+    }
+    r_a = autopilot.run_autopilot_tick(s_dry, dry_run=True, now_utc_override=t0_utc, weather_cache_file=wx_file)
+    assert r_a["state"] == "PUFFER_DRAIN", f"Non-icing evaporator must NOT hold Clean-End: {r_a['state']} / {r_a.get('last_action_reason')}"
+    assert r_a.get("clean_finish_started_utc") is None
+
+    # Case B: T_suc -6.0 C (genuine icing) with 36 cumulative cold-evap minutes -> HOLD
+    autopilot.save_state({**base_state, "cold_evap_minutes_since_defrost": 36.0})
+    s_ice = {**s_dry, "suction_gas_temp_c": -6.0}
+    r_b1 = autopilot.run_autopilot_tick(s_ice, dry_run=True, now_utc_override=t0_utc, weather_cache_file=wx_file)
+    assert r_b1["state"] == "HEATING_SYNC" and r_b1.get("clean_finish_started_utc") is not None, (
+        f"Icing evaporator near 46m trigger must hold: {r_b1['state']} / {r_b1.get('last_action_reason')}"
+    )
+
+    # Next tick: evaporator warms (T_suc +0.8 C, no defrost) -> abort hold early and stop now (no 20m wait)
+    t1_utc = t0_utc + timedelta(minutes=4)
+    s_warm = {**_sample(t1_utc, t_in=8.9, oat=3.5, buf=25.5), "compressor_active": 1, "compressor_modulation_percent": 50, "compressor_phase": "heating", "suction_gas_temp_c": 0.8}
+    r_b2 = autopilot.run_autopilot_tick(s_warm, dry_run=True, now_utc_override=t1_utc, weather_cache_file=wx_file)
+    assert r_b2["state"] == "PUFFER_DRAIN", f"Expected early abort when evaporator leaves frost: {r_b2['state']} / {r_b2.get('last_action_reason')}"
+    assert r_b2.get("clean_finish_started_utc") is None
+
+    # Case C: 40m since last defrost, tracked cycle with dry evaporator and only 2m of T_suc <= -1.5 C
+    # (cold_evap_min=2.0 < 15m) -> must NOT arm Clean-End Guard on a single brief cold dip
+    autopilot.save_state({
+        **base_state,
+        "cycle_started_utc": (t0_utc - timedelta(minutes=120)).isoformat(),
+        "last_defrost_ended_utc": (t0_utc - timedelta(minutes=40)).isoformat(),
+        "prev_heating_tick_utc": (t0_utc - timedelta(minutes=1)).isoformat(),
+        "cold_evap_minutes_since_defrost": 1.0,
+    })
+    s_brief_dip = {**s_dry, "suction_gas_temp_c": -2.0}
+    r_c = autopilot.run_autopilot_tick(s_brief_dip, dry_run=True, now_utc_override=t0_utc, weather_cache_file=wx_file)
+    assert r_c["state"] == "PUFFER_DRAIN", f"Brief 2m cold dip after dry run must NOT hold Clean-End: {r_c['state']} / {r_c.get('last_action_reason')}"
+    assert r_c.get("clean_finish_started_utc") is None
+
+
 def main() -> int:
     print("=" * 72)
     print("  VITOCAL REMOTE - TEST SUITE METEO & CASI LIMITE AUTOPILOTA")
@@ -1514,6 +1583,7 @@ def main() -> int:
         ("32. Audit strategy include sezione Comfort H24 & Quote API", test_32_audit_strategy_comfort_and_quota_runs_cleanly),
         ("33. Meteo 7 giorni (168h) preserva calibration_history passata", test_33_weather_7day_forecast_preserves_calibration_history),
         ("34. Stima ETA Comfort integra previsioni multi-giorno & brina", test_34_comfort_eta_uses_multiday_weather_and_frost),
+        ("35. Clean-End Guard: nessuna attesa senza brina & abort se evaporatore si scalda", test_35_clean_end_guard_ignores_non_icing_evap_and_aborts_on_warm),
     ]
     for title, fn in cases:
         _run_case(title, fn)

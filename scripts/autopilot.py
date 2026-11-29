@@ -129,6 +129,8 @@ DEFAULT_STATE: dict[str, Any] = {
     "prev_phase_was_defrost": False,
     "last_defrost_ended_utc": None,
     "clean_finish_started_utc": None,
+    "cold_evap_minutes_since_defrost": 0.0,
+    "prev_heating_tick_utc": None,
     "heating_rod_delta_s": 0,
     "soft_curve_trim_k": 0,
     "soft_curve_last_trim_utc": None,
@@ -1780,6 +1782,8 @@ def run_autopilot_tick(
                             st["prev_phase_was_defrost"] = False
                             st["last_defrost_ended_utc"] = None
                             st["clean_finish_started_utc"] = None
+                            st["cold_evap_minutes_since_defrost"] = 0.0
+                            st["prev_heating_tick_utc"] = None
                             st["soft_curve_trim_k"] = 0
                             st["soft_curve_last_trim_utc"] = None
                             st["last_action_utc"] = now_iso
@@ -1809,6 +1813,8 @@ def run_autopilot_tick(
                         st["prev_phase_was_defrost"] = False
                         st["last_defrost_ended_utc"] = None
                         st["clean_finish_started_utc"] = None
+                        st["cold_evap_minutes_since_defrost"] = 0.0
+                        st["prev_heating_tick_utc"] = None
                         st["soft_curve_trim_k"] = 0
                         sh_note = f",Sh={target_shift:+d}" if target_shift != 0 else ""
                         st["last_action_reason"] = f"[DRY-RUN] Avvio ({trigger_why}) LWT={start_lwt}°C (SP={start_sp}->{regime_sp}°C{sh_note})"
@@ -1824,7 +1830,24 @@ def run_autopilot_tick(
                 st["cycle_defrost_episodes"] = int(st.get("cycle_defrost_episodes") or 0) + 1
             elif bool(st.get("prev_phase_was_defrost")) and not is_defrost_now:
                 st["last_defrost_ended_utc"] = now_iso
+                st["cold_evap_minutes_since_defrost"] = 0.0
             st["prev_phase_was_defrost"] = is_defrost_now
+
+            # Evaporator icing accumulator: integrates ONLY compressor minutes with a genuinely frosting
+            # evaporator (T_suction <= -1.5 C, or OAT <= 2.5 C when suction sensor is missing). This is the
+            # physical proxy for WO1C's ~46 min cumulative defrost trigger: mild/dry air never arms it.
+            evap_icing_now = (
+                (suction_temp is not None and float(suction_temp) <= -1.5)
+                or (suction_temp is None and float(oat) <= 2.5)
+            )
+            prev_tick_dt = _parse_iso(st.get("prev_heating_tick_utc"))
+            had_prev_icing_tick = prev_tick_dt is not None
+            dt_tick_min = 0.0
+            if prev_tick_dt is not None:
+                dt_tick_min = max(0.0, min(15.0, (now_utc - prev_tick_dt).total_seconds() / 60.0))
+            if comp_active == 1 and not is_defrost_now and evap_icing_now:
+                st["cold_evap_minutes_since_defrost"] = round(float(st.get("cold_evap_minutes_since_defrost") or 0.0) + dt_tick_min, 1)
+            st["prev_heating_tick_utc"] = now_iso
 
             # Re-assert Grundfos ON only if truly dropped (and setpoint actually fell below room + 2 C)
             bt_sp_live = sample.get("indoor_setpoint_bticino_c")
@@ -2074,6 +2097,8 @@ def run_autopilot_tick(
             # Defrost Clean-End Guard: avoid stopping right before WO1C's ~46m cumulative defrost timer,
             # which would leave a cold-start defrost pending for the next day. Hold up to +20m to finish
             # the impending defrost on a warm buffer (~25 C), then stop cleanly immediately after.
+            # Evaporator-aware: holds ONLY if the evaporator is genuinely icing (T_suc <= -1.5 C) AND the
+            # cumulative cold-evaporator timer is actually close to the ~46m trigger. Dry/mild air => no wait.
             clean_hold_active = False
             clean_done_note = None
             want_stop_now = bool(stop_target or stop_max_dur or stop_window)
@@ -2084,52 +2109,70 @@ def run_autopilot_tick(
                 min_age = float(cfg.get("defrost_clean_finish_min_age_min", 30))
                 max_wait = float(cfg.get("defrost_clean_finish_max_wait_min", 20))
                 cf_start_dt = _parse_iso(st.get("clean_finish_started_utc"))
+                cold_evap_min = float(st.get("cold_evap_minutes_since_defrost") or 0.0)
+                had_cycle_defrost = st.get("last_defrost_ended_utc") is not None
+                tsuc_txt = f"{float(suction_temp):.1f}°C" if suction_temp is not None else "n/d"
+                wait_elapsed = 0.0
 
                 if cf_start_dt is not None:
                     wait_elapsed = (now_utc - cf_start_dt).total_seconds() / 60.0
                     if (not is_defrost_now) and st.get("last_defrost_ended_utc") and min_since_last_def <= 3.5:
                         st["clean_finish_started_utc"] = None
                         clean_done_note = "Defrost finale completato a puffer caldo (timer WO1C azzerato)"
+                    elif (not is_defrost_now) and suction_temp is not None and float(suction_temp) > 0.0:
+                        st["clean_finish_started_utc"] = None
+                        clean_done_note = f"Evaporatore non più in brina (T_suc {tsuc_txt} > 0°C): stop immediato"
                     elif is_defrost_now or wait_elapsed < max_wait:
                         clean_hold_active = True
                     else:
                         st["clean_finish_started_utc"] = None
                         clean_done_note = f"Attesa defrost terminata ({max_wait:.0f}m senza brina)"
-                elif is_defrost_now or (min_age <= min_since_last_def <= 55.0):
-                    st["clean_finish_started_utc"] = now_iso
-                    clean_hold_active = True
-                    if (not is_emerg_cycle) and cur_local_min >= active_win_end_min - 25:
-                        cf_end_min = min(_hhmm_to_minutes("23:50"), max(active_win_end_min, cur_local_min) + 30)
-                        st["active_window_end_local"] = f"{cf_end_min // 60:02d}:{cf_end_min % 60:02d}"
-                        if not dry_run:
-                            v_conn = ViessmannConnector()
-                            v_conn.connect()
-                            active_win_start = str(st.get("active_window_start_local") or eff_win_start)
-                            hw_cf_end_min = min(23 * 60 + 50, cf_end_min + 10)
-                            hw_cf_end = f"{hw_cf_end_min // 60:02d}:{hw_cf_end_min % 60:02d}"
-                            v_conn.set_heating_schedule_simple(
-                                days=[_weekday_code(now_local)],
-                                start=_round_hhmm_10m(active_win_start, round_up=False),
-                                end=_round_hhmm_10m(hw_cf_end, round_up=True),
-                                mode="reduced",
-                                clear=False,
-                            )
-                            b_conn = BTicinoConnector()
-                            b_conn.set_thermostat_setpoint(
-                                float(cfg["bticino_force_on_temp_c"]),
-                                mode="manual",
-                                duration_minutes=int(max_wait) + int(cfg["puffer_drain_minutes"]) + 15,
-                            )
-                            record_api_usage(v_reads=2, v_writes=1, b_reads=1, b_writes=1, event_label="ap_clean_finish_ext", state_dict=st)
-                            st["last_action_utc"] = now_iso
-                    st["last_action_reason"] = (
-                        f"❄️ Clean-End Guard: rimando spegnimento (max +{int(max_wait)}m, {min_since_last_def:.0f}m dall'ultimo defrost) "
-                        f"per completare sbrinamento a puffer caldo ed evitare defrost al prossimo avvio."
+                else:
+                    legacy_time_match = (
+                        had_cycle_defrost
+                        and (min_age <= min_since_last_def <= 52.0)
+                        and ((not had_prev_icing_tick) or (suction_temp is None) or cold_evap_min >= 15.0)
                     )
+                    defrost_trigger_armed = evap_icing_now and (
+                        legacy_time_match
+                        or (min_age <= cold_evap_min <= 52.0)
+                    )
+                    if is_defrost_now or defrost_trigger_armed:
+                        st["clean_finish_started_utc"] = now_iso
+                        clean_hold_active = True
+                        if (not is_emerg_cycle) and cur_local_min >= active_win_end_min - 25:
+                            cf_end_min = min(_hhmm_to_minutes("23:50"), max(active_win_end_min, cur_local_min) + 30)
+                            st["active_window_end_local"] = f"{cf_end_min // 60:02d}:{cf_end_min % 60:02d}"
+                            if not dry_run:
+                                v_conn = ViessmannConnector()
+                                v_conn.connect()
+                                active_win_start = str(st.get("active_window_start_local") or eff_win_start)
+                                hw_cf_end_min = min(23 * 60 + 50, cf_end_min + 10)
+                                hw_cf_end = f"{hw_cf_end_min // 60:02d}:{hw_cf_end_min % 60:02d}"
+                                v_conn.set_heating_schedule_simple(
+                                    days=[_weekday_code(now_local)],
+                                    start=_round_hhmm_10m(active_win_start, round_up=False),
+                                    end=_round_hhmm_10m(hw_cf_end, round_up=True),
+                                    mode="reduced",
+                                    clear=False,
+                                )
+                                b_conn = BTicinoConnector()
+                                b_conn.set_thermostat_setpoint(
+                                    float(cfg["bticino_force_on_temp_c"]),
+                                    mode="manual",
+                                    duration_minutes=int(max_wait) + int(cfg["puffer_drain_minutes"]) + 15,
+                                )
+                                record_api_usage(v_reads=2, v_writes=1, b_reads=1, b_writes=1, event_label="ap_clean_finish_ext", state_dict=st)
+                                st["last_action_utc"] = now_iso
+                        st["last_action_reason"] = (
+                            f"❄️ Clean-End Guard: evaporatore in brina (T_suc {tsuc_txt}, {cold_evap_min:.0f}m freddi cumulati, "
+                            f"{min_since_last_def:.0f}m dall'ultimo defrost) → rimando spegnimento max +{int(max_wait)}m "
+                            f"per sbrinare a puffer caldo ed evitare defrost al prossimo avvio."
+                        )
                 if clean_hold_active and cf_start_dt is not None:
                     st["last_action_reason"] = (
-                        f"❄️ Clean-End Guard attivo ({'sbrinamento in corso' if is_defrost_now else f'attesa brina {wait_elapsed:.0f}/{int(max_wait)}m'}): "
-                        f"stop immediato appena terminato."
+                        f"❄️ Clean-End Guard attivo ({'sbrinamento in corso' if is_defrost_now else f'attesa brina {wait_elapsed:.0f}/{int(max_wait)}m, T_suc {tsuc_txt}'}): "
+                        f"stop immediato appena terminato o se l'evaporatore esce dalla brina."
                     )
 
             if want_stop_now and not clean_hold_active:
@@ -2156,6 +2199,8 @@ def run_autopilot_tick(
                 st["state_since_utc"] = now_iso
                 st["drain_started_utc"] = now_iso
                 st["clean_finish_started_utc"] = None
+                st["cold_evap_minutes_since_defrost"] = 0.0
+                st["prev_heating_tick_utc"] = None
 
         elif cur_state == "PUFFER_DRAIN":
             drain_dt = _parse_iso(st.get("drain_started_utc")) or now_utc

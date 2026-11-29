@@ -166,6 +166,12 @@ def load_json_safe(path: Path) -> dict[str, Any]:
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     parser = argparse.ArgumentParser(description="Audit Strategia & Telemetria Vitocal")
     parser.add_argument("--hours", type=float, default=168.0, help="Ore da analizzare (default 168 = 7gg)")
     parser.add_argument("--local-only", action="store_true", help="Leggi solo file locale senza scaricare da GitHub")

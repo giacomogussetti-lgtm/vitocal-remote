@@ -55,8 +55,20 @@ document.addEventListener("DOMContentLoaded", () => {
 // PWA Service Worker Registration
 function initPWA() {
   if ("serviceWorker" in navigator) {
+    // Auto-reload once when a newly deployed Service Worker takes control
+    // (only if a previous controller existed, so first-time visits never double-reload).
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloadedForSw = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!hadController || reloadedForSw) return;
+      reloadedForSw = true;
+      window.location.reload();
+    });
     navigator.serviceWorker.register("./sw.js")
-      .then(reg => console.log("Service Worker registrato con successo:", reg.scope))
+      .then(reg => {
+        console.log("Service Worker registrato con successo:", reg.scope);
+        try { reg.update(); } catch (e) {}
+      })
       .catch(err => console.warn("Registrazione Service Worker fallita:", err));
   }
 }

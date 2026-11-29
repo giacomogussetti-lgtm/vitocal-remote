@@ -1002,7 +1002,7 @@ function setHomePendingState(isPending, text) {
 
 async function executeCommandAction({ command, params, dirtyKey, forceCloud }) {
   cmdState.isSending = true;
-  setHomePendingState(true, "Invio comando alla caldaia in corso (~35 sec)... Attendi conferma.");
+  setHomePendingState(true, "Invio comando alla PdC in corso (~35 sec)... Attendi conferma.");
 
   if (state.backendConnected && !forceCloud) {
     setReceiptBanner("pending", `⏳ Invio comando '${command}' tramite server locale...`);
@@ -1066,7 +1066,7 @@ async function executeCommandAction({ command, params, dirtyKey, forceCloud }) {
 
     showToast("🚀 Comando inviato al cloud! Attendo conferma dall'impianto (~35s)...");
     setReceiptBanner("pending", `🚀 Ordine '${command}' preso in carico dal runner GitHub. Attendo esito...`);
-    setHomePendingState(true, "⏳ La caldaia sta ricevendo il comando (~30 sec)... Attendi conferma.");
+    setHomePendingState(true, "⏳ La PdC sta ricevendo il comando (~30 sec)... Attendi conferma.");
 
     const receipt = await pollCommandReceipt(dispatchAtMs);
     if (receipt) {
@@ -2300,7 +2300,7 @@ function initHomeTabUI() {
       : `(Acqua Calda Sanitaria spenta finché non la accendi sotto prima di arrivare)`;
     const msg = alreadyOn
       ? `Il Riscaldamento Casa è già attivo. Vuoi applicare Casa a ${tC.toFixed(1)} °C (${dOn ? `ACS ON ${dC} °C` : "ACS OFF"})?`
-      : `Accendere il RISCALDAMENTO CASA in automatico?\n\nLa caldaia scalderà casa fino a ${tC.toFixed(1)} °C ${acsNote}, lavorando H24 al massimo risparmio.`;
+      : `Accendere il RISCALDAMENTO CASA in automatico?\n\nLa pompa di calore (PdC) scalderà casa fino a ${tC.toFixed(1)} °C ${acsNote}, lavorando H24 al massimo risparmio.`;
     requestCommandConfirm(
       "autopilot_activate_comfort",
       { comfort_target_temp_c: tC, comfort_dhw_temp_c: dC, comfort_dhw_enabled: dOn },
