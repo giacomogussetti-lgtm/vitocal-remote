@@ -349,3 +349,7 @@
 
 ### B. Decimazione Dati Adattiva nei Grafici Web (LTTB - Largest Triangle Three Buckets)
 - Inserimento di un algoritmo di decimazione client-side leggero per visualizzare grafici plurimensili (fino a 6 mesi / 50.000 campioni) a 60 fps fluidi su qualsiasi smartphone senza rallentamenti grafici.
+
+### C. Completato (29/11/2026) — Auto-Reset BTicino in `IDLE` / `ARMED` / `SUMMER_DHW`
+- Implementato `_enforce_bticino_idle_antifrost` in `scripts/autopilot.py`: se qualcuno alza il termostato da app Home+Control o a muro durante `IDLE`, `ARMED` o `SUMMER_DHW`, al tick successivo (`≤ 15 min` in `IDLE`/`SUMMER_DHW`, `≤ 5 min` in `ARMED`) l'autopilota riporta automaticamente il BTicino in modalità antigelo `hg` (`ap_idle_bticino_reassert` / `ap_summer_bticino_reassert`).
+- Protette con `bticino_allow_on_until_utc` le aperture legittime della Grundfos (`ap_anti_seize` 17 min, `ap_antifrost_assist` 32 min) e bloccata qualsiasi scrittura se `bticino_ok == False`. Suite `scripts/test_autopilot_weather.py` estesa e superata (**38/38 test PASS**).

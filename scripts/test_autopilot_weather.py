@@ -1661,6 +1661,92 @@ def test_37_comfort_dhw_auto_on_timer(cfg_file: Path, st_file: Path, wx_file: Pa
         assert autopilot.load_config()["comfort_dhw_auto_on_utc"] is None
 
 
+def test_38_bticino_idle_armed_summer_hg_reassert(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    tz = _rome_tz()
+    now_utc = datetime(2026, 11, 29, 18, 0, tzinfo=tz).astimezone(timezone.utc)
+    bt_modes: list[str] = []
+
+    class DummyBT:
+        def set_thermostat_mode(self, mode: str):
+            bt_modes.append(mode)
+            return True, "OK"
+
+    class DummyVi:
+        def connect(self): return None
+        def set_mode(self, m): return True, "OK"
+        def set_dhw_temperature(self, v): return True, "OK"
+
+    # Case A: IDLE + manual raise via Home+Control -> re-assert hg
+    autopilot.save_config(dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="away_antifrost"))
+    autopilot.save_state({**autopilot.DEFAULT_STATE, "state": "IDLE"})
+    s_idle_tamper = {
+        **_sample(now_utc, t_in=8.4, oat=3.0, buf=14.0),
+        "indoor_setpoint_bticino_c": 19.0,
+        "grundfos_pump_active": 1,
+        "bticino_ok": True,
+    }
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        r_a = autopilot.run_autopilot_tick(s_idle_tamper, dry_run=False, now_utc_override=now_utc, weather_cache_file=wx_file)
+    assert bt_modes == ["hg"], f"Expected hg reassert in IDLE, got {bt_modes}"
+    assert any(ev.get("lbl") == "ap_idle_bticino_reassert" for ev in (r_a.get("api_usage", {}).get("recent_events") or []))
+
+    # Case B: ARMED + manual raise -> re-assert hg
+    bt_modes.clear()
+    autopilot.save_state({**autopilot.DEFAULT_STATE, "state": "ARMED", "state_since_utc": (now_utc - timedelta(minutes=25)).isoformat()})
+    s_armed_tamper = {
+        **_sample(now_utc, t_in=7.4, oat=3.0, buf=14.0),
+        "indoor_setpoint_bticino_c": 18.0,
+        "grundfos_pump_active": 1,
+        "bticino_ok": True,
+    }
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        autopilot.run_autopilot_tick(s_armed_tamper, dry_run=False, now_utc_override=now_utc, weather_cache_file=wx_file)
+    assert bt_modes == ["hg"], f"Expected hg reassert in ARMED, got {bt_modes}"
+
+    # Case C: SUMMER_DHW + manual raise -> re-assert hg
+    bt_modes.clear()
+    autopilot.save_config(dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="summer_dhw", summer_dhw_temp_c=45))
+    autopilot.save_state({**autopilot.DEFAULT_STATE, "state": "SUMMER_DHW"})
+    s_sum_tamper = {
+        **_sample(now_utc, t_in=23.5, oat=22.0, buf=23.0),
+        "active_mode": "dhw",
+        "dhw_setpoint_c": 45,
+        "indoor_setpoint_bticino_c": 20.0,
+        "grundfos_pump_active": 1,
+        "bticino_ok": True,
+    }
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        r_c = autopilot.run_autopilot_tick(s_sum_tamper, dry_run=False, now_utc_override=now_utc, weather_cache_file=wx_file)
+    assert bt_modes == ["hg"], f"Expected hg reassert in SUMMER_DHW, got {bt_modes}"
+    assert any(ev.get("lbl") == "ap_summer_bticino_reassert" for ev in (r_c.get("api_usage", {}).get("recent_events") or []))
+
+    # Case D: Authorized anti-seize / frost-assist window -> must NOT reset
+    bt_modes.clear()
+    autopilot.save_config(dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="away_antifrost"))
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE,
+        "state": "IDLE",
+        "bticino_allow_on_until_utc": (now_utc + timedelta(minutes=10)).isoformat(),
+    })
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        autopilot.run_autopilot_tick(s_idle_tamper, dry_run=False, now_utc_override=now_utc, weather_cache_file=wx_file)
+    assert bt_modes == [], f"Must NOT reset during authorized window, got {bt_modes}"
+
+    # Case E: BTicino offline (bticino_ok=False) -> must NOT write
+    bt_modes.clear()
+    autopilot.save_state({**autopilot.DEFAULT_STATE, "state": "IDLE"})
+    s_offline = {**s_idle_tamper, "bticino_ok": False}
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        autopilot.run_autopilot_tick(s_offline, dry_run=False, now_utc_override=now_utc, weather_cache_file=wx_file)
+    assert bt_modes == [], f"Must NOT reset when bticino_ok=False, got {bt_modes}"
+
+
 def main() -> int:
     print("=" * 72)
     print("  VITOCAL REMOTE - TEST SUITE METEO & CASI LIMITE AUTOPILOTA")
@@ -1703,6 +1789,7 @@ def main() -> int:
         ("35. Clean-End Guard: nessuna attesa senza brina & abort se evaporatore si scalda", test_35_clean_end_guard_ignores_non_icing_evap_and_aborts_on_warm),
         ("36. Comando autopilot_update_summer_dhw (salvataggio, invio live & validazione)", test_36_summer_dhw_update_command),
         ("37. Timer automatico Acqua Calda in Comfort (scatta all'ora & reset in Casa Vuota)", test_37_comfort_dhw_auto_on_timer),
+        ("38. Auto-reset BTicino in hg su manomissione in IDLE, ARMED e SUMMER_DHW", test_38_bticino_idle_armed_summer_hg_reassert),
     ]
     for title, fn in cases:
         _run_case(title, fn)

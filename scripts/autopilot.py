@@ -137,6 +137,7 @@ DEFAULT_STATE: dict[str, Any] = {
     "soft_curve_last_trim_utc": None,
     "last_grundfos_run_utc": None,
     "last_anti_seize_utc": None,
+    "bticino_allow_on_until_utc": None,
     "error_counter_d6": 0,
     "recent_wo1c_events": [],
     "active_window_start_local": None,
@@ -1119,6 +1120,7 @@ def _run_comfort_home_tick(
         st["state_since_utc"] = now_iso
         st["comfort_started_utc"] = now_iso
         st["comfort_start_temp_c"] = t_in_f
+    st["bticino_allow_on_until_utc"] = None
 
     # 1. BTicino pure ON/OFF relay guard (wall-tamper re-assert every tick + 12h fail-safe renewal of 24h manual timer)
     bt_sp_live = sample.get("indoor_setpoint_bticino_c")
@@ -1279,6 +1281,49 @@ def _run_comfort_home_tick(
     return st
 
 
+def _enforce_bticino_idle_antifrost(
+    cfg: dict[str, Any],
+    st: dict[str, Any],
+    sample: dict[str, Any],
+    gf_active: Any,
+    now_utc: datetime,
+    event_label: str,
+    dry_run: bool,
+) -> str:
+    """
+    Re-asserts BTicino frost-guard mode ('hg') if manually raised via Home+Control or wall touch
+    while the system is in IDLE, ARMED, or SUMMER_DHW, unless an authorized temporary pump run
+    (anti-seize or PdC frost-assist) is currently active or BTicino telemetry is offline.
+    """
+    if sample.get("bticino_ok") is False or sample.get("indoor_temp_bticino_c") is None:
+        return ""
+
+    allow_dt = _parse_iso(st.get("bticino_allow_on_until_utc"))
+    if allow_dt is not None:
+        if now_utc < allow_dt:
+            return ""
+        st["bticino_allow_on_until_utc"] = None
+
+    bt_sp_live = sample.get("indoor_setpoint_bticino_c")
+    idle_sp = float(cfg.get("bticino_idle_temp_c") or 7.0)
+    sp_tampered = (bt_sp_live is not None) and (float(bt_sp_live) > idle_sp + 0.5)
+    gf_tampered = (gf_active == 1)
+    if not (sp_tampered or gf_tampered):
+        return ""
+
+    sp_txt = f"{float(bt_sp_live):.1f}°C" if bt_sp_live is not None else "--"
+    gf_txt = "ON" if gf_tampered else "OFF"
+    if not dry_run:
+        b_conn = BTicinoConnector()
+        ok_b, msg_b = b_conn.set_thermostat_mode("hg")
+        record_api_usage(b_reads=1, b_writes=1, event_label=event_label, state_dict=st)
+        if ok_b:
+            st["last_action_utc"] = now_utc.isoformat()
+            return f" | 🛡️ BTicino ripristinato in antigelo (era SP={sp_txt}, GF={gf_txt})"
+        return f" | ⚠️ Tentativo ripristino antigelo BTicino fallito ({msg_b})"
+    return f" | [DRY-RUN] BTicino ripristinato in antigelo (era SP={sp_txt}, GF={gf_txt})"
+
+
 def _run_summer_dhw_tick(
     cfg: dict[str, Any],
     st: dict[str, Any],
@@ -1328,10 +1373,20 @@ def _run_summer_dhw_tick(
             if ok_as:
                 st["last_anti_seize_utc"] = now_iso
                 st["last_grundfos_run_utc"] = now_iso
+                st["bticino_allow_on_until_utc"] = (now_utc + timedelta(minutes=17)).isoformat()
                 v_ops.append("Anti-grippaggio GF 15m")
 
+    bt_guard_note = _enforce_bticino_idle_antifrost(
+        cfg=cfg,
+        st=st,
+        sample=sample,
+        gf_active=gf_active,
+        now_utc=now_utc,
+        event_label="ap_summer_bticino_reassert",
+        dry_run=dry_run,
+    )
     ops_txt = f" [{', '.join(v_ops)}]" if v_ops else ""
-    st["last_action_reason"] = f"☀️ Estate Solo Acqua Calda: bollitore ACS a {dhw_target}°C, riscaldamento spento.{ops_txt}"
+    st["last_action_reason"] = f"☀️ Estate Solo Acqua Calda: bollitore ACS a {dhw_target}°C, riscaldamento spento.{ops_txt}{bt_guard_note}"
     return st
 
 
@@ -1640,9 +1695,12 @@ def run_autopilot_tick(
                 if not dry_run:
                     ok, msg = _apply_antifrost_assist_grundfos(cfg)
                     record_api_usage(b_reads=1, b_writes=1, event_label="ap_antifrost_assist", state_dict=st)
+                    if ok:
+                        st["bticino_allow_on_until_utc"] = (now_utc + timedelta(minutes=32)).isoformat()
                     st["last_action_utc"] = now_iso
                     st["last_action_reason"] = f"Assist antigelo PdC (Puffer {buf_temp}°C): Grundfos aperta 30 min ({msg})"
                 else:
+                    st["bticino_allow_on_until_utc"] = (now_utc + timedelta(minutes=32)).isoformat()
                     st["last_action_reason"] = "[DRY-RUN] Assist antigelo PdC -> Grundfos 30 min"
 
             # Edge case 2: Smart Grundfos Anti-Seize during prolonged mild idle periods (replaces daily 08:00 BTicino schedule)
@@ -1659,9 +1717,11 @@ def run_autopilot_tick(
                         if ok_as:
                             st["last_anti_seize_utc"] = now_iso
                             st["last_grundfos_run_utc"] = now_iso
+                            st["bticino_allow_on_until_utc"] = (now_utc + timedelta(minutes=17)).isoformat()
                             st["last_action_utc"] = now_iso
                             st["last_action_reason"] = f"Anti-grippaggio Grundfos (ferma da {days_idle:.1f} gg): avvio 15 min a PdC spenta."
                     else:
+                        st["bticino_allow_on_until_utc"] = (now_utc + timedelta(minutes=17)).isoformat()
                         st["last_action_reason"] = f"[DRY-RUN] Anti-grippaggio Grundfos ({days_idle:.1f} gg idle)"
 
             if t_in_f <= float(cfg["t_min_c"]):
@@ -1687,6 +1747,18 @@ def run_autopilot_tick(
                 st["below_threshold_since_utc"] = None
                 st["armed_by_prearm"] = False
                 st["last_action_reason"] = f"Standby OK: T={t_in_f:.1f}°C > {cfg['t_min_c']}°C (pendenza {slope_c_h:+.2f}°C/h). {weather_plan.get('decision_summary', '')}".strip()
+
+            bt_guard_note = _enforce_bticino_idle_antifrost(
+                cfg=cfg,
+                st=st,
+                sample=sample,
+                gf_active=gf_active,
+                now_utc=now_utc,
+                event_label="ap_idle_bticino_reassert",
+                dry_run=dry_run,
+            )
+            if bt_guard_note:
+                st["last_action_reason"] = f"{st.get('last_action_reason', '')}{bt_guard_note}"
 
         elif cur_state == "ARMED":
             prearm_hold = bool(
@@ -1787,6 +1859,7 @@ def run_autopilot_tick(
                         )
                         if ok:
                             st["state"] = "HEATING_SYNC"
+                            st["bticino_allow_on_until_utc"] = None
                             st["state_since_utc"] = now_iso
                             st["cycle_started_utc"] = now_iso
                             st["cycle_is_emergency"] = emerg_flag
@@ -1818,6 +1891,7 @@ def run_autopilot_tick(
                             st["last_action_reason"] = f"Errore avvio ciclo ({trigger_why}): {msg}"
                     else:
                         st["state"] = "HEATING_SYNC"
+                        st["bticino_allow_on_until_utc"] = None
                         st["state_since_utc"] = now_iso
                         st["cycle_started_utc"] = now_iso
                         st["cycle_is_emergency"] = bool(is_emergency or is_steep_drop)
@@ -1842,6 +1916,19 @@ def run_autopilot_tick(
                         st["soft_curve_trim_k"] = 0
                         sh_note = f",Sh={target_shift:+d}" if target_shift != 0 else ""
                         st["last_action_reason"] = f"[DRY-RUN] Avvio ({trigger_why}) LWT={start_lwt}°C (SP={start_sp}->{regime_sp}°C{sh_note})"
+
+                if st["state"] == "ARMED":
+                    bt_guard_note = _enforce_bticino_idle_antifrost(
+                        cfg=cfg,
+                        st=st,
+                        sample=sample,
+                        gf_active=gf_active,
+                        now_utc=now_utc,
+                        event_label="ap_idle_bticino_reassert",
+                        dry_run=dry_run,
+                    )
+                    if bt_guard_note:
+                        st["last_action_reason"] = f"{st.get('last_action_reason', '')}{bt_guard_note}"
 
         elif cur_state == "HEATING_SYNC":
             cycle_dt = _parse_iso(st.get("cycle_started_utc")) or now_utc
@@ -2248,6 +2335,7 @@ def run_autopilot_tick(
                 else:
                     st["last_action_reason"] = f"[DRY-RUN] Fine ciclo ({why}) -> IDLE"
                 st["state"] = "IDLE"
+                st["bticino_allow_on_until_utc"] = None
                 st["state_since_utc"] = now_iso
                 st["below_threshold_since_utc"] = None
                 st["cycle_started_utc"] = None
