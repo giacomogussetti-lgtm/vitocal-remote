@@ -6,7 +6,7 @@
   "cycle_started_utc": "2026-11-29T10:01:17.949707+00:00",
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-11-29T14:01:39.103670+00:00",
+  "last_eval_utc": "2026-11-29T14:02:34.995633+00:00",
   "last_action_utc": "2026-11-29T10:01:17.949707+00:00",
   "last_action_reason": "📡 Comunicazione impianto assente (offline/gateway fermo): mantengo stato hardware sicuro senza inviare comandi.",
   "indoor_slope_c_per_h": 0.223,
@@ -23,7 +23,7 @@
   "heating_rod_delta_s": 0,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-11-29T14:01:39.103670+00:00",
+  "last_grundfos_run_utc": "2026-11-29T14:02:34.995633+00:00",
   "last_anti_seize_utc": null,
   "error_counter_d6": 0,
   "recent_wo1c_events": [
@@ -72,7 +72,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "29/11 15:01",
+    "evaluated_local": "29/11 15:02",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": true,
@@ -81,7 +81,7 @@
     "committed_window_end": "16:00",
     "in_window_now": true,
     "next_target_day": "today",
-    "remaining_window_min": 59,
+    "remaining_window_min": 58,
     "next_hour_cop_net": 4.31,
     "next_hour_label": "Oggi 15:00",
     "today_window": {
@@ -128,8 +128,8 @@
       "end_tin_c": 6.94,
       "hours_simulated": 20.0,
       "target_local": "30/11 11:00",
-      "first_below_tmin_local": "30/11 03:01",
-      "first_below_safe_local": "30/11 08:01"
+      "first_below_tmin_local": "30/11 03:02",
+      "first_below_safe_local": "30/11 08:02"
     },
     "short_cycle_action": "normal",
     "extended_end_hhmm": null,
@@ -137,7 +137,7 @@
     "prearm_reason": null,
     "defer_recommended": false,
     "defer_reason": null,
-    "decision_summary": "☀️ In finestra COP attiva (11:00–16:00, restano 59m)",
+    "decision_summary": "☀️ In finestra COP attiva (11:00–16:00, restano 58m)",
     "decision_trace": [
       "Finestra Oggi: 11:00–16:00 🔒 (COP netto stimato 4.33, OAT +2.8°C, RH 79%, Brina MEDIO, allineata a statica).",
       "Finestra Domani: 11:00–16:00 (COP netto 4.00, OAT +1.5°C, RH 84%, Brina MEDIO).",
@@ -177,19 +177,19 @@
     "hours_min": 58.0,
     "hours_max": 71.2,
     "progress_pct": 0,
-    "ready_min_local": "02/12 01:01",
-    "ready_max_local": "02/12 14:13",
-    "summary": "Circa 58–71 ore (02/12 01:01 – 02/12 14:13)"
+    "ready_min_local": "02/12 01:02",
+    "ready_max_local": "02/12 14:14",
+    "summary": "Circa 58–71 ore (02/12 01:02 – 02/12 14:14)"
   },
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-11-29",
-    "viessmann_reads": 585,
+    "viessmann_reads": 587,
     "viessmann_writes": 5,
-    "bticino_reads": 575,
+    "bticino_reads": 577,
     "bticino_writes": 1,
     "cronjob_patches": 2,
-    "github_runs": 289,
+    "github_runs": 290,
     "recent_events": [
       {
         "ts": "2026-11-28T14:15:55.728718+00:00",
@@ -2504,6 +2504,13 @@
       },
       {
         "ts": "2026-11-29T14:01:39.101714+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
+      },
+      {
+        "ts": "2026-11-29T14:02:34.992322+00:00",
         "lbl": "telemetry_poll",
         "vr": 2,
         "br": 2,
