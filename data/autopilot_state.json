@@ -6,7 +6,7 @@
   "cycle_started_utc": "2026-11-29T10:01:17.949707+00:00",
   "cycle_is_emergency": false,
   "drain_started_utc": "2026-11-29T15:01:34.787717+00:00",
-  "last_eval_utc": "2026-11-29T15:12:32.776349+00:00",
+  "last_eval_utc": "2026-11-29T15:13:31.382614+00:00",
   "last_action_utc": "2026-11-29T15:01:34.787717+00:00",
   "last_action_reason": "Stop PdC (Durata max raggiunta (300m)), avvio scarico puffer 25 min. Modalità PdC impostata e verificata: standby | Setpoint BTicino aggiornato con successo a 18.0 °C (modalità: manual)",
   "indoor_slope_c_per_h": 0.21,
@@ -25,7 +25,7 @@
   "heating_rod_delta_s": 0,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-11-29T15:12:32.776349+00:00",
+  "last_grundfos_run_utc": "2026-11-29T15:13:31.382614+00:00",
   "last_anti_seize_utc": null,
   "error_counter_d6": 0,
   "recent_wo1c_events": [
@@ -74,7 +74,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "29/11 16:12",
+    "evaluated_local": "29/11 16:13",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": true,
@@ -130,7 +130,7 @@
       "end_tin_c": 7.16,
       "hours_simulated": 18.8,
       "target_local": "30/11 11:00",
-      "first_below_tmin_local": "30/11 06:12",
+      "first_below_tmin_local": "30/11 06:13",
       "first_below_safe_local": "30/11 11:00"
     },
     "short_cycle_action": "normal",
@@ -180,9 +180,9 @@
     "hours_min": 79.0,
     "hours_max": 97.8,
     "progress_pct": 0,
-    "ready_min_local": "02/12 23:12",
-    "ready_max_local": "03/12 18:00",
-    "summary": "Circa 79–98 ore (02/12 23:12 – 03/12 18:00)",
+    "ready_min_local": "02/12 23:13",
+    "ready_max_local": "03/12 18:01",
+    "summary": "Circa 79–98 ore (02/12 23:13 – 03/12 18:01)",
     "weather_used": true,
     "forecast_days_count": 3,
     "oat_min_c": -1.1,
@@ -219,12 +219,12 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-11-29",
-    "viessmann_reads": 727,
+    "viessmann_reads": 729,
     "viessmann_writes": 6,
-    "bticino_reads": 716,
+    "bticino_reads": 718,
     "bticino_writes": 2,
     "cronjob_patches": 2,
-    "github_runs": 359,
+    "github_runs": 360,
     "recent_events": [
       {
         "ts": "2026-11-28T15:16:06.006044+00:00",
@@ -3009,6 +3009,13 @@
       },
       {
         "ts": "2026-11-29T15:12:32.774023+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
+      },
+      {
+        "ts": "2026-11-29T15:13:31.378472+00:00",
         "lbl": "telemetry_poll",
         "vr": 2,
         "br": 2,
