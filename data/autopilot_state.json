@@ -5,13 +5,13 @@
   "cycle_started_utc": "2026-11-29T10:01:17.949707+00:00",
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-11-29T11:31:08.585502+00:00",
+  "last_eval_utc": "2026-11-29T11:31:31.636810+00:00",
   "last_action_utc": "2026-11-29T10:01:17.949707+00:00",
   "last_action_reason": "📡 Comunicazione impianto assente (offline/gateway fermo): mantengo stato hardware sicuro senza inviare comandi.",
-  "indoor_slope_c_per_h": 0.063,
-  "calculated_target_lwt_c": 24.4,
-  "calculated_pdc_setpoint_c": 13,
-  "target_pdc_setpoint_c": 13,
+  "indoor_slope_c_per_h": 0.073,
+  "calculated_target_lwt_c": 25.4,
+  "calculated_pdc_setpoint_c": 14,
+  "target_pdc_setpoint_c": 14,
   "calculated_curve_shift": 0,
   "base_window_end_local": "16:00",
   "soft_start_last_step_utc": "2026-11-29T10:01:17.949707+00:00",
@@ -22,7 +22,7 @@
   "heating_rod_delta_s": 0,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-11-29T11:31:08.585502+00:00",
+  "last_grundfos_run_utc": "2026-11-29T11:31:31.636810+00:00",
   "last_anti_seize_utc": null,
   "error_counter_d6": 0,
   "recent_wo1c_events": [
@@ -163,27 +163,13 @@
   },
   "api_usage": {
     "date_utc": "2026-11-29",
-    "viessmann_reads": 286,
-    "viessmann_writes": 3,
-    "bticino_reads": 279,
+    "viessmann_reads": 291,
+    "viessmann_writes": 5,
+    "bticino_reads": 281,
     "bticino_writes": 1,
     "cronjob_patches": 2,
-    "github_runs": 141,
+    "github_runs": 142,
     "recent_events": [
-      {
-        "ts": "2026-11-28T11:31:09.532032+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-28T11:31:30.536485+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-11-28T11:32:31.227362+00:00",
         "lbl": "telemetry_poll",
@@ -2299,6 +2285,19 @@
         "vr": 2,
         "br": 2,
         "gh": 1
+      },
+      {
+        "ts": "2026-11-29T11:31:31.634451+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
+      },
+      {
+        "ts": "2026-11-29T11:31:39.177647+00:00",
+        "lbl": "ap_cold_drop_lift",
+        "vr": 3,
+        "vw": 2
       }
     ]
   },
@@ -2310,7 +2309,7 @@
     "defrost_lwt_drop_p90_k": 9.1,
     "ua_building_c_24h_per_k": 0.177,
     "recommended_target_lwt_c": 24.5,
-    "pred_autonomy_hours": 32.6,
+    "pred_autonomy_hours": 36.0,
     "updated_utc": "2026-11-28T13:27:37.062086+00:00"
   },
   "comm_status": "online"
