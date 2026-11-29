@@ -268,6 +268,12 @@ const HELP_CATALOG = {
     what: "Token personale memorizzato solo nel browser/telefono (mai nel codice pubblico) che autorizza la PWA a lanciare i workflow GitHub Actions via 4G/5G.",
     impact: "Permette di inviare comandi a PdC, BTicino e Autopilota ovunque nel mondo senza esporre mai le password Viessmann o Netatmo sullo smartphone.",
     tip: "In sola lettura (grafici e sinottico su repo pubblico) l'app funziona anche senza PAT."
+  },
+  invite_family: {
+    title: "👨‍👩‍👧 Invita Familiare (iPhone & Android)",
+    what: "Crea un link protetto con cifratura locale AES-256 usando un PIN di 4 cifre scelto da te, partendo dal PAT già salvato su questa app.",
+    impact: "Zero server intermedi e zero token in chiaro su WhatsApp: chi riceve il link inserisce solo le 4 cifre per sbloccare l'app e riceve la guida automatica di installazione (su Android 1 tocco, su iPhone 2 tocchi).",
+    tip: "Comunica il PIN di 4 cifre a voce o in un messaggio separato dal link WhatsApp."
   }
 };
 

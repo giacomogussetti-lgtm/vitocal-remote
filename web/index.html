@@ -6,15 +6,17 @@
   <meta name="theme-color" content="#0c1322">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Vitocal">
   <title>Vitocal Remote - SCADA Mobile</title>
   
   <!-- PWA Manifest & Icons -->
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
-  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png">
+  <link rel="apple-touch-icon" sizes="192x192" href="icons/icon-192.png">
 
   <!-- CSS Stylesheet -->
-  <link rel="stylesheet" href="css/styles.css?v=30">
+  <link rel="stylesheet" href="css/styles.css?v=31">
 
   <!-- Chart.js & Continuous Time Date Adapter (Offline First & PWA Ready) -->
   <script src="js/chart.min.js"></script>
@@ -55,6 +57,19 @@
 
     <!-- TAB 1: CASA (CONTROLLO SEMPLICE GENITORI) -->
     <section id="tab-home" class="tab-content active">
+      <!-- Quick Setup / Install Banners (shown only when needed) -->
+      <div id="homeInstallBanner" class="home-setup-banner is-install" style="display: none;">
+        <span id="homeInstallBannerText" class="home-setup-text">📲 Aggiungi Vitocal alla schermata Home</span>
+        <div class="home-setup-actions">
+          <button type="button" class="home-setup-btn" id="btnHomeInstallApp">Installa App</button>
+          <button type="button" class="home-setup-dismiss" id="btnDismissInstallBanner" aria-label="Nascondi">✕</button>
+        </div>
+      </div>
+      <div id="homeActivationBanner" class="home-setup-banner is-activate" style="display: none;">
+        <span class="home-setup-text">🔑 <strong>App in sola lettura:</strong> attiva con la chiave famiglia (4 cifre) per inviare comandi.</span>
+        <button type="button" class="home-setup-btn" id="btnHomeOpenActivation">Attiva Ora</button>
+      </div>
+
       <!-- Big Live Temperatures & Mode Status -->
       <div class="home-hero-card" id="homeHeroCard">
         <div class="home-status-top">
@@ -1183,7 +1198,50 @@
         <button type="button" class="btn-action btn-secondary" id="btnTriggerAction" style="margin-top: 0;">⚡ Campiona Ora</button>
       </div>
 
+      <button type="button" class="btn-action btn-install-app" id="btnSettingsInstallApp" style="display: none; margin-bottom: 10px;">
+        📲 Installa App sulla Schermata Home
+      </button>
+
+      <!-- Family Invite Generator Card -->
+      <div class="cmd-subbox invite-generator-box" id="inviteFamilyCard">
+        <div class="cmd-card-header" style="margin-bottom: 4px;">
+          <span class="cmd-sub-title label-with-help">👨‍👩‍👧 Invita Familiare (iPhone / Android) <button type="button" class="help-info-btn" data-help-key="invite_family" aria-label="Spiegazione Invito Familiare">i</button></span>
+        </div>
+        <p id="inviteGenSourceHint" class="invite-source-hint">Usa automaticamente il PAT già salvato in questa app.</p>
+
+        <label class="ap-checkbox-row" style="margin-top: 4px; margin-bottom: 6px;">
+          <input type="checkbox" id="chkInviteUseCustomPat">
+          <span>Usa un PAT dedicato diverso solo per questo invito</span>
+        </label>
+        <input type="password" id="inviteCustomPatInput" class="form-input" style="display: none; margin-bottom: 8px;" placeholder="github_pat_... oppure ghp_...">
+
+        <div class="invite-pin-row">
+          <div class="form-group" style="margin-bottom: 0; flex: 0 0 118px;">
+            <label for="inviteGenPin">PIN 4 cifre:</label>
+            <input type="tel" inputmode="numeric" pattern="[0-9]*" maxlength="4" id="inviteGenPin" class="form-input invite-pin-input" placeholder="es. 1975">
+          </div>
+          <button type="button" class="btn-action btn-primary" id="btnGenerateFamilyInvite" style="margin-top: 18px; flex: 1;">
+            🔗 Genera Link Protetto
+          </button>
+        </div>
+
+        <div id="inviteGenResult" class="invite-gen-result" style="display: none;">
+          <input type="text" id="inviteGeneratedUrlPreview" class="form-input invite-url-preview" readonly aria-label="Link di invito generato">
+          <button type="button" class="btn-action btn-whatsapp-share" id="btnShareInviteWhatsapp">
+            📤 Invia su WhatsApp / Condividi
+          </button>
+          <div class="cmd-btn-pair" style="margin-top: 6px;">
+            <button type="button" class="btn-action btn-secondary" id="btnCopyInviteUrl" style="margin-top: 0;">📋 Copia Link</button>
+            <button type="button" class="btn-action btn-secondary" id="btnCopyInviteCode" style="margin-top: 0;">🔑 Copia Solo Chiave</button>
+          </div>
+        </div>
+      </div>
+
       <div class="cmd-subbox">
+        <div class="settings-token-status-row">
+          <span id="settingsTokenStatusBadge" class="settings-token-pill is-warn">⚠️ Nessuna chiave</span>
+          <button type="button" class="btn-mini-tool" id="btnVerifyGithubToken">🔍 Verifica</button>
+        </div>
         <div class="form-group">
           <label for="settingRepo">Repository GitHub (proprietario/repo):</label>
           <input type="text" id="settingRepo" class="form-input" placeholder="es. giacomogussetti-lgtm/vitocal-remote">
@@ -1197,15 +1255,101 @@
     </div>
   </div>
 
+  <!-- Family Invite & Onboarding Modal (iPhone + Android) -->
+  <div id="inviteOnboardingModal" class="modal-overlay" aria-hidden="true">
+    <div class="modal-card invite-modal-card" role="dialog" aria-modal="true" aria-labelledby="inviteModalTitle">
+      <div class="modal-header">
+        <h4 id="inviteModalTitle">🔑 Attiva Vitocal Remote</h4>
+        <button type="button" class="modal-close-btn" id="btnCloseInviteModal" aria-label="Chiudi">✕</button>
+      </div>
+
+      <div id="inviteInAppWarn" class="invite-inapp-warn" style="display: none;">
+        ⚠️ <strong>Sei dentro l'app di messaggistica:</strong> tocca l'icona <strong>Bussola (Safari)</strong> prima di installare.
+      </div>
+
+      <!-- STEP A: iPhone Safari pre-install copy & Add to Home Screen guide -->
+      <div id="inviteStepIosCopy" class="invite-step-stack" style="display: none;">
+        <div id="inviteIosStep1Card" class="invite-guide-card">
+          <p class="invite-guide-title">Passo 1 — Copia la chiave cifrata</p>
+          <p class="invite-guide-desc">Su iPhone l'app sulla Home ha memoria separata da Safari: copiala con un tocco prima di aggiungerla.</p>
+          <button type="button" class="btn-action btn-primary invite-big-btn" id="btnInviteCopyForIos">
+            📋 1. COPIA CHIAVE APP
+          </button>
+          <p id="inviteIosCopyStatus" class="invite-copy-ok" style="display: none;"></p>
+        </div>
+
+        <div class="invite-guide-card">
+          <p class="invite-guide-title">Passo 2 — Aggiungi alla Schermata Home</p>
+          <div class="invite-ios-visual-row">
+            <span class="invite-ios-share-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="M8 7l4-4 4 4"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg>
+            </span>
+            <p class="invite-guide-desc" style="margin: 0;">
+              Tocca il tasto <strong>Condividi</strong> in basso in Safari → scorri → <strong>«Aggiungi alla schermata Home»</strong> → <strong>«Aggiungi»</strong>.
+            </p>
+          </div>
+          <p class="invite-guide-desc" style="margin-top: 8px;">
+            <strong>Passo 3:</strong> Chiudi Safari e apri la nuova icona <strong>Vitocal</strong> sulla Home! Ti chiederà di incollare la chiave e il PIN.
+          </p>
+        </div>
+
+        <div class="invite-footer-links">
+          <button type="button" class="btn-mini-tool" id="btnInviteIosUnlockInSafari">Oppure attiva subito qui in Safari</button>
+          <button type="button" class="btn-mini-tool" id="btnInviteIosSkipInstall">Chiudi</button>
+        </div>
+      </div>
+
+      <!-- STEP B: Unlock with PIN (Android direct or iOS standalone paste+PIN) -->
+      <div id="inviteStepUnlock" class="invite-step-stack" style="display: none;">
+        <div id="invitePasteBlock" class="invite-guide-card" style="display: none;">
+          <p class="invite-guide-title">1. Incolla la Chiave di Attivazione</p>
+          <button type="button" class="btn-action btn-secondary invite-big-btn" id="btnInvitePasteCode" style="margin-top: 0;">
+            📋 Incolla Chiave dagli Appunti
+          </button>
+          <input type="text" id="inviteCodeInput" class="form-input" placeholder="VITOCAL1...." autocomplete="off" style="margin-top: 8px; font-family: monospace;">
+        </div>
+
+        <div class="invite-guide-card">
+          <label for="inviteUnlockPin" class="invite-guide-title" style="display: block; margin-bottom: 6px;">Inserisci il PIN a 4 cifre</label>
+          <input type="tel" inputmode="numeric" pattern="[0-9]*" maxlength="4" id="inviteUnlockPin" class="form-input invite-pin-input invite-pin-lg" placeholder="••••" autocomplete="one-time-code">
+        </div>
+
+        <div id="inviteUnlockStatus" class="invite-status-msg" style="display: none;"></div>
+
+        <button type="button" class="btn-action btn-primary invite-big-btn" id="btnInviteUnlockSubmit">
+          ✅ Sblocca e Attiva App
+        </button>
+      </div>
+
+      <!-- STEP C: Android post-unlock 1-tap install -->
+      <div id="inviteStepAndroidInstall" class="invite-step-stack" style="display: none;">
+        <div class="invite-guide-card">
+          <p class="invite-guide-title">✅ Chiave salvata e verificata!</p>
+          <p class="invite-guide-desc">Ora aggiungi l'icona di Vitocal sulla schermata Home del telefono così potrai aprirla con un tocco:</p>
+          <button type="button" class="btn-action btn-install-app invite-big-btn" id="btnInviteAndroidNativeInstall" style="display: none;">
+            📲 INSTALLA APP SUL TELEFONO
+          </button>
+          <div id="inviteAndroidManualHint" class="invite-android-manual" style="display: none;">
+            In Chrome tocca <strong>⋮</strong> (i 3 puntini in alto a destra) → <strong>«Installa app»</strong> o <strong>«Aggiungi a schermata Home»</strong>.
+          </div>
+        </div>
+        <button type="button" class="btn-action btn-secondary" id="btnInviteAndroidSkipInstall" style="margin-top: 0;">
+          Vai subito a Casa ›
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Notification element -->
   <div id="toast"></div>
 
   <!-- Scripts -->
-  <script src="js/synoptic.js?v=30"></script>
-  <script src="js/charts.js?v=30"></script>
-  <script src="js/analytics.js?v=30"></script>
-  <script src="js/commands.js?v=30"></script>
-  <script src="js/help.js?v=30"></script>
-  <script src="js/app.js?v=30"></script>
+  <script src="js/synoptic.js?v=31"></script>
+  <script src="js/charts.js?v=31"></script>
+  <script src="js/analytics.js?v=31"></script>
+  <script src="js/commands.js?v=31"></script>
+  <script src="js/help.js?v=31"></script>
+  <script src="js/invite.js?v=31"></script>
+  <script src="js/app.js?v=31"></script>
 </body>
 </html>

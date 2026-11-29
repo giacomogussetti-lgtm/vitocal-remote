@@ -1,8 +1,10 @@
 {
+  "id": "./",
   "name": "Vitocal Remote - SCADA Impianto",
   "short_name": "Vitocal",
   "description": "Gestionale e Sinottico Mobile per Pompa di Calore Vitocal 111-S e BTicino Smarther",
   "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#0c1322",
   "theme_color": "#0c1322",

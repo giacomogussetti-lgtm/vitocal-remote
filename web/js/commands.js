@@ -1047,7 +1047,7 @@ async function executeCommandAction({ command, params, dirtyKey, forceCloud }) {
       method: "POST",
       headers: {
         "Accept": "application/vnd.github.v3+json",
-        "Authorization": `token ${state.githubToken}`,
+        "Authorization": `Bearer ${state.githubToken}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
@@ -1102,7 +1102,7 @@ async function fetchDataJson(filename) {
       trackClientGithubCall(1);
       const res = await fetch(apiUrl, {
         headers: {
-          "Authorization": `token ${state.githubToken}`,
+          "Authorization": `Bearer ${state.githubToken}`,
           "Accept": "application/vnd.github.v3.raw",
         },
       });

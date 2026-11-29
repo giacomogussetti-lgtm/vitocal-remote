@@ -39,11 +39,15 @@ document.addEventListener("DOMContentLoaded", () => {
   }
   initLandscapeChromeToggle();
   initSettingsModal();
+  if (typeof initInviteAndOnboarding === "function") {
+    initInviteAndOnboarding();
+  }
 
   // Initial Sync
   loadCachedSamples();
   checkBackendConnection().then(() => {
     if (typeof updateCommandsTransportUI === "function") updateCommandsTransportUI();
+    if (typeof refreshHomeSetupBanners === "function") refreshHomeSetupBanners();
     if (typeof refreshAutopilotStatus === "function") refreshAutopilotStatus();
     syncWithGitHub();
   });
@@ -348,6 +352,7 @@ function initSettingsForm() {
       localStorage.setItem("vitocal_repo", state.repo);
       localStorage.setItem("vitocal_token", state.githubToken);
       if (typeof updateCommandsTransportUI === "function") updateCommandsTransportUI();
+      if (typeof refreshInviteSettingsUI === "function") refreshInviteSettingsUI(true);
       showToast("Impostazioni salvate con successo!");
       syncWithGitHub(true);
     });
@@ -364,6 +369,7 @@ function initSettingsModal() {
     modal.classList.add("open");
     modal.setAttribute("aria-hidden", "false");
     if (typeof renderApiQuotaMonitor === "function") renderApiQuotaMonitor();
+    if (typeof refreshInviteSettingsUI === "function") refreshInviteSettingsUI(false);
   };
   const closeFn = () => {
     modal.classList.remove("open");
@@ -456,7 +462,7 @@ async function syncWithGitHub(showNotification = false) {
       if (typeof trackClientGithubCall === "function") trackClientGithubCall(1);
       const apiRes = await fetch(apiUrl, {
         headers: {
-          "Authorization": `token ${state.githubToken}`,
+          "Authorization": `Bearer ${state.githubToken}`,
           "Accept": "application/vnd.github.v3.raw"
         }
       });
@@ -536,7 +542,7 @@ async function triggerGitHubWorkflow() {
       method: "POST",
       headers: {
         "Accept": "application/vnd.github.v3+json",
-        "Authorization": `token ${state.githubToken}`,
+        "Authorization": `Bearer ${state.githubToken}`,
         "Content-Type": "application/json"
       },
       body: JSON.stringify({ ref: "main" })
