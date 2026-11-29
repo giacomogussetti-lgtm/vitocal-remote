@@ -10,13 +10,13 @@
   <title>Vitocal Remote - SCADA Mobile</title>
   
   <!-- PWA Manifest & Icons -->
-  <link rel="manifest" href="manifest.json?v=34">
-  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png?v=34">
-  <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png?v=34">
-  <link rel="apple-touch-icon" sizes="192x192" href="icons/icon-192.png?v=34">
+  <link rel="manifest" href="manifest.json?v=35">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/logo-app-192.png?v=35">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/logo-app-180.png?v=35">
+  <link rel="apple-touch-icon" sizes="192x192" href="icons/logo-app-192.png?v=35">
 
   <!-- CSS Stylesheet -->
-  <link rel="stylesheet" href="css/styles.css?v=34">
+  <link rel="stylesheet" href="css/styles.css?v=35">
 
   <!-- Chart.js & Continuous Time Date Adapter (Offline First & PWA Ready) -->
   <script src="js/chart.min.js"></script>
@@ -26,11 +26,11 @@
 
   <!-- Full-Screen Boot Splash Screen -->
   <div id="appBootSplash" class="app-boot-splash" role="presentation" aria-hidden="true">
-    <img src="icons/splash-boot.jpg?v=34" alt="" class="app-boot-bg">
+    <img src="icons/splash-boot.jpg?v=35" alt="" class="app-boot-bg">
     <div class="app-boot-vignette"></div>
     <div class="app-boot-overlay">
       <div class="app-boot-brand-row">
-        <img src="icons/icon-192.png?v=34" alt="Vitocal" class="app-boot-avatar">
+        <img src="icons/logo-app-192.png?v=35" alt="Vitocal" class="app-boot-avatar">
         <div>
           <div class="app-boot-title">VITOCAL REMOTE</div>
           <div class="app-boot-sub">Casa in Montagna</div>
@@ -43,7 +43,7 @@
   <!-- Top Navigation Header -->
   <header>
     <div class="brand">
-      <img src="icons/icon-192.png?v=34" alt="Logo" class="brand-icon">
+      <img src="icons/logo-app-192.png?v=35" alt="Logo" class="brand-icon">
       <div>
         <div class="brand-title">VITOCAL REMOTE</div>
       </div>
@@ -150,12 +150,14 @@
             </div>
             <div class="home-header-right">
               <span class="home-active-pill" id="homeComfortPill">SPENTO</span>
+              <span class="home-collapse-arrow" aria-hidden="true">▾</span>
               <button type="button" class="help-info-btn help-q-btn" data-help-key="home_mode_comfort" aria-label="Aiuto Riscaldamento Casa e stima tempo">?</button>
             </div>
           </div>
 
-          <!-- Always visible Room Target Stepper (clear and easy to spot) -->
-          <div class="home-targets-panel home-targets-top-border">
+          <div class="home-card-body">
+            <!-- Always visible Room Target Stepper (clear and easy to spot) -->
+            <div class="home-targets-panel home-targets-top-border">
             <div class="home-stepper-row">
               <div class="home-stepper-info">
                 <span class="home-stepper-label">🏠 Temperatura Casa desiderata</span>
@@ -219,7 +221,7 @@
               <button type="button" class="home-apply-targets-btn" id="btnHomeApplyTargets">✅ Conferma e Invia</button>
             </div>
           </div>
-
+          </div>
         </div>
 
         <!-- 2. CASA VUOTA (ANTIGELO) -->
@@ -243,7 +245,7 @@
         </div>
 
         <!-- 3. SOLO ACQUA CALDA (ESTATE) -->
-        <div class="home-seasonal-divider"><span>☀️ SOLO ESTATE</span></div>
+        <div class="home-seasonal-divider" id="homeSeasonalDivider"><span id="homeSeasonalDividerText">☀️ ALTRA STAGIONE (SOLO ESTATE)</span></div>
         <div class="home-mode-card home-mode-card-summer" id="cardHomeSummer">
           <div class="home-mode-header">
             <div class="home-mode-btn-left">
@@ -255,36 +257,39 @@
             </div>
             <div class="home-header-right">
               <span class="home-active-pill" id="homeSummerPill">SPENTO</span>
+              <span class="home-collapse-arrow" aria-hidden="true">▾</span>
               <button type="button" class="help-info-btn help-q-btn" data-help-key="home_mode_summer" aria-label="Aiuto Solo Acqua Calda Estate">?</button>
             </div>
           </div>
-          <!-- Always visible Summer Water Target Stepper -->
-          <div class="home-targets-panel home-targets-top-border" id="homeSummerActivePanel">
-            <div class="home-stepper-row">
-              <div class="home-stepper-info">
-                <span class="home-stepper-label">🚿 Temperatura Acqua desiderata</span>
-                <div class="home-stepper-subactions">
-                  <span class="home-dirty-pill" id="homeSummerDhwDirtyTag" style="display: none;">Da inviare</span>
-                  <button type="button" class="home-mini-boost-btn" id="btnHomeSummerDhwBoost" style="display: none;">⚡ Doccia Extra</button>
+          <div class="home-card-body">
+            <!-- Always visible Summer Water Target Stepper -->
+            <div class="home-targets-panel home-targets-top-border" id="homeSummerActivePanel">
+              <div class="home-stepper-row">
+                <div class="home-stepper-info">
+                  <span class="home-stepper-label">🚿 Temperatura Acqua desiderata</span>
+                  <div class="home-stepper-subactions">
+                    <span class="home-dirty-pill" id="homeSummerDhwDirtyTag" style="display: none;">Da inviare</span>
+                    <button type="button" class="home-mini-boost-btn" id="btnHomeSummerDhwBoost" style="display: none;">⚡ Doccia Extra</button>
+                  </div>
+                </div>
+                <div class="home-stepper-ctrl home-stepper-lg">
+                  <button type="button" class="home-step-btn is-summer-step" id="btnHomeSummerDhwMinus" aria-label="Abbassa acqua estate">−</button>
+                  <span class="home-step-value is-summer-val" id="homeSummerDhwTempVal">45 °C</span>
+                  <button type="button" class="home-step-btn is-summer-step" id="btnHomeSummerDhwPlus" aria-label="Alza acqua estate">+</button>
                 </div>
               </div>
-              <div class="home-stepper-ctrl home-stepper-lg">
-                <button type="button" class="home-step-btn is-summer-step" id="btnHomeSummerDhwMinus" aria-label="Abbassa acqua estate">−</button>
-                <span class="home-step-value is-summer-val" id="homeSummerDhwTempVal">45 °C</span>
-                <button type="button" class="home-step-btn is-summer-step" id="btnHomeSummerDhwPlus" aria-label="Alza acqua estate">+</button>
+
+              <div class="home-dirty-bar" id="homeSummerDirtyBar" style="display: none;">
+                <button type="button" class="home-cancel-targets-btn" id="btnHomeCancelSummerDhw">↺ Annulla</button>
+                <button type="button" class="home-apply-targets-btn is-summer-apply" id="btnHomeApplySummerDhw">✅ Conferma e Invia</button>
               </div>
             </div>
 
-            <div class="home-dirty-bar" id="homeSummerDirtyBar" style="display: none;">
-              <button type="button" class="home-cancel-targets-btn" id="btnHomeCancelSummerDhw">↺ Annulla</button>
-              <button type="button" class="home-apply-targets-btn is-summer-apply" id="btnHomeApplySummerDhw">✅ Conferma e Invia</button>
-            </div>
+            <button type="button" class="home-cta-btn home-cta-summer" id="btnHomeActivateSummer">
+              <span class="home-cta-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 3v9"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg></span>
+              <span id="homeSummerBtnLabel">ATTIVA SOLO ACQUA CALDA</span>
+            </button>
           </div>
-
-          <button type="button" class="home-cta-btn home-cta-summer" id="btnHomeActivateSummer">
-            <span class="home-cta-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 3v9"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg></span>
-            <span id="homeSummerBtnLabel">ATTIVA SOLO ACQUA CALDA</span>
-          </button>
         </div>
       </div>
     </section>
@@ -1496,12 +1501,12 @@
   <div id="toast"></div>
 
   <!-- Scripts -->
-  <script src="js/synoptic.js?v=34"></script>
-  <script src="js/charts.js?v=34"></script>
-  <script src="js/analytics.js?v=34"></script>
-  <script src="js/commands.js?v=34"></script>
-  <script src="js/help.js?v=34"></script>
-  <script src="js/invite.js?v=34"></script>
-  <script src="js/app.js?v=34"></script>
+  <script src="js/synoptic.js?v=35"></script>
+  <script src="js/charts.js?v=35"></script>
+  <script src="js/analytics.js?v=35"></script>
+  <script src="js/commands.js?v=35"></script>
+  <script src="js/help.js?v=35"></script>
+  <script src="js/invite.js?v=35"></script>
+  <script src="js/app.js?v=35"></script>
 </body>
 </html>

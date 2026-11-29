@@ -3274,6 +3274,46 @@ nav.bottom-nav {
   gap: 12px;
 }
 
+/* Seasonal Ordering & Collapse (Winter vs Summer) */
+#cardHomeComfort { order: 1; }
+#cardHomeAway { order: 2; }
+#homeSeasonalDivider { order: 3; }
+#cardHomeSummer { order: 4; }
+
+.home-modes-stack.is-summer-season #cardHomeSummer { order: 1; }
+.home-modes-stack.is-summer-season #cardHomeAway { order: 2; }
+.home-modes-stack.is-summer-season #homeSeasonalDivider { order: 3; }
+.home-modes-stack.is-summer-season #cardHomeComfort { order: 4; }
+
+.home-collapse-arrow {
+  display: none;
+  font-size: 0.9rem;
+  color: #94a3b8;
+  transition: transform 0.2s;
+  line-height: 1;
+}
+.home-mode-card.is-seasonal-secondary .home-collapse-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.home-mode-card.is-seasonal-secondary:not(.is-seasonal-collapsed) .home-collapse-arrow {
+  transform: rotate(180deg);
+}
+.home-mode-card.is-seasonal-secondary .home-mode-header {
+  cursor: pointer;
+}
+.home-mode-card.is-seasonal-collapsed .home-card-body {
+  display: none;
+}
+.home-mode-card.is-seasonal-collapsed {
+  opacity: 0.84;
+  border-style: dashed;
+}
+.home-mode-card.is-seasonal-collapsed .home-mode-header {
+  padding: 11px 14px;
+}
+
 @keyframes homeActiveBorderSweep {
   0%   { background-position: 0% 0%, 0% 50%; }
   50%  { background-position: 0% 0%, 100% 50%; }

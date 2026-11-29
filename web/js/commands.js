@@ -2050,9 +2050,39 @@ const homeTabState = {
   summerDhwTempC: 45,
   comfortEdited: false,
   summerEdited: false,
+  seasonMode: "winter",
+  collapsedManualOverride: null,
   resultTimer: null,
   initialized: false,
 };
+
+function detectHomeSeasonMode(cfg, st, s, samples) {
+  const enabled = Boolean(cfg && cfg.enabled);
+  const mode = enabled ? String(cfg.mode || (st && st.active_mode_profile) || "away_antifrost") : "disabled";
+  if (mode === "comfort_home") return "winter";
+  if (mode === "summer_dhw") return "summer";
+
+  const tIn = (s && s.indoor_temp_bticino_c != null) ? Number(s.indoor_temp_bticino_c) : null;
+  let oatAvg24 = (s && s.external_temp_c != null) ? Number(s.external_temp_c) : null;
+  if (Array.isArray(samples) && samples.length > 0) {
+    const cutoff = Date.now() - 24 * 3600 * 1000;
+    const recentOats = [];
+    for (let i = samples.length - 1; i >= 0; i--) {
+      const rec = samples[i];
+      if (!rec || rec.external_temp_c == null || !rec.timestamp_utc) continue;
+      const ts = new Date(rec.timestamp_utc).getTime();
+      if (!isNaN(ts) && ts >= cutoff) recentOats.push(Number(rec.external_temp_c));
+      if (!isNaN(ts) && ts < cutoff) break;
+    }
+    if (recentOats.length >= 3) {
+      oatAvg24 = recentOats.reduce((a, b) => a + b, 0) / recentOats.length;
+    }
+  }
+  const month = new Date().getMonth() + 1;
+  if (tIn != null && oatAvg24 != null && tIn >= 18.0 && oatAvg24 >= 15.0) return "summer";
+  if (month >= 6 && month <= 8 && (tIn == null || tIn >= 17.0) && (oatAvg24 == null || oatAvg24 >= 14.0)) return "summer";
+  return "winter";
+}
 
 function _wmoIconClient(code, solarWm2 = 0) {
   const c = code != null ? Number(code) : 0;
@@ -2769,6 +2799,21 @@ function initHomeTabUI() {
       "home_summer"
     );
   });
+
+  // Toggle collapse on secondary seasonal card header (without intercepting '?')
+  for (const cardId of ["cardHomeComfort", "cardHomeSummer"]) {
+    const hdr = document.querySelector(`#${cardId} .home-mode-header`);
+    if (hdr) {
+      hdr.addEventListener("click", (ev) => {
+        if (ev.target && ev.target.closest && ev.target.closest(".help-info-btn")) return;
+        const card = document.getElementById(cardId);
+        if (!card || !card.classList.contains("is-seasonal-secondary")) return;
+        const currentlyCollapsed = card.classList.contains("is-seasonal-collapsed");
+        homeTabState.collapsedManualOverride = currentlyCollapsed ? "open" : "closed";
+        renderHomeTab();
+      });
+    }
+  }
 }
 
 function renderHomeTab() {
@@ -2882,6 +2927,37 @@ function renderHomeTab() {
     } else {
       summerWarnEl.style.display = "none";
     }
+  }
+
+  // Automatic seasonal layout & collapsing (Winter hides Summer stepper; Summer hides Winter heating)
+  const samplesArr = (typeof state !== "undefined" && Array.isArray(state.samples)) ? state.samples : [];
+  const detectedSeason = detectHomeSeasonMode(cfg, st, s, samplesArr);
+  if (detectedSeason !== homeTabState.seasonMode) {
+    homeTabState.seasonMode = detectedSeason;
+    homeTabState.collapsedManualOverride = null;
+  }
+  const modesStack = document.getElementById("homeModeButtons");
+  const divText = document.getElementById("homeSeasonalDividerText");
+  const isSummerSeason = detectedSeason === "summer";
+  if (modesStack) modesStack.classList.toggle("is-summer-season", isSummerSeason);
+  if (divText) {
+    divText.textContent = isSummerSeason
+      ? "❄️ ALTRA STAGIONE (INVERNO)"
+      : "☀️ ALTRA STAGIONE (SOLO ESTATE)";
+  }
+
+  const secondaryIsCollapsed = homeTabState.collapsedManualOverride
+    ? homeTabState.collapsedManualOverride === "closed"
+    : true;
+  if (cardSummer) {
+    const sumSec = !isSummerSeason && !isSummer;
+    cardSummer.classList.toggle("is-seasonal-secondary", sumSec);
+    cardSummer.classList.toggle("is-seasonal-collapsed", sumSec && secondaryIsCollapsed);
+  }
+  if (cardComfort) {
+    const comSec = isSummerSeason && !isComfort;
+    cardComfort.classList.toggle("is-seasonal-secondary", comSec);
+    cardComfort.classList.toggle("is-seasonal-collapsed", comSec && secondaryIsCollapsed);
   }
 
   // Comfort active panel (DHW checkbox + auto-ON timer + DHW temp + dirty bar)
