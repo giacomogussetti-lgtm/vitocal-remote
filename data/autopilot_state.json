@@ -6,10 +6,10 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-11-29T17:59:01.001313+00:00",
+  "last_eval_utc": "2026-11-29T17:59:31.327226+00:00",
   "last_action_utc": "2026-11-29T15:26:35.315011+00:00",
   "last_action_reason": "Standby OK: T=8.3°C > 7.5°C (pendenza -0.01°C/h). 🌙 Finestra odierna terminata: prossimo target Domani 11:00–16:00 (attesa T ≤ 7.5°C o emergenza ≤ 6.8°C)",
-  "indoor_slope_c_per_h": -0.012,
+  "indoor_slope_c_per_h": -0.014,
   "calculated_target_lwt_c": 24.9,
   "calculated_pdc_setpoint_c": 13,
   "target_pdc_setpoint_c": 13,
@@ -27,7 +27,7 @@
   "heating_rod_delta_s": 0,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-11-29T17:59:01.001313+00:00",
+  "last_grundfos_run_utc": "2026-11-29T17:59:31.327226+00:00",
   "last_anti_seize_utc": null,
   "error_counter_d6": 0,
   "recent_wo1c_events": [
@@ -3166,7 +3166,7 @@
         "gh": 1
       },
       {
-        "ts": "2026-11-29T17:59:00.998668+00:00",
+        "ts": "2026-11-29T17:59:31.324035+00:00",
         "lbl": "telemetry_poll",
         "vr": 2,
         "br": 2,
