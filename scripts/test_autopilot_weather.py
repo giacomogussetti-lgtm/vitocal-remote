@@ -1577,6 +1577,90 @@ def test_36_summer_dhw_update_command(cfg_file: Path, st_file: Path, wx_file: Pa
     assert r_bad["success"] is False
 
 
+def test_37_comfort_dhw_auto_on_timer(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    from scripts import cloud_commander
+    tz = _rome_tz()
+    t_start = datetime(2026, 12, 2, 16, 0, tzinfo=tz).astimezone(timezone.utc)
+    t_auto = t_start + timedelta(hours=46)
+
+    recorded_dhw: list[int] = []
+
+    class DummyVi:
+        def connect(self): return None
+        def get_telemetry(self): return {"outside_temp_c": 2.0, "dhw_storage_temp_c": 11.0}
+        def set_heating_schedule_simple(self, **kw): return True, "OK"
+        def set_heating_curve(self, **kw): return True, "OK"
+        def set_normal_temperature(self, v): return True, "OK"
+        def set_reduced_temperature(self, v): return True, "OK"
+        def set_dhw_temperature(self, v): recorded_dhw.append(int(round(v))); return True, "OK"
+        def set_mode(self, m): return True, "OK"
+
+    class DummyBT:
+        def get_status(self): return {"indoor_temp_c": 9.0}
+        def set_thermostat_setpoint(self, **kw): return True, "OK"
+        def set_thermostat_mode(self, m): return True, "OK"
+
+    with patch.object(cloud_commander, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(cloud_commander, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(cloud_commander, "log_sample", return_value=True), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")), \
+         patch.object(cloud_commander.time, "sleep", return_value=None):
+        r_act = cloud_commander.execute_command(
+            "autopilot_activate_comfort",
+            {
+                "comfort_target_temp_c": 21.0,
+                "comfort_dhw_temp_c": 46,
+                "comfort_dhw_enabled": False,
+                "comfort_dhw_auto_on_utc": t_auto.isoformat(),
+            },
+            write_receipt_file=False,
+        )
+    assert r_act["success"] is True and recorded_dhw == [10]
+    cfg_saved = autopilot.load_config()
+    assert cfg_saved["comfort_dhw_enabled"] is False
+    assert cfg_saved["comfort_dhw_auto_on_utc"] is not None
+
+    # Before timer expires -> DHW stays OFF (10 C)
+    s_before = {
+        **_sample(t_auto - timedelta(minutes=15), t_in=19.8, oat=2.5, buf=30.0),
+        "active_mode": "dhwAndHeating",
+        "active_program": "normal",
+        "dhw_setpoint_c": 10,
+        "heating_curve_slope": 0.6,
+        "heating_curve_shift": -1,
+    }
+    res_before = autopilot.run_autopilot_tick(s_before, dry_run=True, now_utc_override=(t_auto - timedelta(minutes=15)), weather_cache_file=wx_file)
+    assert autopilot.load_config()["comfort_dhw_enabled"] is False
+    assert "ACS OFF" in res_before["last_action_reason"]
+
+    # When timer is reached -> auto-enables DHW (46 C) and clears timer
+    s_due = {
+        **_sample(t_auto + timedelta(minutes=2), t_in=20.2, oat=2.5, buf=30.0),
+        "active_mode": "dhwAndHeating",
+        "active_program": "normal",
+        "dhw_setpoint_c": 10,
+        "heating_curve_slope": 0.6,
+        "heating_curve_shift": -1,
+    }
+    res_due = autopilot.run_autopilot_tick(s_due, dry_run=True, now_utc_override=(t_auto + timedelta(minutes=2)), weather_cache_file=wx_file)
+    cfg_after = autopilot.load_config()
+    assert cfg_after["comfort_dhw_enabled"] is True
+    assert cfg_after["comfort_dhw_auto_on_utc"] is None
+    assert "ACS ON 46°C" in res_due["last_action_reason"]
+    assert "avviata automaticamente" in res_due["last_action_reason"]
+
+    # Activating away clears any leftover auto-on timer
+    with patch.object(cloud_commander, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(cloud_commander, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(cloud_commander, "log_sample", return_value=True), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")), \
+         patch.object(cloud_commander.time, "sleep", return_value=None):
+        cloud_commander.execute_command("autopilot_activate_comfort", {"comfort_target_temp_c": 21.0, "comfort_dhw_enabled": False, "comfort_dhw_auto_on_utc": t_auto.isoformat()}, write_receipt_file=False)
+        assert autopilot.load_config()["comfort_dhw_auto_on_utc"] is not None
+        cloud_commander.execute_command("autopilot_activate_away", {"t_min_c": 7.5, "t_max_c": 8.8}, write_receipt_file=False)
+        assert autopilot.load_config()["comfort_dhw_auto_on_utc"] is None
+
+
 def main() -> int:
     print("=" * 72)
     print("  VITOCAL REMOTE - TEST SUITE METEO & CASI LIMITE AUTOPILOTA")
@@ -1618,6 +1702,7 @@ def main() -> int:
         ("34. Stima ETA Comfort integra previsioni multi-giorno & brina", test_34_comfort_eta_uses_multiday_weather_and_frost),
         ("35. Clean-End Guard: nessuna attesa senza brina & abort se evaporatore si scalda", test_35_clean_end_guard_ignores_non_icing_evap_and_aborts_on_warm),
         ("36. Comando autopilot_update_summer_dhw (salvataggio, invio live & validazione)", test_36_summer_dhw_update_command),
+        ("37. Timer automatico Acqua Calda in Comfort (scatta all'ora & reset in Casa Vuota)", test_37_comfort_dhw_auto_on_timer),
     ]
     for title, fn in cases:
         _run_case(title, fn)

@@ -90,6 +90,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "comfort_target_temp_c": 21.0,
     "comfort_dhw_enabled": False,
     "comfort_dhw_temp_c": 45,
+    "comfort_dhw_auto_on_utc": None,
     "comfort_boost_lwt_c": 39.0,
     "comfort_base_shift_k": -5,
     "comfort_trim_cooldown_minutes": 180,
@@ -1097,6 +1098,19 @@ def _run_comfort_home_tick(
     target_t = float(cfg.get("comfort_target_temp_c") or 21.0)
     dhw_enabled = bool(cfg.get("comfort_dhw_enabled", False))
     dhw_target = int(cfg.get("comfort_dhw_temp_c") or 45)
+    dhw_auto_triggered = False
+    auto_on_raw = cfg.get("comfort_dhw_auto_on_utc")
+    if not dhw_enabled and auto_on_raw:
+        auto_on_dt = _parse_iso(str(auto_on_raw))
+        if auto_on_dt is not None and now_utc >= auto_on_dt:
+            dhw_enabled = True
+            dhw_auto_triggered = True
+            cfg["comfort_dhw_enabled"] = True
+            cfg["comfort_dhw_auto_on_utc"] = None
+            save_config(cfg)
+    elif dhw_enabled and auto_on_raw:
+        cfg["comfort_dhw_auto_on_utc"] = None
+        save_config(cfg)
     effective_dhw_target = dhw_target if dhw_enabled else 10
     force_temp = min(30.0, max(float(cfg.get("comfort_bticino_force_on_temp_c") or 26.0), target_t + 4.0))
 
@@ -1170,18 +1184,27 @@ def _run_comfort_home_tick(
     v_ops: list[str] = []
 
     if phase == "OVERHEAT_PAUSE":
-        if active_mode != "standby":
+        if active_mode != "standby" or dhw_auto_triggered:
             if not dry_run:
                 v_conn = ViessmannConnector()
                 v_conn.connect()
                 v_reads += 1
-                ok_m, _ = v_conn.set_mode("standby")
-                v_reads += 1
-                v_writes += 1
-                if ok_m:
-                    v_ops.append("Pausa sovratemperatura (standby)")
+                if dhw_auto_triggered:
+                    v_conn.set_dhw_temperature(effective_dhw_target)
+                    v_reads += 1
+                    v_writes += 1
+                    v_ops.append(f"ACS={effective_dhw_target}°C (auto)")
+                if active_mode != "standby":
+                    ok_m, _ = v_conn.set_mode("standby")
+                    v_reads += 1
+                    v_writes += 1
+                    if ok_m:
+                        v_ops.append("Pausa sovratemperatura (standby)")
             else:
-                v_ops.append("[DRY] standby sovratemperatura")
+                if dhw_auto_triggered:
+                    v_ops.append(f"[DRY] ACS={effective_dhw_target}°C (auto)")
+                if active_mode != "standby":
+                    v_ops.append("[DRY] standby sovratemperatura")
     else:
         need_mode = (active_mode != "dhwAndHeating") and (prev_phase != "OVERHEAT_PAUSE" or t_in_f <= target_t + 0.8)
         need_sp = (live_norm is None or int(round(float(live_norm))) != sp_int) or (live_red is None or int(round(float(live_red))) != sp_int)
@@ -1247,10 +1270,11 @@ def _run_comfort_home_tick(
         "OVERHEAT_PAUSE": "Pausa Sovratemperatura",
     }
     acs_tag = f"ACS ON {dhw_target}°C" if dhw_enabled else "ACS OFF (10°C)"
+    auto_dhw_note = f" · ⏰ Acqua Calda avviata automaticamente ({dhw_target}°C)" if dhw_auto_triggered else ""
     ops_txt = f" [{', '.join(v_ops)}]" if v_ops else ""
     st["last_action_reason"] = (
         f"🔥 Comfort Casa H24 ({t_in_f:.1f}°C → {target_t:.1f}°C, {acs_tag}): "
-        f"{phase_labels.get(phase, phase)}{ops_txt}{bt_note}"
+        f"{phase_labels.get(phase, phase)}{ops_txt}{bt_note}{auto_dhw_note}"
     )
     return st
 

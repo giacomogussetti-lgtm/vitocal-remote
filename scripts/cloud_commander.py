@@ -226,6 +226,17 @@ def _validate_command(command: str, params: dict[str, Any]) -> dict[str, Any]:
                 raise ValueError("Temperatura acqua sanitaria fuori range (35 – 58 °C).")
             clean["comfort_dhw_temp_c"] = d_c
         clean["comfort_dhw_enabled"] = bool(params.get("comfort_dhw_enabled", False))
+        if "comfort_dhw_auto_on_utc" in params:
+            raw_iso = params.get("comfort_dhw_auto_on_utc")
+            if raw_iso is None or str(raw_iso).strip() == "" or clean["comfort_dhw_enabled"]:
+                clean["comfort_dhw_auto_on_utc"] = None
+            else:
+                dt = datetime.fromisoformat(str(raw_iso).strip().replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                clean["comfort_dhw_auto_on_utc"] = dt.astimezone(timezone.utc).isoformat()
+        elif clean["comfort_dhw_enabled"]:
+            clean["comfort_dhw_auto_on_utc"] = None
         return clean
 
     if command == "autopilot_update_comfort_targets":
@@ -242,6 +253,17 @@ def _validate_command(command: str, params: dict[str, Any]) -> dict[str, Any]:
             clean["comfort_dhw_temp_c"] = d_c
         if "comfort_dhw_enabled" in params:
             clean["comfort_dhw_enabled"] = bool(params["comfort_dhw_enabled"])
+            if clean["comfort_dhw_enabled"]:
+                clean["comfort_dhw_auto_on_utc"] = None
+        if "comfort_dhw_auto_on_utc" in params and not clean.get("comfort_dhw_enabled"):
+            raw_iso = params.get("comfort_dhw_auto_on_utc")
+            if raw_iso is None or str(raw_iso).strip() == "":
+                clean["comfort_dhw_auto_on_utc"] = None
+            else:
+                dt = datetime.fromisoformat(str(raw_iso).strip().replace("Z", "+00:00"))
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                clean["comfort_dhw_auto_on_utc"] = dt.astimezone(timezone.utc).isoformat()
         if not clean:
             raise ValueError("Specificare almeno un parametro da aggiornare.")
         return clean
@@ -723,6 +745,7 @@ def execute_command(
             if float(cfg["t_max_c"]) <= float(cfg["t_min_c"]):
                 raise ValueError("t_max_c deve essere maggiore di t_min_c.")
             cfg["comfort_dhw_enabled"] = False
+            cfg["comfort_dhw_auto_on_utc"] = None
             saved_cfg = save_config(cfg)
 
             # Configure hardware fail-safes immediately on both devices (include +10 min WO1C clock drift buffer)
@@ -804,6 +827,12 @@ def execute_command(
             cfg["enabled"] = True
             cfg["mode"] = "comfort_home"
             cfg["comfort_dhw_enabled"] = bool(clean_params.get("comfort_dhw_enabled", False))
+            if cfg["comfort_dhw_enabled"]:
+                cfg["comfort_dhw_auto_on_utc"] = None
+            elif "comfort_dhw_auto_on_utc" in clean_params:
+                cfg["comfort_dhw_auto_on_utc"] = clean_params["comfort_dhw_auto_on_utc"]
+            else:
+                cfg["comfort_dhw_auto_on_utc"] = None
             saved_cfg = save_config(cfg)
 
             target_t = float(saved_cfg.get("comfort_target_temp_c") or 21.0)
@@ -889,7 +918,8 @@ def execute_command(
                 dhw_enabled=dhw_on,
             )
             st["last_action_utc"] = now_iso
-            acs_txt = f"ACS ON {dhw_t}°C" if dhw_on else "ACS OFF (10°C)"
+            auto_on_tag = f" + ⏰ Auto ON" if (not dhw_on and saved_cfg.get("comfort_dhw_auto_on_utc")) else ""
+            acs_txt = f"ACS ON {dhw_t}°C" if dhw_on else f"ACS OFF (10°C{auto_on_tag})"
             st["last_action_reason"] = (
                 f"🔥 Riscaldamento Casa H24 ATTIVATO (T_casa {t_in_f:.1f}°C → {target_t:.1f}°C, "
                 f"{acs_txt}, Curva SP={sp_int}°C Shift={desired_shift:+d} → LWT {desired_lwt:.1f}°C)."
@@ -929,6 +959,8 @@ def execute_command(
             cfg = load_config()
             old_t = float(cfg.get("comfort_target_temp_c") or 21.0)
             cfg.update(clean_params)
+            if cfg.get("comfort_dhw_enabled"):
+                cfg["comfort_dhw_auto_on_utc"] = None
             saved_cfg = save_config(cfg)
             new_t = float(saved_cfg.get("comfort_target_temp_c") or 21.0)
             dhw_on = bool(saved_cfg.get("comfort_dhw_enabled", False))
@@ -1020,6 +1052,7 @@ def execute_command(
             cfg.update(clean_params)
             cfg["enabled"] = True
             cfg["mode"] = "summer_dhw"
+            cfg["comfort_dhw_auto_on_utc"] = None
             saved_cfg = save_config(cfg)
             dhw_t = int(saved_cfg.get("summer_dhw_temp_c") or saved_cfg.get("comfort_dhw_temp_c") or 45)
 

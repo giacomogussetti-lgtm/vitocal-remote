@@ -6,22 +6,22 @@
 
 const HELP_CATALOG = {
   home_status_temps: {
-    title: "🌡️ Stato e Temperature della Casa",
-    what: "Questa fascia in alto è solo informativa (non è un tasto): mostra la modalità attiva adesso e le tre temperature lette dai sensori reali dell'impianto.",
-    impact: "Casa è la temperatura nel corridoio; Esterno è l'aria fuori casa; Acqua è la temperatura dentro il serbatoio dell'acqua calda (doccia/lavandini).",
-    tip: "Controlla qui se la casa è già in temperatura prima di cambiare modalità."
+    title: "🏠 Letture della Casa (Sola Lettura)",
+    what: "Questa plancia in alto non è un tasto: mostra solo le temperature misurate adesso dai sensori reali dell'impianto. Fuori dalla casetta vedi l'aria esterna; dentro la casetta vedi i due valori controllati da noi.",
+    impact: "Sotto «Aria Casa» e «Acqua Calda» trovi sempre: valore letto adesso / valore richiesto (ad esempio 19.2° / 21.0°, oppure 12° / OFF se spenta, oppure ⏰ ora di accensione automatica).",
+    tip: "Per modificare qualsiasi temperatura usa invece i tasti + e − nelle schede qui sotto e premi poi «✅ Conferma e Invia»."
   },
   home_mode_comfort: {
-    title: "🔥 Riscaldamento Casa",
+    title: "🔥 Riscaldamento Casa & Stima Tempo",
     what: "Accende il riscaldamento a pavimento 24 ore su 24 portando e mantenendo la casa alla temperatura scelta (consigliato 20.5 – 21.5 °C).",
-    impact: "Per farti risparmiare energia, parte scaldando SOLO la casa (l'acqua calda per le docce resta spenta finché non la accendi tu). Se cambi la temperatura con + o −, devi poi premere «✅ Conferma e Invia» per spedire l'ordine alla pompa di calore.",
-    tip: "Quando la casa è fredda (~8 °C) servono circa 2 giorni per scaldarla: guarda la stima «⏱️ Tempo stimato» qui sotto per sapere quando accendere prima di partire."
+    impact: "Quando premi «Accendi Riscaldamento», ti chiede anche cosa fare con l'acqua calda (accenderla in automatico 2 ore prima dell'arrivo, subito, o a mano). Qui sotto trovi la stima aggiornata di quante ore servono con il meteo dei prossimi giorni.",
+    tip: "Con casa fredda (~8 °C) servono circa 2 giorni: guarda la stima qui sotto per sapere quando accendere prima di partire!"
   },
   home_comfort_dhw: {
-    title: "🚿 Acqua Calda (Doccia & Sanitari)",
-    what: "Accende o spegne il bollitore dell'acqua calda mentre il riscaldamento della casa è già attivo.",
-    impact: "Ogni volta che premi il tasto viene chiesta conferma prima di inviare il comando alla pompa di calore (~35 secondi per la conferma). Da freddo il bollitore impiega circa 1 ora e mezza ad arrivare a 45 °C.",
-    tip: "Accendila circa 2 ore prima di arrivare in montagna. Se siete in tanti a fare la doccia di fila, usa «⚡ Doccia Extra»."
+    title: "🚿 Acqua Calda (Docce & Sanitari)",
+    what: "La spunta accende o spegne il bollitore dell'acqua calda mentre il riscaldamento della casa è attivo. Se è spenta, puoi comunque programmare l'ora di arrivo e farla partire da sola 2 ore prima.",
+    impact: "Ogni modifica (spunta o gradi) va confermata con «✅ Conferma e Invia» prima di essere inviata alla pompa di calore (~35 secondi). Da freddo il bollitore impiega circa 1 ora e mezza.",
+    tip: "Se siete in tanti a fare la doccia di fila, premi «⚡ Doccia Extra»."
   },
   home_mode_away: {
     title: "🛡️ Casa Vuota (Antigelo)",
@@ -316,11 +316,20 @@ function openHelpModal(helpKey) {
   const whatEl = document.getElementById("helpModalWhat");
   const impactEl = document.getElementById("helpModalImpact");
   const tipEl = document.getElementById("helpModalTip");
+  const dynEl = document.getElementById("helpModalDynamicBox");
 
   if (titleEl) titleEl.textContent = entry.title;
   if (whatEl) whatEl.textContent = entry.what;
   if (impactEl) impactEl.textContent = entry.impact;
   if (tipEl) tipEl.textContent = entry.tip;
+  if (dynEl) {
+    if (helpKey === "home_mode_comfort" && typeof window.renderHomeWarmupIntoHelp === "function") {
+      window.renderHomeWarmupIntoHelp(dynEl);
+    } else {
+      dynEl.style.display = "none";
+      dynEl.innerHTML = "";
+    }
+  }
 
   modal.classList.add("open");
   modal.setAttribute("aria-hidden", "false");
