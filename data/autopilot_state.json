@@ -5,10 +5,10 @@
   "cycle_started_utc": "2026-11-29T10:01:17.949707+00:00",
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-11-29T12:31:07.924104+00:00",
+  "last_eval_utc": "2026-11-29T12:31:30.664813+00:00",
   "last_action_utc": "2026-11-29T10:01:17.949707+00:00",
   "last_action_reason": "📡 Comunicazione impianto assente (offline/gateway fermo): mantengo stato hardware sicuro senza inviare comandi.",
-  "indoor_slope_c_per_h": 0.23,
+  "indoor_slope_c_per_h": 0.234,
   "calculated_target_lwt_c": 25.4,
   "calculated_pdc_setpoint_c": 14,
   "target_pdc_setpoint_c": 14,
@@ -22,7 +22,7 @@
   "heating_rod_delta_s": 0,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-11-29T12:31:07.924104+00:00",
+  "last_grundfos_run_utc": "2026-11-29T12:31:30.664813+00:00",
   "last_anti_seize_utc": null,
   "error_counter_d6": 0,
   "recent_wo1c_events": [
@@ -163,27 +163,13 @@
   },
   "api_usage": {
     "date_utc": "2026-11-29",
-    "viessmann_reads": 407,
+    "viessmann_reads": 409,
     "viessmann_writes": 5,
-    "bticino_reads": 397,
+    "bticino_reads": 399,
     "bticino_writes": 1,
     "cronjob_patches": 2,
-    "github_runs": 200,
+    "github_runs": 201,
     "recent_events": [
-      {
-        "ts": "2026-11-28T12:31:08.891452+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-28T12:31:29.732612+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-11-28T12:32:34.759272+00:00",
         "lbl": "telemetry_poll",
@@ -2301,6 +2287,13 @@
       },
       {
         "ts": "2026-11-29T12:31:07.921725+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
+      },
+      {
+        "ts": "2026-11-29T12:31:30.661743+00:00",
         "lbl": "telemetry_poll",
         "vr": 2,
         "br": 2,
