@@ -1,29 +1,18 @@
 {
-  "timestamp_utc": "2026-11-20T01:12:29.673093+00:00",
-  "command": "autopilot_activate_away",
+  "timestamp_utc": "2026-11-29T18:03:27.662678+00:00",
+  "command": "autopilot_activate_comfort",
   "params": {
-    "enabled": true,
-    "mode": "away_antifrost",
-    "t_min_c": 7.5,
-    "t_max_c": 8.8,
-    "t_emergency_c": 6.8,
-    "target_lwt_delta_k": 18.0,
-    "max_cycle_minutes": 300,
-    "puffer_drain_minutes": 25,
-    "cron_idle_minutes": 15,
-    "cron_armed_minutes": 5,
-    "cron_active_minutes": 1,
-    "dynamic_cron_enabled": true,
-    "soft_curve_tuning_enabled": false,
-    "cop_window_start": "11:00",
-    "cop_window_end": "16:00"
+    "comfort_target_temp_c": 21.0,
+    "comfort_dhw_temp_c": 45,
+    "comfort_dhw_enabled": false,
+    "comfort_dhw_auto_on_utc": "2026-12-01T16:00:00+00:00"
   },
   "success": true,
-  "message": "Programmazione PdC aggiornata (mon, tue, wed, thu, fri, sat, sun: 11:00–16:00 (reduced)). | Temperatura Bollitore ACS impostata e verificata con successo: 10 °C | Modalità PdC impostata e verificata: standby | Modalità BTicino aggiornata su 'hg' | Assenza Montagna Full-Auto ATTIVATA (T_min=7.5°C, Standby+Antigelo).",
+  "message": "Curva inviata con successo (Slope: 0.6, Shift: -2). Sincronizzazione cloud in corso (letti: Slope 0.6, Shift 0). | Temperatura Bollitore ACS impostata e verificata con successo: 10 °C | Modalità PdC impostata e verificata: dhwAndHeating | Setpoint BTicino aggiornato con successo a 26.0 °C (modalità: manual) | 🔥 Riscaldamento Casa H24 ATTIVATO (T_casa 8.3°C → 21.0°C, ACS OFF (10°C + ⏰ Auto ON), Curva SP=21°C Shift=-2 → LWT 34.0°C).",
   "sample_logged": true,
   "api_calls": {
-    "v_reads": 5,
-    "v_writes": 3,
+    "v_reads": 9,
+    "v_writes": 6,
     "b_reads": 1,
     "b_writes": 1,
     "cron_patches": 1
