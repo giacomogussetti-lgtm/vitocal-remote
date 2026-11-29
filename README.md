@@ -79,5 +79,16 @@ python test_bench.py
 * `ui/`: Interfaccia grafica PyQt6 disaccoppiata con thread asincroni per non bloccare la UI.
 * `storage/`: Database SQLite locale (`data/vitocal_telemetry.db`).
 * `scripts/feature_dumper.py`: Diagnostica completa e dump dei parametri hardware.
-* `AGENTS.md`: Memoria persistente di progetto per gli agenti AI.
+* `AGENTS.md`: Memoria persistente di progetto per gli agenti AI (incluso handoff rapido e stato corrente).
 * `PROJECT_STATUS.md`: Registro avanzamento e changelog dettagliato.
+
+---
+
+## 📱 App Mobile PWA (iPhone & Android) + Invito Familiare con PIN
+
+L'interfaccia web mobile (`web/`, pubblicata su GitHub Pages) è ottimizzata sia per **Android (Chrome)** sia per **iPhone (Safari / Home Screen con safe-area notch e anti-zoom)**:
+- **6 Schede**: `🏠 Casa` (interfaccia semplificata per genitori con stima riscaldamento meteo 7 giorni e sotto-tasto ACS), `Impianto` (sinottico SVG), `Grafici`, `Comandi` (controlli avanzati & parametri Autopilota), `Analisi` e `Sonde`.
+- **Condivisione Sicura con Familiari (`⚙️ → 👨‍👩‍👧 Invita Familiare`)**:
+  1. Dall'app già configurata, genera un link protetto scegliendo un **PIN di 4 cifre** (il PAT viene cifrato localmente via WebCrypto AES-256-GCM, mai esposto in chiaro) e invialo su WhatsApp.
+  2. **Su Android (Chrome)**: il familiare apre il link, digita le 4 cifre e preme **`📲 INSTALLA APP SUL TELEFONO`**.
+  3. **Su iPhone (Safari)**: il wizard guida con **`📋 1. COPIA CHIAVE APP`** → **`Condividi → Aggiungi alla schermata Home`** → apertura dell'icona **Vitocal** sulla Home con **`Incolla Chiave + PIN 4 cifre`**.
