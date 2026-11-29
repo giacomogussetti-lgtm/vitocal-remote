@@ -5,9 +5,9 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-11-29T08:01:15.570869+00:00",
+  "last_eval_utc": "2026-11-29T08:16:29.290964+00:00",
   "last_action_utc": "2026-11-28T13:27:24.630907+00:00",
-  "last_action_reason": "T interna 7.5°C <= 7.5°C: inizio conferma (20 min).",
+  "last_action_reason": "📡 Comunicazione impianto assente (offline/gateway fermo): mantengo stato hardware sicuro senza inviare comandi.",
   "indoor_slope_c_per_h": -0.083,
   "calculated_target_lwt_c": 24.4,
   "calculated_pdc_setpoint_c": 12,
@@ -163,108 +163,13 @@
   },
   "api_usage": {
     "date_utc": "2026-11-29",
-    "viessmann_reads": 66,
+    "viessmann_reads": 68,
     "viessmann_writes": 0,
-    "bticino_reads": 62,
+    "bticino_reads": 64,
     "bticino_writes": 0,
     "cronjob_patches": 0,
-    "github_runs": 33,
+    "github_runs": 34,
     "recent_events": [
-      {
-        "ts": "2026-11-28T08:01:30.491833+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-28T08:01:31.342448+00:00",
-        "lbl": "ap_cron_adapt",
-        "cp": 1
-      },
-      {
-        "ts": "2026-11-28T08:05:55.010778+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-28T08:06:11.161857+00:00",
-        "lbl": "ap_start_heating",
-        "vr": 8,
-        "vw": 5,
-        "br": 1,
-        "bw": 1
-      },
-      {
-        "ts": "2026-11-28T08:06:11.707591+00:00",
-        "lbl": "ap_cron_adapt",
-        "cp": 1
-      },
-      {
-        "ts": "2026-11-28T08:07:39.468720+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-28T08:08:37.455998+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-28T08:09:27.925605+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-28T08:10:50.785458+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-28T08:11:26.950661+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-28T08:12:33.977833+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-28T08:13:31.553033+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-28T08:14:30.440931+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-28T08:15:47.890581+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-11-28T08:16:42.512205+00:00",
         "lbl": "telemetry_poll",
@@ -2943,6 +2848,13 @@
         "vr": 2,
         "br": 2,
         "gh": 1
+      },
+      {
+        "ts": "2026-11-29T08:16:29.286658+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
       }
     ]
   },
@@ -2957,5 +2869,5 @@
     "pred_autonomy_hours": 25.9,
     "updated_utc": "2026-11-28T13:27:37.062086+00:00"
   },
-  "comm_status": "online"
+  "comm_status": "offline"
 }
