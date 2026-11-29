@@ -5,10 +5,10 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-11-29T09:25:50.853153+00:00",
+  "last_eval_utc": "2026-11-29T09:31:12.421175+00:00",
   "last_action_utc": "2026-11-28T13:27:24.630907+00:00",
   "last_action_reason": "Richiesta calore confermata da 30 min (T=7.5°C). Attesa finestra COP (11:00–16:00) / emergenza.",
-  "indoor_slope_c_per_h": -0.102,
+  "indoor_slope_c_per_h": -0.101,
   "calculated_target_lwt_c": 24.6,
   "calculated_pdc_setpoint_c": 13,
   "target_pdc_setpoint_c": 13,
@@ -71,7 +71,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "29/11 10:25",
+    "evaluated_local": "29/11 10:31",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -125,10 +125,10 @@
       "start_tin_c": 7.4,
       "min_tin_c": 6.09,
       "end_tin_c": 6.09,
-      "hours_simulated": 24.6,
+      "hours_simulated": 24.5,
       "target_local": "30/11 11:00",
-      "first_below_tmin_local": "29/11 11:25",
-      "first_below_safe_local": "29/11 15:25"
+      "first_below_tmin_local": "29/11 11:31",
+      "first_below_safe_local": "29/11 15:31"
     },
     "short_cycle_action": "normal",
     "extended_end_hhmm": null,
@@ -140,7 +140,7 @@
     "decision_trace": [
       "Finestra Oggi: 11:00–16:00 (COP netto stimato 4.27, OAT +2.3°C, RH 78%, Brina MEDIO, allineata a statica).",
       "Finestra Domani: 11:00–16:00 (COP netto 3.95, OAT +1.4°C, RH 87%, Brina MEDIO).",
-      "Proiezione prudenziale sicurezza fino a domani 11:00 (24.6h, UA×1.15=0.204): 7.4°C → 6.1°C (min 6.1°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.177)."
+      "Proiezione prudenziale sicurezza fino a domani 11:00 (24.5h, UA×1.15=0.204): 7.4°C → 6.1°C (min 6.1°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.177)."
     ],
     "assumptions": {
       "ua_raw_c_24h_k": 0.177,
@@ -163,41 +163,13 @@
   },
   "api_usage": {
     "date_utc": "2026-11-29",
-    "viessmann_reads": 92,
+    "viessmann_reads": 94,
     "viessmann_writes": 0,
-    "bticino_reads": 88,
+    "bticino_reads": 90,
     "bticino_writes": 0,
     "cronjob_patches": 1,
-    "github_runs": 46,
+    "github_runs": 47,
     "recent_events": [
-      {
-        "ts": "2026-11-28T09:26:30.780454+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-28T09:27:29.725462+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-28T09:28:35.723553+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-28T09:29:29.260531+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-11-28T09:31:30.347081+00:00",
         "lbl": "telemetry_poll",
@@ -2457,6 +2429,13 @@
       },
       {
         "ts": "2026-11-29T09:25:50.850359+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
+      },
+      {
+        "ts": "2026-11-29T09:31:12.415668+00:00",
         "lbl": "telemetry_poll",
         "vr": 2,
         "br": 2,
