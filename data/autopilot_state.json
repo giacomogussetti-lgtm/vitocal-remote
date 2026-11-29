@@ -5,9 +5,9 @@
   "cycle_started_utc": "2026-11-29T10:01:17.949707+00:00",
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-11-29T10:26:45.166856+00:00",
+  "last_eval_utc": "2026-11-29T10:27:40.553287+00:00",
   "last_action_utc": "2026-11-29T10:01:17.949707+00:00",
-  "last_action_reason": "Avvio ciclo (Finestra Alto COP): Target Acqua 24.4°C (SP=13°C). Setpoint BTicino aggiornato con successo a 18.0 °C (modalità: manual) | Comando Temperatura Ridotta inviato con successo (13.0 °C). Sincronizzazione cloud Viessmann in corso (lettura temporanea: 12 °C). | Modalità PdC 'dhwAndHeating' inviata con successo. Sincronizzazione cloud in corso (letta: standby).",
+  "last_action_reason": "📡 Comunicazione impianto assente (offline/gateway fermo): mantengo stato hardware sicuro senza inviare comandi.",
   "indoor_slope_c_per_h": -0.109,
   "calculated_target_lwt_c": 24.4,
   "calculated_pdc_setpoint_c": 13,
@@ -163,20 +163,13 @@
   },
   "api_usage": {
     "date_utc": "2026-11-29",
-    "viessmann_reads": 160,
+    "viessmann_reads": 162,
     "viessmann_writes": 3,
-    "bticino_reads": 153,
+    "bticino_reads": 155,
     "bticino_writes": 1,
     "cronjob_patches": 2,
-    "github_runs": 78,
+    "github_runs": 79,
     "recent_events": [
-      {
-        "ts": "2026-11-28T10:27:32.081043+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-11-28T10:28:32.346660+00:00",
         "lbl": "telemetry_poll",
@@ -2285,6 +2278,13 @@
         "vr": 2,
         "br": 2,
         "gh": 1
+      },
+      {
+        "ts": "2026-11-29T10:27:40.551141+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
       }
     ]
   },
@@ -2299,5 +2299,5 @@
     "pred_autonomy_hours": 31.5,
     "updated_utc": "2026-11-28T13:27:37.062086+00:00"
   },
-  "comm_status": "online"
+  "comm_status": "offline"
 }
