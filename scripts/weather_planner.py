@@ -185,7 +185,7 @@ def fetch_or_load_weather(
         "latitude": lat,
         "longitude": lon,
         "hourly": "temperature_2m,relative_humidity_2m,dew_point_2m,precipitation,snowfall,weather_code,shortwave_radiation,wind_speed_10m",
-        "forecast_days": 3,
+        "forecast_days": 7,
         "timezone": "Europe/Rome",
         "models": "best_match",
     }
@@ -236,7 +236,7 @@ def fetch_or_load_weather(
         for item in existing.get("calibration_history") or []:
             if isinstance(item, dict) and item.get("time_local"):
                 hist_map[str(item["time_local"])] = item
-        for item in hourly_clean:
+        for item in hourly_clean[:72]:
             hist_map[item["time_local"]] = {
                 "time_local": item["time_local"],
                 "temp_raw_c": item["temp_raw_c"],
@@ -278,6 +278,17 @@ def fetch_or_load_weather(
             "calibration_history": existing.get("calibration_history") or [],
             "prediction_history": existing.get("prediction_history") or [],
         }
+
+
+def load_weather_hourly_for_eta(cache_file: Optional[Path] = None) -> tuple[list[dict[str, Any]], float, float]:
+    """Loads cached hourly forecast slots plus calibrated OAT bias and frost scale for warm-up ETA."""
+    cfile = cache_file or WEATHER_CACHE_FILE
+    data = _load_cache_raw(cfile)
+    hourly = data.get("hourly") if isinstance(data.get("hourly"), list) else []
+    cal = data.get("calibration") if isinstance(data.get("calibration"), dict) else {}
+    oat_bias_c = float(cal.get("oat_bias_c") or 0.0)
+    frost_penalty_scale = float(cal.get("frost_penalty_scale") or 1.0)
+    return hourly, oat_bias_c, frost_penalty_scale
 
 
 def calibrate_weather_from_telemetry(

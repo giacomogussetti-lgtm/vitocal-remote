@@ -1363,6 +1363,118 @@ def test_32_audit_strategy_comfort_and_quota_runs_cleanly(cfg_file: Path, st_fil
     assert "AUDIT SESSIONI HEATING COMFORT H24 & QUOTE API" in out
 
 
+def test_33_weather_7day_forecast_preserves_calibration_history(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    tz = _rome_tz()
+    now_local = datetime(2026, 11, 29, 15, 0, tzinfo=tz)
+    now_utc = now_local.astimezone(timezone.utc)
+
+    # Seed 48 past hours in calibration_history to ensure 168h (7-day) fetch does NOT evict past calibration hours
+    past_start = now_local - timedelta(hours=48)
+    past_hist = [
+        {
+            "time_local": (past_start + timedelta(hours=h)).strftime("%Y-%m-%dT%H:00"),
+            "temp_raw_c": 1.5,
+            "rh_pct": 70,
+            "precip_mm": 0.0,
+            "snowfall_cm": 0.0,
+        }
+        for h in range(48)
+    ]
+    _write_weather_cache(wx_file, now_utc - timedelta(hours=10), [], cal_hist=past_hist)
+
+    captured_params: dict[str, Any] = {}
+    times_168 = [(now_local.replace(minute=0, second=0, microsecond=0) + timedelta(hours=h)).strftime("%Y-%m-%dT%H:00") for h in range(168)]
+
+    class DummyResp:
+        status_code = 200
+
+        def json(self):
+            return {
+                "hourly": {
+                    "time": times_168,
+                    "temperature_2m": [2.0 for _ in times_168],
+                    "relative_humidity_2m": [75 for _ in times_168],
+                    "dew_point_2m": [-2.0 for _ in times_168],
+                    "precipitation": [0.0 for _ in times_168],
+                    "snowfall": [0.0 for _ in times_168],
+                    "weather_code": [1 for _ in times_168],
+                    "shortwave_radiation": [80.0 for _ in times_168],
+                    "wind_speed_10m": [5.0 for _ in times_168],
+                }
+            }
+
+    def fake_get(url, params=None, timeout=12):
+        if params:
+            captured_params.update(params)
+        return DummyResp()
+
+    with patch.dict(os.environ, {"WEATHER_LAT": "12.34", "WEATHER_LON": "56.78", "WEATHER_ELEVATION_M": "1000"}), \
+         patch.object(wp.requests, "get", side_effect=fake_get):
+        res = wp.fetch_or_load_weather({"weather_refresh_hours": 3}, now_utc=now_utc, cache_file=wx_file)
+
+    assert captured_params.get("forecast_days") == 7, f"Expected forecast_days=7, got {captured_params.get('forecast_days')}"
+    assert res["available"] is True and len(res["hourly"]) == 168
+    cal_times = {item["time_local"] for item in res["calibration_history"]}
+    assert past_hist[0]["time_local"] in cal_times, "Old calibration_history was evicted by 7-day forecast!"
+
+
+def test_34_comfort_eta_uses_multiday_weather_and_frost(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    tz = _rome_tz()
+    now_local = datetime(2026, 11, 29, 15, 0, tzinfo=tz)
+    now_utc = now_local.astimezone(timezone.utc)
+
+    # Identical current live OAT (+2.0 C) and T_in (+8.5 C), but completely different 7-day forecasts
+    cold_hourly = _make_hourly_series(
+        now_local,
+        hours=168,
+        day1_temp_fn=lambda h: -3.5 if h < 9 or h >= 18 else 0.5,
+        day1_rh_fn=lambda h: 92,
+        day2_temp_fn=lambda h: -4.0 if h < 9 or h >= 18 else 0.0,
+        day2_rh_fn=lambda h: 92,
+    )
+    mild_hourly = _make_hourly_series(
+        now_local,
+        hours=168,
+        day1_temp_fn=lambda h: 6.0 if h < 9 or h >= 18 else 10.5,
+        day1_rh_fn=lambda h: 55,
+        day2_temp_fn=lambda h: 6.5 if h < 9 or h >= 18 else 11.0,
+        day2_rh_fn=lambda h: 55,
+    )
+
+    eta_cold = autopilot.compute_comfort_warmup_eta(
+        t_in_c=8.5,
+        target_temp_c=21.0,
+        oat_c=2.0,
+        now_utc=now_utc,
+        dhw_enabled=False,
+        weather_hourly=cold_hourly,
+    )
+    eta_mild = autopilot.compute_comfort_warmup_eta(
+        t_in_c=8.5,
+        target_temp_c=21.0,
+        oat_c=2.0,
+        now_utc=now_utc,
+        dhw_enabled=False,
+        weather_hourly=mild_hourly,
+    )
+
+    assert eta_cold["weather_used"] is True and eta_mild["weather_used"] is True
+    assert eta_cold["forecast_days_count"] >= 5, f"Expected >=5 forecast days, got {eta_cold['forecast_days_count']}"
+    assert len(eta_cold["daily_outlook"]) >= 5
+    assert eta_cold["frost_hours"] > 0.0, f"Expected frost/defrost hours under -3.5..+0.5 C 92% RH: {eta_cold}"
+    assert eta_cold["hours_max"] > eta_mild["hours_max"] + 12.0, (
+        f"Expected cold frosty 7-day forecast ETA ({eta_cold['hours_max']}h) >> mild ETA ({eta_mild['hours_max']}h)"
+    )
+
+    # Also verify run_autopilot_tick loads cached weather_hourly into st['comfort_eta']
+    _write_weather_cache(wx_file, now_utc, cold_hourly)
+    autopilot.save_config(dict(autopilot.DEFAULT_CONFIG, enabled=False))
+    s = _sample(now_utc, t_in=8.5, oat=2.0, buf=12.0)
+    st_out = autopilot.run_autopilot_tick(s, dry_run=True, now_utc_override=now_utc, weather_cache_file=wx_file)
+    assert st_out["comfort_eta"]["weather_used"] is True
+    assert st_out["comfort_eta"]["forecast_days_count"] >= 5
+
+
 def main() -> int:
     print("=" * 72)
     print("  VITOCAL REMOTE - TEST SUITE METEO & CASI LIMITE AUTOPILOTA")
@@ -1400,6 +1512,8 @@ def main() -> int:
         ("30. ACS separata in Comfort (OFF default -> ON su richiesta)", test_30_comfort_separate_dhw_toggle),
         ("31. Clean-End Guard: attende defrost imminente & stop subito dopo", test_31_defrost_clean_finish_holds_then_stops_on_defrost_end),
         ("32. Audit strategy include sezione Comfort H24 & Quote API", test_32_audit_strategy_comfort_and_quota_runs_cleanly),
+        ("33. Meteo 7 giorni (168h) preserva calibration_history passata", test_33_weather_7day_forecast_preserves_calibration_history),
+        ("34. Stima ETA Comfort integra previsioni multi-giorno & brina", test_34_comfort_eta_uses_multiday_weather_and_frost),
     ]
     for title, fn in cases:
         _run_case(title, fn)

@@ -1297,6 +1297,7 @@ async function refreshAutopilotStatus() {
   if (cfg || st) {
     renderAutopilotUI(cfg || {}, st || {});
   } else {
+    if (typeof renderHomeTab === "function") renderHomeTab();
     renderApiQuotaMonitor();
   }
 }
@@ -2002,34 +2003,218 @@ const homeTabState = {
   initialized: false,
 };
 
-function computeComfortWarmupEtaClient(tInC, targetTempC, oatC, boostLwtC, dhwTempC, dhwTargetC, startTempC, dhwEnabled = false) {
+function _wmoIconClient(code, solarWm2 = 0) {
+  const c = code != null ? Number(code) : 0;
+  if (c === 0) return solarWm2 > 40 ? "☀️" : "🌙";
+  if (c === 1 || c === 2) return solarWm2 > 20 ? "⛅" : "☁️";
+  if (c === 3) return "☁️";
+  if (c === 45 || c === 48) return "🌫️";
+  if ((c >= 51 && c <= 67) || (c >= 80 && c <= 82)) return "🌧️";
+  if ((c >= 71 && c <= 77) || c === 85 || c === 86) return "❄️";
+  if (c >= 95) return "⛈️";
+  return "🌤️";
+}
+
+function _mixingRatioClient(tempC, rhPct, pHpa = 900.0) {
+  const rh = Math.max(5.0, Math.min(100.0, Number(rhPct)));
+  const e = (rh / 100.0) * 6.112 * Math.exp((17.67 * tempC) / Math.max(30.0, tempC + 243.5));
+  return (621.98 * e) / Math.max(100.0, pHpa - e);
+}
+
+function _frostDerateClient(oatH, rhH, precipH, snowH, frostScale) {
+  const tEv = oatH - 6.5;
+  let frostBase = 0.0;
+  if (tEv < 0.0) {
+    const dw = Math.max(0.0, _mixingRatioClient(oatH, rhH) - _mixingRatioClient(tEv, 100.0));
+    let fEnv = 1.25;
+    if (oatH > 2.5) fEnv = Math.max(0.50, 1.25 - 0.25 * (oatH - 2.5));
+    else if (oatH < -2.0) fEnv = Math.max(0.75, 1.25 - 0.06 * (-2.0 - oatH));
+    frostBase = 0.082 * dw * fEnv;
+  }
+  let precipLoss = 0.0;
+  if (snowH > 0.0 || (precipH > 0.0 && oatH <= 1.2)) {
+    precipLoss = Math.min(0.09, 0.05 * snowH + 0.025 * Math.min(3.0, precipH));
+  } else if (precipH > 0.0 && oatH > 1.2 && oatH <= 3.5) {
+    precipLoss = Math.min(0.035, 0.012 * precipH);
+  }
+  return Math.min(0.24, Math.max(0.0, Number(frostScale || 1.0)) * (frostBase + precipLoss));
+}
+
+function _getRomeNowParts() {
+  const now = new Date();
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Europe/Rome",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      hour12: false,
+    }).formatToParts(now);
+    const map = {};
+    for (const p of parts) map[p.type] = p.value;
+    const h = map.hour === "24" ? "00" : map.hour;
+    const romeMs = Date.UTC(Number(map.year), Number(map.month) - 1, Number(map.day), Number(h), now.getMinutes(), now.getSeconds());
+    return { nowMs: now.getTime(), romeOffsetMs: romeMs - now.getTime(), todayStr: `${map.year}-${map.month}-${map.day}` };
+  } catch (e) {
+    const pad = (n) => String(n).padStart(2, "0");
+    return {
+      nowMs: now.getTime(),
+      romeOffsetMs: -now.getTimezoneOffset() * 60000,
+      todayStr: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`,
+    };
+  }
+}
+
+function computeComfortWarmupEtaClient(tInC, targetTempC, oatC, boostLwtC, dhwTempC, dhwTargetC, startTempC, dhwEnabled = false, weatherForecast = null) {
   const tNow = tInC != null && !isNaN(tInC) ? Number(tInC) : 8.0;
   const tTgt = Number(targetTempC || 21.0);
   const arrivalT = tTgt - 0.3;
-  if (tNow >= arrivalT) {
-    return { atTarget: true, hoursMin: 0, hoursMax: 0, progressPct: 100 };
+  const fallbackOat = oatC != null && !isNaN(oatC) ? Number(oatC) : 2.0;
+
+  const hourlyRaw = Array.isArray(weatherForecast?.hourly) ? weatherForecast.hourly : [];
+  const cal = weatherForecast?.calibration || weatherForecast?.plan?.assumptions || {};
+  const oatBias = Number(cal.oat_bias_c || 0);
+  const frostScale = Number(cal.frost_penalty_scale || 1.0);
+  const { nowMs, romeOffsetMs, todayStr } = _getRomeNowParts();
+
+  const tomorrowDateObj = new Date(Date.UTC(Number(todayStr.slice(0, 4)), Number(todayStr.slice(5, 7)) - 1, Number(todayStr.slice(8, 10))) + 86400000);
+  const tomorrowStr = tomorrowDateObj.toISOString().slice(0, 10);
+  const dayNamesIt = ["Dom", "Lun", "Mar", "Mer", "Gio", "Ven", "Sab"];
+
+  const hourMap = new Map();
+  const dailyBuckets = new Map();
+  const tailSlots = [];
+
+  for (const rec of hourlyRaw) {
+    if (!rec || !rec.time_local) continue;
+    const rawT = rec.temp_raw_c != null ? rec.temp_raw_c : rec.temp_c;
+    if (rawT == null || isNaN(rawT)) continue;
+    const tStr = String(rec.time_local);
+    if (tStr.length < 13) continue;
+    const dStr = tStr.slice(0, 10);
+    const hhStr = tStr.slice(11, 13);
+    const tempC = Number(rawT) + oatBias;
+    const rhH = rec.rh_pct != null ? Number(rec.rh_pct) : 75.0;
+    const windH = Number(rec.wind_kmh || 0);
+    const precipH = Number(rec.precip_mm || 0);
+    const snowH = Number(rec.snowfall_cm || 0);
+    const slot = { tempC, rhH, windH, precipH, snowH };
+    hourMap.set(`${dStr} ${hhStr}`, slot);
+    tailSlots.push(slot);
+
+    if (dStr >= todayStr) {
+      if (!dailyBuckets.has(dStr)) dailyBuckets.set(dStr, []);
+      dailyBuckets.get(dStr).push({
+        hour: parseInt(hhStr, 10) || 0,
+        tempC,
+        wmoCode: Number(rec.wmo_code || 0),
+        solarWm2: Number(rec.solar_wm2 || 0),
+        derate: _frostDerateClient(tempC, rhH, precipH, snowH, frostScale),
+      });
+    }
   }
-  const oat = oatC != null && !isNaN(oatC) ? Number(oatC) : 2.0;
-  const pMax = Math.max(5.5, Math.min(10.5, 8.2 + 0.35 * oat));
+
+  const weatherUsed = hourMap.size >= 6;
+  let tailFallback = { tempC: fallbackOat, rhH: 75.0, windH: 0.0, precipH: 0.0, snowH: 0.0 };
+  if (tailSlots.length > 0) {
+    const tail = tailSlots.slice(-24);
+    const nT = tail.length;
+    tailFallback = {
+      tempC: tail.reduce((a, b) => a + b.tempC, 0) / nT,
+      rhH: tail.reduce((a, b) => a + b.rhH, 0) / nT,
+      windH: tail.reduce((a, b) => a + b.windH, 0) / nT,
+      precipH: tail.reduce((a, b) => a + b.precipH, 0) / nT,
+      snowH: tail.reduce((a, b) => a + b.snowH, 0) / nT,
+    };
+  }
+
+  const dailyOutlook = [];
+  for (const dStr of Array.from(dailyBuckets.keys()).sort().slice(0, 7)) {
+    const items = dailyBuckets.get(dStr);
+    let dLabel = dStr;
+    if (dStr === todayStr) dLabel = "Oggi";
+    else if (dStr === tomorrowStr) dLabel = "Dom";
+    else {
+      const dtUtc = new Date(Date.UTC(Number(dStr.slice(0, 4)), Number(dStr.slice(5, 7)) - 1, Number(dStr.slice(8, 10))));
+      dLabel = `${dayNamesIt[dtUtc.getUTCDay()]} ${dtUtc.getUTCDate()}/${dtUtc.getUTCMonth() + 1}`;
+    }
+    let midItem = items[0];
+    let bestDiff = 99;
+    for (const it of items) {
+      const diff = Math.abs(it.hour - 13);
+      if (diff < bestDiff) { bestDiff = diff; midItem = it; }
+    }
+    dailyOutlook.push({
+      date: dStr,
+      dayLabel: dLabel,
+      icon: _wmoIconClient(midItem.wmoCode, midItem.solarWm2),
+      tMinC: Math.min(...items.map(x => x.tempC)),
+      tMaxC: Math.max(...items.map(x => x.tempC)),
+      frostHours: items.filter(x => x.derate >= 0.08).length,
+    });
+  }
+
+  const forecastDaysCount = dailyOutlook.length;
+
+  if (tNow >= arrivalT) {
+    return {
+      atTarget: true, hoursMin: 0, hoursMax: 0, progressPct: 100,
+      weatherUsed, forecastDaysCount, oatMinC: fallbackOat, oatMaxC: fallbackOat, oatAvgC: fallbackOat,
+      frostHours: 0, dailyOutlook,
+    };
+  }
+
   const hTot = 0.210;
   const kRad = 0.44;
+  const pInit = Math.max(5.2, Math.min(10.5, 8.2 + 0.35 * fallbackOat));
   const dhwRemInit = (dhwEnabled && dhwTempC != null && Number(dhwTempC) < Number(dhwTargetC || 45) - 10) ? 9.0 : 0.0;
-  const lwtMaint = Math.max(
-    tTgt + (hTot * Math.max(0, tTgt - oat)) / kRad + 1.8,
-    tTgt + 0.6 * 1.83 * Math.pow(Math.max(1.0, tTgt - oat), 0.8)
-  );
   const boostCap = Math.min(40.0, Math.max(32.0, Number(boostLwtC || 39.0)));
+
+  const slotAt = (hOffset) => {
+    if (!weatherUsed) return { tempC: fallbackOat, rhH: 75.0, windH: 0.0, precipH: 0.0, snowH: 0.0 };
+    const romeIso = new Date(nowMs + romeOffsetMs + hOffset * 3600000).toISOString();
+    const key = `${romeIso.slice(0, 10)} ${romeIso.slice(11, 13)}`;
+    const sl = hourMap.get(key) || tailFallback;
+    let tSlot = sl.tempC;
+    if (hOffset < 2.0) {
+      const w = Math.max(0.0, Math.min(1.0, hOffset / 2.0));
+      tSlot = (1.0 - w) * fallbackOat + w * tSlot;
+    }
+    return { tempC: tSlot, rhH: sl.rhH, windH: sl.windH, precipH: sl.precipH, snowH: sl.snowH };
+  };
 
   const sim = (cEff) => {
     let t = tNow;
     let h = 0.0;
     const dt = 0.25;
     let dhwRem = dhwRemInit;
-    while (t < arrivalT && h < 120.0) {
+    let oatMin = 99.0;
+    let oatMax = -99.0;
+    let oatSum = 0.0;
+    let oatSteps = 0;
+    let frostSteps = 0;
+    while (t < arrivalT && h < 168.0) {
+      const sl = slotAt(h);
+      const oatH = sl.tempC;
+      const fDerate = weatherUsed ? _frostDerateClient(oatH, sl.rhH, sl.precipH, sl.snowH, frostScale) : 0.0;
+      const pDry = weatherUsed ? Math.max(5.2, Math.min(10.5, 8.2 + 0.35 * oatH)) : pInit;
+      const pMaxNet = pDry * (1.0 - fDerate);
+      const windMult = weatherUsed ? (1.0 + Math.min(0.15, Math.max(0.0, sl.windH - 15.0) * 0.008)) : 1.0;
+      if (oatH < oatMin) oatMin = oatH;
+      if (oatH > oatMax) oatMax = oatH;
+      oatSum += oatH;
+      oatSteps++;
+      if (fDerate >= 0.08) frostSteps++;
+
       if (dhwRem > 0) {
-        const qD = Math.min(dhwRem, pMax * dt);
+        const qD = Math.min(dhwRem, pMaxNet * dt);
         dhwRem -= qD;
       } else {
+        const lwtMaint = Math.max(
+          tTgt + (hTot * windMult * Math.max(0, tTgt - oatH)) / kRad + 1.8,
+          tTgt + 0.6 * 1.83 * Math.pow(Math.max(1.0, tTgt - oatH), 0.8)
+        );
         const gap = tTgt - t;
         let lwt = lwtMaint;
         if (gap > 1.5) {
@@ -2039,21 +2224,41 @@ function computeComfortWarmupEtaClient(tInC, targetTempC, oatC, boostLwtC, dhwTe
           lwt = lwtMaint + frac * Math.max(0, boostCap - lwtMaint);
         }
         const qFl = Math.max(0, kRad * ((lwt - 1.8) - t));
-        const qDel = Math.min(pMax, qFl);
-        const qLoss = hTot * (t - oat);
+        const qDel = Math.min(pMaxNet, qFl);
+        const qLoss = hTot * windMult * (t - oatH);
         t += ((qDel - qLoss) * dt) / cEff;
       }
       h += dt;
     }
-    return h;
+    return {
+      hours: h,
+      oatMinC: oatSteps > 0 ? Math.round(oatMin * 10) / 10 : fallbackOat,
+      oatMaxC: oatSteps > 0 ? Math.round(oatMax * 10) / 10 : fallbackOat,
+      oatAvgC: oatSteps > 0 ? Math.round((oatSum / oatSteps) * 10) / 10 : fallbackOat,
+      frostHours: Math.round(frostSteps * dt * 10) / 10,
+    };
   };
 
-  const hMin = sim(23.5);
-  const hMax = Math.max(hMin, sim(29.0));
+  const rMin = sim(23.5);
+  const rMax = sim(29.0);
+  const hMin = rMin.hours;
+  const hMax = Math.max(hMin, rMax.hours);
   const baseT = startTempC != null && !isNaN(startTempC) ? Number(startTempC) : tNow;
   const denom = Math.max(0.5, arrivalT - baseT);
   const pct = Math.max(0, Math.min(99, Math.round((100 * (tNow - baseT)) / denom)));
-  return { atTarget: false, hoursMin: hMin, hoursMax: hMax, progressPct: pct };
+  return {
+    atTarget: false,
+    hoursMin: hMin,
+    hoursMax: hMax,
+    progressPct: pct,
+    weatherUsed,
+    forecastDaysCount,
+    oatMinC: rMax.oatMinC,
+    oatMaxC: rMax.oatMaxC,
+    oatAvgC: rMax.oatAvgC,
+    frostHours: rMax.frostHours,
+    dailyOutlook,
+  };
 }
 
 function fmtEtaReadyDate(hoursFromNow) {
@@ -2209,15 +2414,21 @@ function renderHomeTab() {
   const pillComfort = document.getElementById("homeComfortPill");
   const pillAway = document.getElementById("homeAwayPill");
   const pillSummer = document.getElementById("homeSummerPill");
+  const lblComfort = document.getElementById("homeComfortBtnLabel");
+  const lblAway = document.getElementById("homeAwayBtnLabel");
+  const lblSummer = document.getElementById("homeSummerBtnLabel");
   const subComfort = document.getElementById("homeComfortSubtitle");
 
   if (cardComfort) cardComfort.classList.toggle("is-active-comfort", isComfort);
   if (cardAway) cardAway.classList.toggle("is-active-away", isAway);
   if (cardSummer) cardSummer.classList.toggle("is-active-summer", isSummer);
 
-  if (pillComfort) pillComfort.textContent = isComfort ? "✅ ATTIVO ORA" : "TOCCA PER ACCENDERE";
-  if (pillAway) pillAway.textContent = isAway ? "✅ ATTIVO ORA" : "TOCCA PER ATTIVARE";
-  if (pillSummer) pillSummer.textContent = isSummer ? "✅ ATTIVO ORA" : "TOCCA PER ATTIVARE";
+  if (pillComfort) pillComfort.textContent = isComfort ? "● ATTIVO ORA" : "SPENTO";
+  if (pillAway) pillAway.textContent = isAway ? "● ATTIVO ORA" : "SPENTO";
+  if (pillSummer) pillSummer.textContent = isSummer ? "● ATTIVO ORA" : "SPENTO";
+  if (lblComfort) lblComfort.textContent = isComfort ? "✅ RISCALDAMENTO ATTIVO ORA" : "ACCENDI RISCALDAMENTO CASA";
+  if (lblAway) lblAway.textContent = isAway ? "✅ CASA VUOTA ATTIVA ORA" : "ATTIVA CASA VUOTA (ANTIGELO)";
+  if (lblSummer) lblSummer.textContent = isSummer ? "✅ SOLO ACQUA CALDA ATTIVO ORA" : "ATTIVA SOLO ACQUA CALDA";
 
   const phaseMap = {
     PREHEAT_BOOST: "Rampa veloce in corso",
@@ -2238,7 +2449,7 @@ function renderHomeTab() {
   const dhwStepRow = document.getElementById("homeDhwStepperRow");
   const dhwActiveShown = isSummer ? true : homeTabState.dhwEnabled;
   if (btnToggleDhw) btnToggleDhw.classList.toggle("is-on", dhwActiveShown);
-  if (dhwPill) dhwPill.textContent = dhwActiveShown ? "✅ ACCESA" : "SPENTA";
+  if (dhwPill) dhwPill.textContent = dhwActiveShown ? "✅ ACCESA" : "ACCENDI";
   if (dhwHint) {
     dhwHint.textContent = dhwActiveShown
       ? `Bollitore attivo a ${homeTabState.dhwTempC} °C (pronto in ~1.5h da freddo)`
@@ -2290,6 +2501,8 @@ function renderHomeTab() {
   const wBarWrap = document.getElementById("homeWarmupBarWrap");
   const wBarFill = document.getElementById("homeWarmupBarFill");
   const wText = document.getElementById("homeWarmupText");
+  const wWxMeta = document.getElementById("homeWarmupWeatherMeta");
+  const wDailyStrip = document.getElementById("homeWarmupDailyStrip");
   if (wTitle && wText) {
     const tInNow = (s && s.indoor_temp_bticino_c != null) ? Number(s.indoor_temp_bticino_c) : null;
     const oatNow = (s && s.external_temp_c != null) ? Number(s.external_temp_c) : 2.0;
@@ -2302,7 +2515,8 @@ function renderHomeTab() {
       dhwNow,
       homeTabState.dhwTempC,
       st.comfort_start_temp_c,
-      homeTabState.dhwEnabled
+      homeTabState.dhwEnabled,
+      cmdState.lastWeatherForecast || null
     );
 
     if (eta.atTarget) {
@@ -2317,18 +2531,49 @@ function renderHomeTab() {
       const hHi = Math.max(hLo, Math.round(eta.hoursMax));
       const rLo = fmtEtaReadyDate(eta.hoursMin);
       const rHi = fmtEtaReadyDate(eta.hoursMax);
+      const wxSuffix = eta.weatherUsed ? " (incluse previsioni meteo multi-giorno)" : "";
       if (isComfort) {
         wTitle.textContent = "🔥 Avanzamento Riscaldamento Casa";
         if (wPct) { wPct.style.display = "inline"; wPct.textContent = `${eta.progressPct}%`; }
         if (wBarWrap) wBarWrap.style.display = "block";
         if (wBarFill) wBarFill.style.width = `${Math.max(4, eta.progressPct)}%`;
-        wText.innerHTML = `Da <strong>${tInNow != null ? tInNow.toFixed(1) : "--"} °C</strong> → <strong>${homeTabState.targetTempC.toFixed(1)} °C</strong>: mancano circa <strong>${hLo}–${hHi} ore</strong> (arrivo stimato: <strong>${rLo} – ${rHi}</strong>).`;
+        wText.innerHTML = `Da <strong>${tInNow != null ? tInNow.toFixed(1) : "--"} °C</strong> → <strong>${homeTabState.targetTempC.toFixed(1)} °C</strong>: mancano circa <strong>${hLo}–${hHi} ore</strong> (arrivo stimato: <strong>${rLo} – ${rHi}</strong>)${wxSuffix}.`;
       } else {
         wTitle.textContent = "⏱️ Quanto ci vorrà a scaldare casa?";
         if (wPct) wPct.style.display = "none";
         if (wBarWrap) wBarWrap.style.display = "none";
         const daysHint = hHi >= 36 ? ` (~${Math.round((hLo + hHi) / 48 * 10) / 10} giorni)` : "";
-        wText.innerHTML = `Partendo adesso da <strong>${tInNow != null ? tInNow.toFixed(1) : "--"} °C</strong> fino a <strong>${homeTabState.targetTempC.toFixed(1)} °C</strong> (con esterno ${oatNow.toFixed(1)} °C) servono circa <strong>${hLo}–${hHi} ore${daysHint}</strong>. Se accendi ora sarà calda tra <strong>${rLo}</strong> e <strong>${rHi}</strong>.`;
+        const envNote = eta.weatherUsed
+          ? `con previsioni meteo ${eta.forecastDaysCount} gg (esterno ${eta.oatMinC.toFixed(1)}..${eta.oatMaxC.toFixed(1)} °C)`
+          : `con esterno ${oatNow.toFixed(1)} °C`;
+        wText.innerHTML = `Partendo adesso da <strong>${tInNow != null ? tInNow.toFixed(1) : "--"} °C</strong> fino a <strong>${homeTabState.targetTempC.toFixed(1)} °C</strong> (${envNote}) servono circa <strong>${hLo}–${hHi} ore${daysHint}</strong>. Se accendi ora sarà calda tra <strong>${rLo}</strong> e <strong>${rHi}</strong>.`;
+      }
+    }
+
+    if (wWxMeta) {
+      if (eta.weatherUsed) {
+        const frostNote = eta.frostHours >= 1 ? ` · ❄️ ~${Math.round(eta.frostHours)}h brina/defrost incluse` : "";
+        wWxMeta.style.display = "block";
+        wWxMeta.textContent = `🌦️ Stima su previsioni orarie ${eta.forecastDaysCount} giorni: est. ${eta.oatMinC.toFixed(1)}° / ${eta.oatMaxC.toFixed(1)} °C (media ${eta.oatAvgC.toFixed(1)} °C)${frostNote}`;
+      } else {
+        wWxMeta.style.display = "none";
+      }
+    }
+
+    if (wDailyStrip) {
+      const days = Array.isArray(eta.dailyOutlook) ? eta.dailyOutlook : [];
+      if (eta.weatherUsed && days.length > 0) {
+        const maxWarmupDayIdx = eta.atTarget ? -1 : Math.floor(eta.hoursMax / 24);
+        wDailyStrip.style.display = "flex";
+        wDailyStrip.innerHTML = days.map((d, idx) => {
+          const inWarmupCls = idx <= maxWarmupDayIdx ? " in-warmup" : "";
+          const frostCls = d.frostHours >= 4 ? " is-frost" : "";
+          const subTxt = d.frostHours >= 1 ? `❄️${d.frostHours}h` : "OK";
+          return `<div class="home-wx-day-chip${inWarmupCls}${frostCls}"><span class="home-wx-day-lbl">${d.dayLabel}</span><span class="home-wx-day-icon">${d.icon}</span><span class="home-wx-day-temps">${Math.round(d.tMinC)}°/${Math.round(d.tMaxC)}°</span><span class="home-wx-day-sub">${subTxt}</span></div>`;
+        }).join("");
+      } else {
+        wDailyStrip.style.display = "none";
+        wDailyStrip.innerHTML = "";
       }
     }
   }

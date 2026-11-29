@@ -5,6 +5,7 @@ synchronized PdC + Grundfos cycles, puffer residual heat drain, and adaptive tel
 """
 import json
 import logging
+import math
 import os
 import sys
 from datetime import datetime, timedelta, timezone
@@ -835,16 +836,132 @@ def compute_comfort_warmup_eta(
     now_utc: Optional[datetime] = None,
     start_temp_c: Optional[float] = None,
     dhw_enabled: bool = True,
+    weather_hourly: Optional[list[dict[str, Any]]] = None,
+    oat_bias_c: float = 0.0,
+    frost_penalty_scale: float = 1.0,
 ) -> dict[str, Any]:
     """
     Simulates continuous warm-up ETA from current indoor temperature to target comfort temperature
-    using measured building constants (H_tot=0.210 kW/K, k_rad=0.44 kW/K, C_eff=23.5..29.0 kWh/K).
+    using measured building constants (H_tot=0.210 kW/K, k_rad=0.44 kW/K, C_eff=23.5..29.0 kWh/K)
+    and optional multi-day hourly Open-Meteo forecast (bias-corrected OAT, wind load & frost derating).
     """
     t_now = float(t_in_c) if t_in_c is not None else 8.0
     t_tgt = float(target_temp_c)
     arrival_t = t_tgt - 0.3
     now_ref = now_utc or datetime.now(timezone.utc)
     rome_tz = _get_rome_tz()
+    now_local = now_ref.astimezone(rome_tz)
+
+    try:
+        from scripts.weather_planner import _mixing_ratio_g_kg, _parse_local_hour, _wmo_icon
+    except Exception:
+        def _parse_local_hour(ts_local: str, tz) -> Optional[datetime]:
+            dt = _parse_iso(ts_local)
+            return dt.astimezone(tz) if dt else None
+
+        def _wmo_icon(code: Optional[int], solar_wm2: float = 0.0) -> str:
+            return "⛅" if solar_wm2 > 20 else "☁️"
+
+        def _mixing_ratio_g_kg(temp_c: float, rh_pct: float, p_hpa: float = 900.0) -> float:
+            e = (max(5.0, min(100.0, float(rh_pct))) / 100.0) * 6.112 * math.exp((17.67 * temp_c) / max(30.0, temp_c + 243.5))
+            return 621.98 * e / max(100.0, p_hpa - e)
+
+    def _frost_derate(oat_h: float, rh_h: float, precip_h: float, snow_h: float, f_scale: float) -> float:
+        t_ev = oat_h - 6.5
+        if t_ev < 0.0:
+            dw = max(0.0, _mixing_ratio_g_kg(oat_h, rh_h) - _mixing_ratio_g_kg(t_ev, 100.0))
+            if -2.0 <= oat_h <= 2.5:
+                f_env = 1.25
+            elif oat_h > 2.5:
+                f_env = max(0.50, 1.25 - 0.25 * (oat_h - 2.5))
+            else:
+                f_env = max(0.75, 1.25 - 0.06 * (-2.0 - oat_h))
+            frost_base = 0.082 * dw * f_env
+        else:
+            frost_base = 0.0
+        if snow_h > 0.0 or (precip_h > 0.0 and oat_h <= 1.2):
+            precip_loss = min(0.09, 0.05 * snow_h + 0.025 * min(3.0, precip_h))
+        elif precip_h > 0.0 and 1.2 < oat_h <= 3.5:
+            precip_loss = min(0.035, 0.012 * precip_h)
+        else:
+            precip_loss = 0.0
+        return min(0.24, max(0.0, float(f_scale)) * (frost_base + precip_loss))
+
+    # Build local hourly lookup and multi-day outlook summary
+    hour_map: dict[str, tuple[float, float, float, float, float]] = {}
+    daily_buckets: dict[str, list[dict[str, Any]]] = {}
+    tail_slots: list[tuple[float, float, float, float, float]] = []
+    today_date = now_local.date()
+
+    for rec in (weather_hourly or []):
+        if not isinstance(rec, dict):
+            continue
+        raw_t = rec.get("temp_raw_c")
+        if raw_t is None:
+            raw_t = rec.get("temp_c")
+        if raw_t is None:
+            continue
+        dt_loc = _parse_local_hour(str(rec.get("time_local") or ""), rome_tz)
+        if dt_loc is None:
+            continue
+        temp_c = float(raw_t) + float(oat_bias_c)
+        rh_h = float(rec.get("rh_pct") if rec.get("rh_pct") is not None else 75.0)
+        wind_h = float(rec.get("wind_kmh") or 0.0)
+        precip_h = float(rec.get("precip_mm") or 0.0)
+        snow_h = float(rec.get("snowfall_cm") or 0.0)
+        key = dt_loc.strftime("%Y-%m-%d %H")
+        tup = (temp_c, rh_h, wind_h, precip_h, snow_h)
+        hour_map[key] = tup
+        tail_slots.append(tup)
+        if dt_loc.date() >= today_date:
+            d_str = dt_loc.strftime("%Y-%m-%d")
+            daily_buckets.setdefault(d_str, []).append({
+                "dt": dt_loc,
+                "temp_c": temp_c,
+                "rh_pct": rh_h,
+                "precip_mm": precip_h,
+                "snowfall_cm": snow_h,
+                "wmo_code": int(rec.get("wmo_code") or 0),
+                "solar_wm2": float(rec.get("solar_wm2") or 0.0),
+                "derate": _frost_derate(temp_c, rh_h, precip_h, snow_h, frost_penalty_scale),
+            })
+
+    weather_used = len(hour_map) >= 6
+    if tail_slots:
+        tail_n = tail_slots[-24:]
+        n_tail = float(len(tail_n))
+        tail_fallback = (
+            sum(x[0] for x in tail_n) / n_tail,
+            sum(x[1] for x in tail_n) / n_tail,
+            sum(x[2] for x in tail_n) / n_tail,
+            sum(x[3] for x in tail_n) / n_tail,
+            sum(x[4] for x in tail_n) / n_tail,
+        )
+    else:
+        tail_fallback = (float(oat_c), 75.0, 0.0, 0.0, 0.0)
+
+    day_names_it = ("Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom")
+    daily_outlook: list[dict[str, Any]] = []
+    for d_str in sorted(daily_buckets.keys())[:7]:
+        items = daily_buckets[d_str]
+        d_obj = items[0]["dt"].date()
+        if d_obj == today_date:
+            d_lbl = "Oggi"
+        elif d_obj == today_date + timedelta(days=1):
+            d_lbl = "Dom"
+        else:
+            d_lbl = f"{day_names_it[d_obj.weekday()]} {d_obj.day}/{d_obj.month}"
+        mid_item = min(items, key=lambda x: abs(x["dt"].hour - 13))
+        daily_outlook.append({
+            "date": d_str,
+            "day_label": d_lbl,
+            "icon": _wmo_icon(mid_item["wmo_code"], mid_item["solar_wm2"]),
+            "t_min_c": round(min(x["temp_c"] for x in items), 1),
+            "t_max_c": round(max(x["temp_c"] for x in items), 1),
+            "frost_hours": sum(1 for x in items if x["derate"] >= 0.08),
+        })
+
+    forecast_days_count = len(daily_outlook)
 
     if t_now >= arrival_t:
         return {
@@ -852,31 +969,59 @@ def compute_comfort_warmup_eta(
             "hours_min": 0.0,
             "hours_max": 0.0,
             "progress_pct": 100,
-            "ready_min_local": now_ref.astimezone(rome_tz).strftime("%d/%m %H:%M"),
-            "ready_max_local": now_ref.astimezone(rome_tz).strftime("%d/%m %H:%M"),
+            "ready_min_local": now_local.strftime("%d/%m %H:%M"),
+            "ready_max_local": now_local.strftime("%d/%m %H:%M"),
             "summary": "Casa già in temperatura di comfort",
+            "weather_used": weather_used,
+            "forecast_days_count": forecast_days_count,
+            "oat_min_c": round(float(oat_c), 1),
+            "oat_max_c": round(float(oat_c), 1),
+            "oat_avg_c": round(float(oat_c), 1),
+            "frost_hours": 0.0,
+            "daily_outlook": daily_outlook,
         }
 
-    p_max_net = max(5.5, min(10.5, 8.2 + 0.35 * float(oat_c)))
     h_tot = 0.210
     k_rad = 0.44
+    p_init = max(5.2, min(10.5, 8.2 + 0.35 * float(oat_c)))
     dhw_rem_init = 9.0 if (dhw_enabled and dhw_temp_c is not None and float(dhw_temp_c) < float(dhw_target_c) - 10.0) else 0.0
-    lwt_maint = max(
-        t_tgt + (h_tot * max(0.0, t_tgt - float(oat_c))) / k_rad + 1.8,
-        t_tgt + 0.6 * 1.83 * (max(1.0, t_tgt - float(oat_c)) ** 0.8),
-    )
     boost_cap = min(40.0, max(32.0, float(boost_lwt_c)))
 
-    def _sim(c_eff: float) -> float:
+    def _slot_at(h_offset: float) -> tuple[float, float, float, float, float]:
+        if not weather_used:
+            return (float(oat_c), 75.0, 0.0, 0.0, 0.0)
+        key = (now_local + timedelta(hours=h_offset)).strftime("%Y-%m-%d %H")
+        s_t, s_rh, s_wind, s_prec, s_snow = hour_map.get(key, tail_fallback)
+        if h_offset < 2.0:
+            w = max(0.0, min(1.0, h_offset / 2.0))
+            s_t = (1.0 - w) * float(oat_c) + w * s_t
+        return (s_t, s_rh, s_wind, s_prec, s_snow)
+
+    def _sim(c_eff: float) -> tuple[float, dict[str, Any]]:
         t = t_now
         h = 0.0
         dt = 0.25
         dhw_rem = dhw_rem_init
-        while t < arrival_t and h < 120.0:
+        oat_seen: list[float] = []
+        frost_steps = 0
+        while t < arrival_t and h < 168.0:
+            oat_h, rh_h, wind_h, precip_h, snow_h = _slot_at(h)
+            f_derate = _frost_derate(oat_h, rh_h, precip_h, snow_h, frost_penalty_scale) if weather_used else 0.0
+            p_dry = max(5.2, min(10.5, 8.2 + 0.35 * oat_h)) if weather_used else p_init
+            p_max_net = p_dry * (1.0 - f_derate)
+            wind_mult = (1.0 + min(0.15, max(0.0, wind_h - 15.0) * 0.008)) if weather_used else 1.0
+            oat_seen.append(oat_h)
+            if f_derate >= 0.08:
+                frost_steps += 1
+
             if dhw_rem > 0.0:
                 q_dhw = min(dhw_rem, p_max_net * dt)
                 dhw_rem -= q_dhw
             else:
+                lwt_maint = max(
+                    t_tgt + (h_tot * wind_mult * max(0.0, t_tgt - oat_h)) / k_rad + 1.8,
+                    t_tgt + 0.6 * 1.83 * (max(1.0, t_tgt - oat_h) ** 0.8),
+                )
                 gap = t_tgt - t
                 if gap > 1.5:
                     lwt = max(lwt_maint, min(boost_cap, max(34.0, t + 24.0)))
@@ -885,13 +1030,23 @@ def compute_comfort_warmup_eta(
                     lwt = lwt_maint + frac * max(0.0, boost_cap - lwt_maint)
                 q_floor = max(0.0, k_rad * ((lwt - 1.8) - t))
                 q_del = min(p_max_net, q_floor)
-                q_loss = h_tot * (t - float(oat_c))
+                q_loss = h_tot * wind_mult * (t - oat_h)
                 t += ((q_del - q_loss) * dt) / c_eff
             h += dt
-        return round(h, 1)
 
-    h_min = _sim(23.5)
-    h_max = max(h_min, _sim(29.0))
+        if not oat_seen:
+            oat_seen = [float(oat_c)]
+        stats = {
+            "oat_min_c": round(min(oat_seen), 1),
+            "oat_max_c": round(max(oat_seen), 1),
+            "oat_avg_c": round(sum(oat_seen) / len(oat_seen), 1),
+            "frost_hours": round(frost_steps * dt, 1),
+        }
+        return round(h, 1), stats
+
+    h_min, _ = _sim(23.5)
+    h_max_raw, stats_max = _sim(29.0)
+    h_max = max(h_min, h_max_raw)
     ready_min_loc = (now_ref + timedelta(hours=h_min)).astimezone(rome_tz).strftime("%d/%m %H:%M")
     ready_max_loc = (now_ref + timedelta(hours=h_max)).astimezone(rome_tz).strftime("%d/%m %H:%M")
 
@@ -907,6 +1062,13 @@ def compute_comfort_warmup_eta(
         "ready_min_local": ready_min_loc,
         "ready_max_local": ready_max_loc,
         "summary": f"Circa {int(round(h_min))}–{int(round(h_max))} ore ({ready_min_loc} – {ready_max_loc})",
+        "weather_used": weather_used,
+        "forecast_days_count": forecast_days_count,
+        "oat_min_c": stats_max["oat_min_c"],
+        "oat_max_c": stats_max["oat_max_c"],
+        "oat_avg_c": stats_max["oat_avg_c"],
+        "frost_hours": stats_max["frost_hours"],
+        "daily_outlook": daily_outlook,
     }
 
 
@@ -1327,19 +1489,6 @@ def run_autopilot_tick(
         pdc_setpoint = int(round(float(cfg.get("comfort_target_temp_c") or 21.0)))
         regime_sp = pdc_setpoint
 
-    st["comfort_eta"] = compute_comfort_warmup_eta(
-        t_in_c=float(t_in) if t_in is not None else None,
-        target_temp_c=float(cfg.get("comfort_target_temp_c") or 21.0),
-        oat_c=float(oat),
-        boost_lwt_c=float(cfg.get("comfort_boost_lwt_c") or 39.0),
-        dhw_temp_c=sample.get("dhw_storage_temp_c"),
-        dhw_target_c=float(cfg.get("comfort_dhw_temp_c") or 45.0),
-        started_utc=st.get("comfort_started_utc"),
-        now_utc=now_utc,
-        start_temp_c=st.get("comfort_start_temp_c"),
-        dhw_enabled=bool(cfg.get("comfort_dhw_enabled", False)),
-    )
-
     # Evaluate Weather-Aware Dynamic Window, Anti-Short-Cycle & Predictive Plan (fail-safe wrapped)
     weather_plan: dict[str, Any] = {
         "available": False,
@@ -1383,6 +1532,31 @@ def run_autopilot_tick(
             st["window_postponed_date"] = today_str_loc
     except Exception as wp_err:
         logger.warning("Valutazione weather_planner fallita (fallback statico): %s", wp_err)
+
+    wx_hourly: list[dict[str, Any]] = []
+    wx_bias = 0.0
+    wx_frost_scale = 1.0
+    try:
+        from scripts.weather_planner import load_weather_hourly_for_eta
+        wx_hourly, wx_bias, wx_frost_scale = load_weather_hourly_for_eta(weather_cache_file)
+    except Exception:
+        wx_hourly, wx_bias, wx_frost_scale = [], 0.0, 1.0
+
+    st["comfort_eta"] = compute_comfort_warmup_eta(
+        t_in_c=float(t_in) if t_in is not None else None,
+        target_temp_c=float(cfg.get("comfort_target_temp_c") or 21.0),
+        oat_c=float(oat),
+        boost_lwt_c=float(cfg.get("comfort_boost_lwt_c") or 39.0),
+        dhw_temp_c=sample.get("dhw_storage_temp_c"),
+        dhw_target_c=float(cfg.get("comfort_dhw_temp_c") or 45.0),
+        started_utc=st.get("comfort_started_utc"),
+        now_utc=now_utc,
+        start_temp_c=st.get("comfort_start_temp_c"),
+        dhw_enabled=bool(cfg.get("comfort_dhw_enabled", False)),
+        weather_hourly=wx_hourly,
+        oat_bias_c=wx_bias,
+        frost_penalty_scale=wx_frost_scale,
+    )
 
     if not cfg.get("enabled"):
         st["state"] = "DISABLED"
