@@ -5,7 +5,7 @@
   "cycle_started_utc": "2026-11-29T10:01:17.949707+00:00",
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-11-29T12:01:20.857930+00:00",
+  "last_eval_utc": "2026-11-29T12:01:39.422029+00:00",
   "last_action_utc": "2026-11-29T10:01:17.949707+00:00",
   "last_action_reason": "📡 Comunicazione impianto assente (offline/gateway fermo): mantengo stato hardware sicuro senza inviare comandi.",
   "indoor_slope_c_per_h": 0.181,
@@ -22,7 +22,7 @@
   "heating_rod_delta_s": 0,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-11-29T12:01:20.857930+00:00",
+  "last_grundfos_run_utc": "2026-11-29T12:01:39.422029+00:00",
   "last_anti_seize_utc": null,
   "error_counter_d6": 0,
   "recent_wo1c_events": [
@@ -2300,7 +2300,7 @@
         "gh": 1
       },
       {
-        "ts": "2026-11-29T12:01:20.854416+00:00",
+        "ts": "2026-11-29T12:01:39.418873+00:00",
         "lbl": "telemetry_poll",
         "vr": 2,
         "br": 2,
