@@ -14,7 +14,7 @@
   <link rel="apple-touch-icon" href="icons/icon-192.png">
 
   <!-- CSS Stylesheet -->
-  <link rel="stylesheet" href="css/styles.css?v=28">
+  <link rel="stylesheet" href="css/styles.css?v=29">
 
   <!-- Chart.js & Continuous Time Date Adapter (Offline First & PWA Ready) -->
   <script src="js/chart.min.js"></script>
@@ -161,14 +161,16 @@
           </button>
         </div>
 
-        <!-- 3. SOLO ACQUA CALDA (ESTATE) -->
-        <div class="home-mode-card" id="cardHomeSummer">
+        <!-- 3. SOLO ACQUA CALDA (ESTATE) - Opzione secondaria stagionale -->
+        <div class="home-seasonal-divider"><span>☀️ SOLO MESI ESTIVI</span></div>
+        <div class="home-mode-card home-mode-card-summer" id="cardHomeSummer">
           <div class="home-mode-header">
             <div class="home-mode-btn-left">
               <span class="home-mode-icon">☀️</span>
               <div class="home-mode-texts">
                 <span class="home-mode-title">SOLO ACQUA CALDA (ESTATE)</span>
-                <span class="home-mode-desc" id="homeSummerSubtitle">Riscaldamento spento, solo acqua sanitaria</span>
+                <span class="home-mode-desc" id="homeSummerSubtitle">Spegne il riscaldamento dei pavimenti. In inverno usa «Acqua Calda Sanitaria» qui sopra.</span>
+                <span class="home-summer-cold-warn" id="homeSummerColdWarn" style="display: none;"></span>
               </div>
             </div>
             <span class="home-active-pill" id="homeSummerPill">SPENTO</span>
@@ -1199,11 +1201,11 @@
   <div id="toast"></div>
 
   <!-- Scripts -->
-  <script src="js/synoptic.js?v=28"></script>
-  <script src="js/charts.js?v=28"></script>
-  <script src="js/analytics.js?v=28"></script>
-  <script src="js/commands.js?v=28"></script>
-  <script src="js/help.js?v=28"></script>
-  <script src="js/app.js?v=28"></script>
+  <script src="js/synoptic.js?v=29"></script>
+  <script src="js/charts.js?v=29"></script>
+  <script src="js/analytics.js?v=29"></script>
+  <script src="js/commands.js?v=29"></script>
+  <script src="js/help.js?v=29"></script>
+  <script src="js/app.js?v=29"></script>
 </body>
 </html>

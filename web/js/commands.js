@@ -2364,10 +2364,15 @@ function initHomeTabUI() {
 
   document.getElementById("btnHomeActivateSummer")?.addEventListener("click", () => {
     const dC = homeTabState.dhwTempC;
+    const sLive = (typeof state !== "undefined" && state.latestSample) ? state.latestSample : null;
+    const oatLive = (sLive && sLive.external_temp_c != null) ? Number(sLive.external_temp_c) : null;
+    const coldWarning = (oatLive != null && oatLive <= 12.0)
+      ? `⚠️ ATTENZIONE: fuori ci sono solo ${oatLive.toFixed(1)} °C!\n\nQuesta modalità è pensata SOLO per l'ESTATE e SPEGNE completamente il riscaldamento dei pavimenti.\nPer avere l'acqua calda mentre scaldi casa in inverno, usa invece il tasto "ACQUA CALDA SANITARIA" dentro Riscaldamento Casa.\n\nVuoi comunque attivare SOLO ACQUA CALDA (Estate) a ${dC} °C?`
+      : `Attivare modalità SOLO ACQUA CALDA (Estate)?\n\nIl riscaldamento dei pavimenti resterà spento e verrà scaldata solo l'acqua sanitaria a ${dC} °C.`;
     requestCommandConfirm(
       "autopilot_activate_summer",
       { summer_dhw_temp_c: dC },
-      `Attivare modalità SOLO ACQUA CALDA (Estate)?\n\nIl riscaldamento dei pavimenti resterà spento e verrà scaldata solo l'acqua sanitaria a ${dC} °C.`,
+      coldWarning,
       "home_targets"
     );
   });
@@ -2426,9 +2431,25 @@ function renderHomeTab() {
   if (pillComfort) pillComfort.textContent = isComfort ? "● ATTIVO ORA" : "SPENTO";
   if (pillAway) pillAway.textContent = isAway ? "● ATTIVO ORA" : "SPENTO";
   if (pillSummer) pillSummer.textContent = isSummer ? "● ATTIVO ORA" : "SPENTO";
-  if (lblComfort) lblComfort.textContent = isComfort ? "✅ RISCALDAMENTO ATTIVO ORA" : "ACCENDI RISCALDAMENTO CASA";
-  if (lblAway) lblAway.textContent = isAway ? "✅ CASA VUOTA ATTIVA ORA" : "ATTIVA CASA VUOTA (ANTIGELO)";
-  if (lblSummer) lblSummer.textContent = isSummer ? "✅ SOLO ACQUA CALDA ATTIVO ORA" : "ATTIVA SOLO ACQUA CALDA";
+  if (lblComfort) lblComfort.textContent = isComfort ? "✓ RISCALDAMENTO ATTIVO ORA" : "ACCENDI RISCALDAMENTO CASA";
+  if (lblAway) lblAway.textContent = isAway ? "✓ CASA VUOTA ATTIVA ORA" : "ATTIVA CASA VUOTA (ANTIGELO)";
+  if (lblSummer) lblSummer.textContent = isSummer ? "✓ SOLO ACQUA CALDA ATTIVO ORA" : "ATTIVA SOLO ACQUA CALDA";
+  document.querySelector("#btnHomeActivateComfort .home-cta-icon")?.style.setProperty("display", isComfort ? "none" : "inline");
+  document.querySelector("#btnHomeActivateAway .home-cta-icon")?.style.setProperty("display", isAway ? "none" : "inline");
+  document.querySelector("#btnHomeActivateSummer .home-cta-icon")?.style.setProperty("display", isSummer ? "none" : "inline");
+
+  const oatForWinterHint = (s && s.external_temp_c != null) ? Number(s.external_temp_c) : null;
+  const isWinterNow = !isSummer && oatForWinterHint != null && oatForWinterHint <= 12.0;
+  if (cardSummer) cardSummer.classList.toggle("is-winter-dimmed", isWinterNow);
+  const summerWarnEl = document.getElementById("homeSummerColdWarn");
+  if (summerWarnEl) {
+    if (isWinterNow) {
+      summerWarnEl.style.display = "inline-block";
+      summerWarnEl.textContent = `❄️ Fuori ci sono ${oatForWinterHint.toFixed(1)} °C: modalità non adatta all'inverno`;
+    } else {
+      summerWarnEl.style.display = "none";
+    }
+  }
 
   const phaseMap = {
     PREHEAT_BOOST: "Rampa veloce in corso",
