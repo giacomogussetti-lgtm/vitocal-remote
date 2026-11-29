@@ -5,10 +5,10 @@
   "cycle_started_utc": "2026-11-29T10:01:17.949707+00:00",
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-11-29T10:04:32.068420+00:00",
+  "last_eval_utc": "2026-11-29T10:05:51.456833+00:00",
   "last_action_utc": "2026-11-29T10:01:17.949707+00:00",
   "last_action_reason": "Avvio ciclo (Finestra Alto COP): Target Acqua 24.4°C (SP=13°C). Setpoint BTicino aggiornato con successo a 18.0 °C (modalità: manual) | Comando Temperatura Ridotta inviato con successo (13.0 °C). Sincronizzazione cloud Viessmann in corso (lettura temporanea: 12 °C). | Modalità PdC 'dhwAndHeating' inviata con successo. Sincronizzazione cloud in corso (letta: standby).",
-  "indoor_slope_c_per_h": -0.107,
+  "indoor_slope_c_per_h": -0.108,
   "calculated_target_lwt_c": 24.4,
   "calculated_pdc_setpoint_c": 13,
   "target_pdc_setpoint_c": 13,
@@ -22,10 +22,28 @@
   "heating_rod_delta_s": 0,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-11-29T10:04:32.068420+00:00",
+  "last_grundfos_run_utc": "2026-11-29T10:05:51.456833+00:00",
   "last_anti_seize_utc": null,
   "error_counter_d6": 0,
   "recent_wo1c_events": [
+    {
+      "ts": "2026-11-29T11:07:55.000Z",
+      "actor": "Compressore",
+      "desc": "Compressore ON",
+      "info_s": 362
+    },
+    {
+      "ts": "2026-11-29T11:05:55.000Z",
+      "actor": "PRIMAERQUELLE1",
+      "desc": "Stato=100",
+      "info_s": 120
+    },
+    {
+      "ts": "2026-11-29T11:05:55.000Z",
+      "actor": "Circolatore P1",
+      "desc": "Pompa P1 -> 100%",
+      "info_s": 120
+    },
     {
       "ts": "2026-11-28T14:08:03.000Z",
       "actor": "Circolatore P1",
@@ -37,24 +55,6 @@
       "actor": "Circolatore P1",
       "desc": "Pompa P1 -> 100%",
       "info_s": 117
-    },
-    {
-      "ts": "2026-11-28T14:06:04.000Z",
-      "actor": "Compressore",
-      "desc": "Arresto / Pausa Compressore",
-      "info_s": 180
-    },
-    {
-      "ts": "2026-11-28T13:05:25.000Z",
-      "actor": "Valvola 4-Vie Defrost",
-      "desc": "Fine Defrost -> Riscald.",
-      "info_s": 0
-    },
-    {
-      "ts": "2026-11-28T13:01:21.000Z",
-      "actor": "Valvola 4-Vie Defrost",
-      "desc": "Inversione Defrost ON",
-      "info_s": 900
     }
   ],
   "active_window_start_local": "11:00",
@@ -71,7 +71,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "29/11 11:04",
+    "evaluated_local": "29/11 11:05",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": true,
@@ -80,7 +80,7 @@
     "committed_window_end": "16:00",
     "in_window_now": true,
     "next_target_day": "today",
-    "remaining_window_min": 296,
+    "remaining_window_min": 295,
     "next_hour_cop_net": 4.13,
     "next_hour_label": "Oggi 11:00",
     "today_window": {
@@ -127,8 +127,8 @@
       "end_tin_c": 6.03,
       "hours_simulated": 23.9,
       "target_local": "30/11 11:00",
-      "first_below_tmin_local": "29/11 12:04",
-      "first_below_safe_local": "29/11 14:04"
+      "first_below_tmin_local": "29/11 12:05",
+      "first_below_safe_local": "29/11 14:05"
     },
     "short_cycle_action": "normal",
     "extended_end_hhmm": null,
@@ -136,7 +136,7 @@
     "prearm_reason": null,
     "defer_recommended": false,
     "defer_reason": null,
-    "decision_summary": "☀️ In finestra COP attiva (11:00–16:00, restano 296m)",
+    "decision_summary": "☀️ In finestra COP attiva (11:00–16:00, restano 295m)",
     "decision_trace": [
       "Finestra Oggi: 11:00–16:00 🔒 (COP netto stimato 4.27, OAT +2.3°C, RH 78%, Brina MEDIO, allineata a statica).",
       "Finestra Domani: 11:00–16:00 (COP netto 3.95, OAT +1.4°C, RH 87%, Brina MEDIO).",
@@ -163,20 +163,13 @@
   },
   "api_usage": {
     "date_utc": "2026-11-29",
-    "viessmann_reads": 116,
+    "viessmann_reads": 118,
     "viessmann_writes": 3,
-    "bticino_reads": 109,
+    "bticino_reads": 111,
     "bticino_writes": 1,
     "cronjob_patches": 2,
-    "github_runs": 56,
+    "github_runs": 57,
     "recent_events": [
-      {
-        "ts": "2026-11-28T10:05:42.707816+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-11-28T10:06:32.991461+00:00",
         "lbl": "telemetry_poll",
@@ -2281,6 +2274,13 @@
       },
       {
         "ts": "2026-11-29T10:04:32.065333+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
+      },
+      {
+        "ts": "2026-11-29T10:05:51.454373+00:00",
         "lbl": "telemetry_poll",
         "vr": 2,
         "br": 2,
