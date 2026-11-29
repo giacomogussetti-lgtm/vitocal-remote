@@ -255,9 +255,9 @@ vitocal remote/
 ├── avvia_app_mobile.bat                          # Launcher server mobile Android doppio-clic
 ├── test_bench.py                                 # Banchetto prova interattivo CLI
 ├── web/                                          # Frontend Web & PWA per Smartphone Android
-│   ├── index.html                                # Layout mobile SCADA con 5 Tab (Sinottico, Comandi, Grafici, Analisi, Sonde/Sync)
+│   ├── index.html                                # Layout mobile SCADA con 6 Tab (Casa, Impianto, Grafici, Comandi, Analisi, Sonde)
 │   ├── manifest.json                             # Manifest per installazione nativa Android
-│   ├── sw.js                                     # Service Worker per caching e offline (`vitocal-remote-v9`)
+│   ├── sw.js                                     # Service Worker per caching e offline (`vitocal-remote-v25`)
 │   ├── css/styles.css                            # Tema SCADA scuro industriale per schermi touch
 │   ├── icons/                                    # Icone 192px e 512px per Android
 │   └── js/
@@ -308,8 +308,12 @@ vitocal remote/
 Se l'utente apre una nuova chat (specialmente in un nuovo giorno) e chiede di continuare o analizzare l'impianto:
 1. Leggi questo `AGENTS.md`, `PROJECT_STATUS.md`, `.agents/rules/thermodynamic-rigor-and-telemetry-audit.md` e `.agents/skills/vitocal-thermodynamic-tuning/SKILL.md`.
 2. **PRIMA di proporre o commentare strategie**: esegui `git pull --rebase origin main`, `python scripts/audit_strategy.py --hours 168` e `python scripts/thermal_model.py --write`.
-3. **Audit Strategia, Modello Matematico & Modalità Core Solido (`v24`)**:
-   - **Perché in `v24` il Core Solido usa parametri fissi (`adaptive_model_apply_targets = false`)**: dai log fino al `28/11` è emerso che combinare finestra mattutina (`09:00`), `predictive_prearm_enabled = True`, `min_target_lwt_c` basse e ritocchi curva in corsa generava partenze anticipate e oscillazioni. Il Core Solido `v24` fissa quindi finestra `>= 11:00`, avvio solo a `T_casa <= T_min`, `Target LWT 24.5–26.5 °C` (`ΔT 17.0 K`), nessun ping-pong curva in marcia e buffer orologio WO1C `+10 min`; tutti i moduli avanzati restano comunque attivabili e tunabili dall'utente in `Comandi`.
+3. **Audit Strategia, Modello Matematico, Modalità Core `v24–v25` & Comfort H24 (`v25`)**:
+   - **Audit 29/11/2026 & Fix `ap_cold_drop_lift`**: verificato sui log reali del 29/11 (`11:04–14:44`) che: (a) il contatore interno defrost WO1C (`~46.0 ± 1.0 min` cumulativi di compressore freddo) persiste anche tra spegnimenti notturni (spiegando il defrost dopo `6 min` alle `11:12`); (b) zero stacchi `7209` in 3h40m; (c) il salto a `25.4 °C` delle `12:32` era causato da `ap_cold_drop_lift`, ora corretto (scatta solo a `live_lwt < min_target_lwt_c - 0.8` e preferisce `Shift +1` a `SP +1`), portando il pavimento Core Casa Vuota a `min_target_lwt_c = 24.0 °C`, `target_lwt_delta_k = 16.5 K`.
+   - **Modalità Comfort H24 (`comfort_home`), Estate Solo ACS (`summer_dhw`), Quota Guard & Tab `🏠 Casa` (`v25`)**:
+     * **`comfort_home`**: controllo continuo H24 su curva `Slope = 0.6` in 3 fasi (`PREHEAT_BOOST` fino a `39 °C` max `40 °C`, `APPROACH` dolce, `MAINTAIN` con `Shift -5 K` + auto-trim lento `±1 K` cooldown `180 min`, `OVERHEAT_PAUSE` a `≥ target + 1.8 °C`). Il BTicino opera da relè puro ON/OFF a `26.0 °C` (`1440 min` fail-safe, rinnovo `12h`, e ripristino immediato al tick successivo se toccato a muro). Polling dinamico: `3 min` per le prime `5h`, poi `5 min` H24, protetto da **Quota Guard anti-429** (`≥1150 -> ≥5m`, `≥1300 -> ≥10m`).
+     * **`summer_dhw`** & **Hardening `autopilot_activate_away`**: `summer_dhw` imposta `mode="dhw"` (`45 °C`, BTicino `hg`, cron `15m`); al rientro in `away_antifrost`, `autopilot_activate_away` resetta sempre anche `dhw=10 °C`, `Shift=0`, `SP=12 °C`.
+     * **PWA `v25`**: nuova tab principale `🏠 Casa` a prova di genitori (tastoni giganti, stepper `T_casa` `21.0 °C` e `ACS` `45 °C`, banner invio bloccante, stima ETA riscaldamento e avanzamento `%`) + pillola live Quote API sempre visibile nell'header (`⚡ X/1450 · Ym`).
    - **Cosa verificare OGNI nuovo giorno sui log reali**: (a) esaminare sempre la sezione `AUDIT INDICATORE ANTI-STACCO WO1C (7209 / 7203)` di `audit_strategy.py` (`SatMax %`, `% tempo 🟢/🟡/🔴`, margini Testa/Fondo ed eventuali near-miss `≥ 82%`) confermando che la casa assorba la potenza minima dell'inverter (`38–42%`) senza stacchi `7209`; (b) che `LWT_min` in defrost resti `≥ 12.0 °C` con `heatingRod = +0s`; (c) escludere eventuali blackout cloud (`viessmann_ok = False` / `mark_frozen_blackout_samples`) dai confronti COP/defrost. Se dai dati emerge che l'impianto andava meglio prima di qualsiasi modifica, **dichiararlo apertamente e fare rollback immediato**.
 4. Verifica che i connettori `api/viessmann.py` e `api/bticino.py` siano integri e mantieni sempre sincronizzati codice, `AGENTS.md` e `PROJECT_STATUS.md`.
 5. Se l'utente vuole avviare l'app desktop o mobile locale: `avvia_gestionale.bat` / `avvia_app_mobile.bat` (`python web_server.py`).

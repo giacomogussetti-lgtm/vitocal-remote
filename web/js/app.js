@@ -95,6 +95,8 @@ function initNavigation() {
           if (typeof renderApiQuotaMonitor === "function") renderApiQuotaMonitor();
         } else if (tabId === "tab-synoptic" && state.latestSample) {
           renderSynoptic(state.latestSample);
+        } else if (tabId === "tab-home") {
+          if (typeof renderHomeTab === "function") renderHomeTab();
         }
       }
     });
@@ -360,6 +362,11 @@ function initSettingsModal() {
   if (openBtn && openBtn.dataset.bound !== "1") {
     openBtn.dataset.bound = "1";
     openBtn.addEventListener("click", openFn);
+  }
+  const quotaPillBtn = document.getElementById("btnHeaderApiQuota");
+  if (quotaPillBtn && quotaPillBtn.dataset.bound !== "1") {
+    quotaPillBtn.dataset.bound = "1";
+    quotaPillBtn.addEventListener("click", openFn);
   }
   if (closeBtn && closeBtn.dataset.bound !== "1") {
     closeBtn.dataset.bound = "1";
@@ -708,9 +715,12 @@ function updateUI() {
   // 7. Update Analytics (X-Hours Period)
   updateAnalyticsUI(state.analyticsHours || 24);
 
-  // 8. Sync Bidirectional Commands Controls
+  // 8. Sync Bidirectional Commands Controls & Home Tab
   if (typeof syncCommandsFromTelemetry === "function") {
     syncCommandsFromTelemetry(s);
+  }
+  if (typeof renderHomeTab === "function") {
+    renderHomeTab();
   }
   if (typeof renderApiQuotaMonitor === "function") {
     renderApiQuotaMonitor();

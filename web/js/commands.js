@@ -118,6 +118,7 @@ function initCommandsUI() {
   bindCommandButtons();
   bindAutopilotButtons();
   bindConfirmModal();
+  initHomeTabUI();
   updateCommandsTransportUI();
   updateCronQuotaPreview();
   renderApiQuotaMonitor();
@@ -968,16 +969,39 @@ function setReceiptBanner(statusClass, text) {
 
 function clearDirtyFlag(dirtyKey) {
   if (!dirtyKey) return;
+  if (dirtyKey === "home_targets") {
+    homeTabState.userEdited = false;
+    return;
+  }
   if (dirtyKey === "all") {
     cmdState.dirty = { mode: false, curve: false, temps: false, bticino: false };
+    homeTabState.userEdited = false;
   } else if (dirtyKey in cmdState.dirty) {
     cmdState.dirty[dirtyKey] = false;
   }
   updateCommandLeds();
 }
 
+function setHomePendingState(isPending, text) {
+  const banner = document.getElementById("homePendingBanner");
+  const textEl = document.getElementById("homePendingText");
+  if (banner) banner.style.display = isPending ? "flex" : "none";
+  if (textEl && text) textEl.textContent = text;
+  for (const id of [
+    "btnHomeActivateComfort",
+    "btnHomeActivateAway",
+    "btnHomeActivateSummer",
+    "btnHomeApplyTargets",
+    "btnHomeDhwBoost",
+  ]) {
+    const btn = document.getElementById(id);
+    if (btn) btn.disabled = Boolean(isPending);
+  }
+}
+
 async function executeCommandAction({ command, params, dirtyKey, forceCloud }) {
   cmdState.isSending = true;
+  setHomePendingState(true, "Invio comando alla caldaia in corso (~35 sec)... Attendi conferma.");
 
   if (state.backendConnected && !forceCloud) {
     setReceiptBanner("pending", `⏳ Invio comando '${command}' tramite server locale...`);
@@ -1007,6 +1031,7 @@ async function executeCommandAction({ command, params, dirtyKey, forceCloud }) {
       showToast(`❌ Errore rete: ${e.message}`);
     } finally {
       cmdState.isSending = false;
+      setHomePendingState(false);
     }
     return;
   }
@@ -1038,8 +1063,9 @@ async function executeCommandAction({ command, params, dirtyKey, forceCloud }) {
       throw new Error(`HTTP ${res.status}: ${errJson.message || "Verifica token (permesso Actions/Workflow)"}`);
     }
 
-    showToast("🚀 Comando inviato al cloud! Attendo conferma dall'impianto (~25s)...");
+    showToast("🚀 Comando inviato al cloud! Attendo conferma dall'impianto (~35s)...");
     setReceiptBanner("pending", `🚀 Ordine '${command}' preso in carico dal runner GitHub. Attendo esito...`);
+    setHomePendingState(true, "⏳ La caldaia sta ricevendo il comando (~30 sec)... Attendi conferma.");
 
     const receipt = await pollCommandReceipt(dispatchAtMs);
     if (receipt) {
@@ -1061,6 +1087,7 @@ async function executeCommandAction({ command, params, dirtyKey, forceCloud }) {
     showToast(`❌ ${e.message}`);
   } finally {
     cmdState.isSending = false;
+    setHomePendingState(false);
   }
 }
 
@@ -1106,7 +1133,7 @@ function readAutopilotFormValues() {
     t_max_c: parseFloat(document.getElementById("apTMax").value),
     t_emergency_c: parseFloat(document.getElementById("apTEmergency").value),
     target_lwt_delta_k: parseFloat(document.getElementById("apDeltaLwt").value),
-    min_target_lwt_c: parseFloat(document.getElementById("apMinLwt")?.value || "24.5"),
+    min_target_lwt_c: parseFloat(document.getElementById("apMinLwt")?.value || "24.0"),
     max_target_lwt_c: parseFloat(document.getElementById("apMaxLwt")?.value || "26.5"),
     max_cycle_minutes: parseInt(document.getElementById("apMaxCycle").value, 10),
     puffer_drain_minutes: parseInt(document.getElementById("apDrainMin").value, 10),
@@ -1126,6 +1153,14 @@ function readAutopilotFormValues() {
     cron_idle_minutes: clampInt(document.getElementById("apCronIdle")?.value, 1, 60, 15),
     cron_armed_minutes: clampInt(document.getElementById("apCronArmed")?.value, 1, 30, 5),
     cron_active_minutes: clampInt(document.getElementById("apCronActive")?.value, 1, 15, 1),
+    cron_comfort_startup_minutes: clampInt(document.getElementById("apCronComfortStartup")?.value, 1, 15, 3),
+    comfort_startup_hours: clampInt(document.getElementById("apComfortStartupHours")?.value, 1, 12, 5),
+    cron_comfort_steady_minutes: clampInt(document.getElementById("apCronComfortSteady")?.value, 2, 30, 5),
+    cron_summer_minutes: clampInt(document.getElementById("apCronSummer")?.value, 5, 60, 15),
+    comfort_boost_lwt_c: parseFloat(document.getElementById("apComfortBoostLwt")?.value || "39.0"),
+    comfort_base_shift_k: clampInt(document.getElementById("apComfortBaseShift")?.value, -10, 5, -5),
+    comfort_trim_cooldown_minutes: clampInt(document.getElementById("apComfortTrimCooldown")?.value, 60, 480, 180),
+    comfort_bticino_force_on_temp_c: parseFloat(document.getElementById("apComfortBticinoForce")?.value || "26.0"),
     soft_curve_tuning_enabled: Boolean(document.getElementById("apSoftCurveTuning")?.checked),
     adaptive_model_enabled: Boolean(document.getElementById("apAdaptiveModelEnabled")?.checked),
     adaptive_model_apply_targets: Boolean(document.getElementById("apAdaptiveModelApply")?.checked),
@@ -1153,12 +1188,14 @@ function updateCronQuotaPreview() {
   const el = document.getElementById("apCronQuotaPreview");
   if (!el) return;
   const idleMin = clampInt(document.getElementById("apCronIdle")?.value, 1, 60, 15);
-  const actMin = clampInt(document.getElementById("apCronActive")?.value, 1, 15, 2);
+  const actMin = clampInt(document.getElementById("apCronActive")?.value, 1, 15, 1);
+  const cStartMin = clampInt(document.getElementById("apCronComfortStartup")?.value, 1, 15, 3);
+  const cSteadyMin = clampInt(document.getElementById("apCronComfortSteady")?.value, 2, 30, 5);
   const idleCalls24 = Math.round((1440 / idleMin) * 2);
-  const actCalls24 = Math.round((1440 / actMin) * 2);
-  const pctIdle = ((idleCalls24 / 1450) * 100).toFixed(0);
-  const warn = idleCalls24 > 1100;
-  el.textContent = `Stima polling Viessmann: ~${idleCalls24}/24h in IDLE (${pctIdle}% quota) · max ~${actCalls24}/24h se attivo h24 (limite 1.450/24h)`;
+  const comfortCalls24 = Math.round((1440 / cSteadyMin) * 2);
+  const pctComfort = ((comfortCalls24 / 1450) * 100).toFixed(0);
+  const warn = comfortCalls24 > 1100;
+  el.textContent = `Stima polling Viessmann: ~${idleCalls24}/24h Casa Vuota IDLE · ~${comfortCalls24}/24h Comfort H24 (${pctComfort}% quota, avvio ${cStartMin}m → regime ${cSteadyMin}m · max ${actMin}m) · Quota Guard auto >1150`;
   el.style.color = warn ? "#fbbf24" : "#bae6fd";
 }
 
@@ -1181,7 +1218,7 @@ function bindAutopilotButtons() {
     });
   }
 
-  for (const id of ["apCronIdle", "apCronArmed", "apCronActive"]) {
+  for (const id of ["apCronIdle", "apCronArmed", "apCronActive", "apCronComfortStartup", "apCronComfortSteady", "apCronSummer"]) {
     const inp = document.getElementById(id);
     if (inp) inp.addEventListener("input", updateCronQuotaPreview);
   }
@@ -1342,13 +1379,21 @@ function renderAutopilotUI(cfg, st) {
 
   const synBanner = document.getElementById("autopilotSynopticBanner");
   const synText = document.getElementById("autopilotSynopticText");
+  const cfgMode = String(cfg.mode || "away_antifrost");
   if (synBanner && synText) {
     synBanner.classList.toggle("active", enabled);
     synBanner.classList.toggle("inactive", !enabled);
-    if (enabled) {
-      synText.textContent = `🛡️ AUTOPILOTA FULL-AUTO: ATTIVO (${stateCode} • Avvio ≤ ${tMin} °C)`;
+    if (!enabled) {
+      synText.textContent = "🤖 AUTOPILOTA: DISATTIVATO (Tocca per attivare)";
+    } else if (cfgMode === "comfort_home") {
+      const cT = cfg.comfort_target_temp_c != null ? Number(cfg.comfort_target_temp_c).toFixed(1) : "21.0";
+      const cD = cfg.comfort_dhw_temp_c != null ? Math.round(Number(cfg.comfort_dhw_temp_c)) : 45;
+      synText.textContent = `🔥 COMFORT CASA H24 ATTIVO (Target ${cT}°C · ACS ${cD}°C · ${st.comfort_phase || stateCode})`;
+    } else if (cfgMode === "summer_dhw") {
+      const sD = cfg.summer_dhw_temp_c != null ? Math.round(Number(cfg.summer_dhw_temp_c)) : 45;
+      synText.textContent = `☀️ ESTATE SOLO ACQUA CALDA ATTIVO (ACS ${sD}°C · Risc. OFF)`;
     } else {
-      synText.textContent = "🤖 AUTOPILOTA: DISATTIVATO (Tocca per attivare Custodia Montagna)";
+      synText.textContent = `🛡️ AUTOPILOTA FULL-AUTO: ATTIVO (${stateCode} • Avvio ≤ ${tMin} °C)`;
     }
   }
 
@@ -1378,6 +1423,14 @@ function renderAutopilotUI(cfg, st) {
       apCronIdle: cfg.cron_idle_minutes,
       apCronArmed: cfg.cron_armed_minutes,
       apCronActive: cfg.cron_active_minutes,
+      apCronComfortStartup: cfg.cron_comfort_startup_minutes,
+      apComfortStartupHours: cfg.comfort_startup_hours,
+      apCronComfortSteady: cfg.cron_comfort_steady_minutes,
+      apCronSummer: cfg.cron_summer_minutes,
+      apComfortBoostLwt: cfg.comfort_boost_lwt_c,
+      apComfortBaseShift: cfg.comfort_base_shift_k,
+      apComfortTrimCooldown: cfg.comfort_trim_cooldown_minutes,
+      apComfortBticinoForce: cfg.comfort_bticino_force_on_temp_c,
       apWeatherSearchStart: cfg.weather_search_start,
       apWeatherSearchEnd: cfg.weather_search_end,
       apWeatherWindowHours: cfg.weather_window_hours,
@@ -1445,11 +1498,14 @@ function renderAutopilotUI(cfg, st) {
     }
   }
 
-  // Refresh Synoptic & Sonde so Real Water Target / Real Room Target & WO1C logbook reflect live Autopilot config/state
+  // Refresh Synoptic, Home Tab & Sonde so Real Water Target / Real Room Target & WO1C logbook reflect live Autopilot config/state
   if (typeof state !== "undefined" && state.latestSample) {
     if (typeof renderSynoptic === "function") renderSynoptic(state.latestSample);
     if (typeof updateSynopticQuickCards === "function") updateSynopticQuickCards(state.latestSample);
     if (typeof renderDetailedSondeList === "function") renderDetailedSondeList(state.latestSample);
+  }
+  if (typeof renderHomeTab === "function") {
+    renderHomeTab();
   }
   renderApiQuotaMonitor();
 }
@@ -1909,14 +1965,323 @@ function renderApiQuotaMonitor() {
   if (compactBody) compactBody.innerHTML = html;
   if (detailedBody) detailedBody.innerHTML = html;
 
-  const badgeText = `Viessmann ${vPct.toFixed(0)}% · Cron ${q.curCronMin}m`;
+  const st = cmdState.lastAutopilotState || {};
+  const qGuard = Boolean(st.quota_guard_active);
+  const guardTag = qGuard ? " · 🛡️Guard" : "";
+  const badgeText = `Viessmann ${vPct.toFixed(0)}% · Cron ${q.curCronMin}m${guardTag}`;
   const b1 = document.getElementById("apiQuotaBadgeCompact");
   const b2 = document.getElementById("apiQuotaBadgeDetailed");
   if (b1) b1.textContent = badgeText;
   if (b2) b2.textContent = badgeText;
+
+  const hdrPill = document.getElementById("btnHeaderApiQuota");
+  const hdrText = document.getElementById("headerApiQuotaText");
+  if (hdrPill && hdrText) {
+    hdrText.textContent = `⚡ ${q.vTotal24}/${q.vLimit24} · ${q.curCronMin}m`;
+    hdrPill.classList.remove("quota-ok", "quota-warn", "quota-crit");
+    if (vPct >= 80) hdrPill.classList.add("quota-crit");
+    else if (vPct >= 55 || qGuard) hdrPill.classList.add("quota-warn");
+    else hdrPill.classList.add("quota-ok");
+  }
 }
 
 window.renderApiQuotaMonitor = renderApiQuotaMonitor;
+
+const homeTabState = {
+  targetTempC: 21.0,
+  dhwTempC: 45,
+  userEdited: false,
+  initialized: false,
+};
+
+function computeComfortWarmupEtaClient(tInC, targetTempC, oatC, boostLwtC, dhwTempC, dhwTargetC, startTempC) {
+  const tNow = tInC != null && !isNaN(tInC) ? Number(tInC) : 8.0;
+  const tTgt = Number(targetTempC || 21.0);
+  const arrivalT = tTgt - 0.3;
+  if (tNow >= arrivalT) {
+    return { atTarget: true, hoursMin: 0, hoursMax: 0, progressPct: 100 };
+  }
+  const oat = oatC != null && !isNaN(oatC) ? Number(oatC) : 2.0;
+  const pMax = Math.max(5.5, Math.min(10.5, 8.2 + 0.35 * oat));
+  const hTot = 0.210;
+  const kRad = 0.44;
+  const dhwRemInit = (dhwTempC != null && Number(dhwTempC) < Number(dhwTargetC || 45) - 10) ? 9.0 : 0.0;
+  const lwtMaint = Math.max(
+    tTgt + (hTot * Math.max(0, tTgt - oat)) / kRad + 1.8,
+    tTgt + 0.6 * 1.83 * Math.pow(Math.max(1.0, tTgt - oat), 0.8)
+  );
+  const boostCap = Math.min(40.0, Math.max(32.0, Number(boostLwtC || 39.0)));
+
+  const sim = (cEff) => {
+    let t = tNow;
+    let h = 0.0;
+    const dt = 0.25;
+    let dhwRem = dhwRemInit;
+    while (t < arrivalT && h < 120.0) {
+      if (dhwRem > 0) {
+        const qD = Math.min(dhwRem, pMax * dt);
+        dhwRem -= qD;
+      } else {
+        const gap = tTgt - t;
+        let lwt = lwtMaint;
+        if (gap > 1.5) {
+          lwt = Math.max(lwtMaint, Math.min(boostCap, Math.max(34.0, t + 24.0)));
+        } else {
+          const frac = Math.max(0, Math.min(1, (gap - 0.3) / 1.2));
+          lwt = lwtMaint + frac * Math.max(0, boostCap - lwtMaint);
+        }
+        const qFl = Math.max(0, kRad * ((lwt - 1.8) - t));
+        const qDel = Math.min(pMax, qFl);
+        const qLoss = hTot * (t - oat);
+        t += ((qDel - qLoss) * dt) / cEff;
+      }
+      h += dt;
+    }
+    return h;
+  };
+
+  const hMin = sim(23.5);
+  const hMax = Math.max(hMin, sim(29.0));
+  const baseT = startTempC != null && !isNaN(startTempC) ? Number(startTempC) : tNow;
+  const denom = Math.max(0.5, arrivalT - baseT);
+  const pct = Math.max(0, Math.min(99, Math.round((100 * (tNow - baseT)) / denom)));
+  return { atTarget: false, hoursMin: hMin, hoursMax: hMax, progressPct: pct };
+}
+
+function fmtEtaReadyDate(hoursFromNow) {
+  const d = new Date(Date.now() + hoursFromNow * 3600 * 1000);
+  const days = ["Dom", "Lun", "Mar", "Mer", "Gio", "Ven", "Sab"];
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return `${days[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1} ${hh}:${mm}`;
+}
+
+function initHomeTabUI() {
+  if (homeTabState.initialized) return;
+  homeTabState.initialized = true;
+
+  const stepRoom = (delta) => {
+    homeTabState.targetTempC = Math.max(16.0, Math.min(24.0, Number((homeTabState.targetTempC + delta).toFixed(1))));
+    homeTabState.userEdited = true;
+    renderHomeTab();
+  };
+  const stepDhw = (delta) => {
+    homeTabState.dhwTempC = Math.max(40, Math.min(52, Math.round(homeTabState.dhwTempC + delta)));
+    homeTabState.userEdited = true;
+    renderHomeTab();
+  };
+
+  document.getElementById("btnHomeTempMinus")?.addEventListener("click", () => stepRoom(-0.5));
+  document.getElementById("btnHomeTempPlus")?.addEventListener("click", () => stepRoom(0.5));
+  document.getElementById("btnHomeDhwMinus")?.addEventListener("click", () => stepDhw(-1));
+  document.getElementById("btnHomeDhwPlus")?.addEventListener("click", () => stepDhw(1));
+
+  document.getElementById("btnHomeActivateComfort")?.addEventListener("click", () => {
+    const tC = homeTabState.targetTempC;
+    const dC = homeTabState.dhwTempC;
+    const cfg = cmdState.lastAutopilotConfig || {};
+    const alreadyOn = Boolean(cfg.enabled) && cfg.mode === "comfort_home";
+    const msg = alreadyOn
+      ? `Il Riscaldamento Casa è già attivo. Vuoi applicare Casa a ${tC.toFixed(1)} °C e Acqua Calda a ${dC} °C?`
+      : `Accendere il RISCALDAMENTO CASA in automatico?\n\nLa caldaia scalderà casa fino a ${tC.toFixed(1)} °C e l'acqua calda sanitaria a ${dC} °C, lavorando H24 al massimo risparmio.`;
+    requestCommandConfirm(
+      "autopilot_activate_comfort",
+      { comfort_target_temp_c: tC, comfort_dhw_temp_c: dC },
+      msg,
+      "home_targets"
+    );
+  });
+
+  document.getElementById("btnHomeApplyTargets")?.addEventListener("click", () => {
+    const tC = homeTabState.targetTempC;
+    const dC = homeTabState.dhwTempC;
+    requestCommandConfirm(
+      "autopilot_update_comfort_targets",
+      { comfort_target_temp_c: tC, comfort_dhw_temp_c: dC },
+      `Impostare la nuova temperatura desiderata?\n\n🏠 Casa: ${tC.toFixed(1)} °C\n🚿 Acqua Calda: ${dC} °C`,
+      "home_targets"
+    );
+  });
+
+  document.getElementById("btnHomeDhwBoost")?.addEventListener("click", () => {
+    requestCommandConfirm(
+      "viessmann_dhw_boost",
+      { active: true },
+      "Avviare una carica rapida extra dell'acqua calda (per più docce di fila)?",
+      null
+    );
+  });
+
+  document.getElementById("btnHomeActivateAway")?.addEventListener("click", () => {
+    const vals = readAutopilotFormValues();
+    requestCommandConfirm(
+      "autopilot_activate_away",
+      vals,
+      "Attivare AUTOPILOTA CASA VUOTA?\n\nIl riscaldamento verrà spento al minimo per proteggere la casa dal gelo (acqua calda a 10 °C, consumo minimo).",
+      "home_targets"
+    );
+  });
+
+  document.getElementById("btnHomeActivateSummer")?.addEventListener("click", () => {
+    const dC = homeTabState.dhwTempC;
+    requestCommandConfirm(
+      "autopilot_activate_summer",
+      { summer_dhw_temp_c: dC },
+      `Attivare modalità SOLO ACQUA CALDA (Estate)?\n\nIl riscaldamento dei pavimenti resterà spento e verrà scaldata solo l'acqua sanitaria a ${dC} °C.`,
+      "home_targets"
+    );
+  });
+}
+
+function renderHomeTab() {
+  const s = (typeof state !== "undefined" && state.latestSample) ? state.latestSample : null;
+  const cfg = cmdState.lastAutopilotConfig || {};
+  const st = cmdState.lastAutopilotState || {};
+
+  const cfgTarget = cfg.comfort_target_temp_c != null ? Number(cfg.comfort_target_temp_c) : 21.0;
+  const cfgDhw = cfg.comfort_dhw_temp_c != null ? Math.round(Number(cfg.comfort_dhw_temp_c)) : 45;
+  if (!homeTabState.userEdited) {
+    homeTabState.targetTempC = cfgTarget;
+    homeTabState.dhwTempC = cfgDhw;
+  }
+
+  // Big Temperatures
+  const tinEl = document.getElementById("homeIndoorTemp");
+  const oatEl = document.getElementById("homeOutdoorTemp");
+  const dhwEl = document.getElementById("homeDhwTemp");
+  if (tinEl) tinEl.textContent = (s && s.indoor_temp_bticino_c != null) ? `${Number(s.indoor_temp_bticino_c).toFixed(1)}°C` : "--.-°C";
+  if (oatEl) oatEl.textContent = (s && s.external_temp_c != null) ? `${Number(s.external_temp_c).toFixed(1)}°C` : "--.-°C";
+  if (dhwEl) dhwEl.textContent = (s && s.dhw_storage_temp_c != null) ? `${Math.round(Number(s.dhw_storage_temp_c))}°C` : "--°C";
+
+  // Steppers display
+  const tValEl = document.getElementById("homeTargetTempVal");
+  const dValEl = document.getElementById("homeDhwTempVal");
+  if (tValEl) tValEl.textContent = `${homeTabState.targetTempC.toFixed(1)} °C`;
+  if (dValEl) dValEl.textContent = `${homeTabState.dhwTempC} °C`;
+
+  // Active mode state
+  const enabled = Boolean(cfg.enabled);
+  const mode = enabled ? String(cfg.mode || st.active_mode_profile || "away_antifrost") : "disabled";
+  const isComfort = enabled && mode === "comfort_home";
+  const isSummer = enabled && mode === "summer_dhw";
+  const isAway = enabled && mode === "away_antifrost";
+
+  const cardComfort = document.getElementById("cardHomeComfort");
+  const cardAway = document.getElementById("cardHomeAway");
+  const cardSummer = document.getElementById("cardHomeSummer");
+  const pillComfort = document.getElementById("homeComfortPill");
+  const pillAway = document.getElementById("homeAwayPill");
+  const pillSummer = document.getElementById("homeSummerPill");
+  const subComfort = document.getElementById("homeComfortSubtitle");
+
+  if (cardComfort) cardComfort.classList.toggle("is-active-comfort", isComfort);
+  if (cardAway) cardAway.classList.toggle("is-active-away", isAway);
+  if (cardSummer) cardSummer.classList.toggle("is-active-summer", isSummer);
+
+  if (pillComfort) pillComfort.textContent = isComfort ? "✅ ATTIVO ORA" : "TOCCA PER ACCENDERE";
+  if (pillAway) pillAway.textContent = isAway ? "✅ ATTIVO ORA" : "TOCCA PER ATTIVARE";
+  if (pillSummer) pillSummer.textContent = isSummer ? "✅ ATTIVO ORA" : "TOCCA PER ATTIVARE";
+
+  const phaseMap = {
+    PREHEAT_BOOST: "Rampa veloce in corso",
+    APPROACH: "Avvicinamento dolce al target",
+    MAINTAIN: "Casa in temperatura (mantenimento)",
+    OVERHEAT_PAUSE: "In pausa (casa già calda)",
+  };
+  if (subComfort) {
+    subComfort.textContent = isComfort
+      ? `${phaseMap[st.comfort_phase] || "Riscaldamento attivo H24"} · Obiettivo ${cfgTarget.toFixed(1)} °C`
+      : "Scalda casa e acqua calda in automatico";
+  }
+
+  // Apply Targets button visibility (only when Comfort active and edited)
+  const btnApply = document.getElementById("btnHomeApplyTargets");
+  const targetsDirty = Math.abs(homeTabState.targetTempC - cfgTarget) >= 0.1 || Math.round(homeTabState.dhwTempC) !== cfgDhw;
+  if (btnApply) {
+    btnApply.style.display = (isComfort && targetsDirty) ? "block" : "none";
+  }
+  const btnBoost = document.getElementById("btnHomeDhwBoost");
+  if (btnBoost) {
+    btnBoost.style.display = (isComfort || isSummer) ? "inline-block" : "none";
+  }
+
+  // Status Badge & Subtitle
+  const badge = document.getElementById("homeModeStatusBadge");
+  const sub = document.getElementById("homeModeStatusSubtitle");
+  if (badge && sub) {
+    badge.classList.remove("is-comfort", "is-away", "is-summer");
+    if (isComfort) {
+      badge.classList.add("is-comfort");
+      badge.textContent = "🔥 RISCALDAMENTO CASA ATTIVO";
+      sub.textContent = `Obiettivo: Casa ${cfgTarget.toFixed(1)} °C · Acqua Calda ${cfgDhw} °C (${phaseMap[st.comfort_phase] || "H24 automatico"})`;
+    } else if (isSummer) {
+      badge.classList.add("is-summer");
+      badge.textContent = "☀️ MODALITÀ ESTATE — SOLO ACQUA CALDA";
+      sub.textContent = `Riscaldamento spento · Acqua sanitaria a ${Math.round(Number(cfg.summer_dhw_temp_c || 45))} °C`;
+    } else if (isAway) {
+      badge.classList.add("is-away");
+      const apSt = String(st.state || "IDLE");
+      badge.textContent = apSt === "HEATING_SYNC" ? "🛡️ CASA VUOTA — CICLO ANTIGELO IN CORSO" : "🛡️ CASA VUOTA — ANTIGELO ATTIVO";
+      sub.textContent = apSt === "HEATING_SYNC"
+        ? "La pompa di calore sta facendo una carica antigelo nelle ore più calde."
+        : `Casa protetta automaticamente al minimo consumo (avvio sotto ${Number(cfg.t_min_c || 7.5).toFixed(1)} °C).`;
+    } else {
+      badge.textContent = "⏸️ MODALITÀ MANUALE";
+      sub.textContent = "Premi uno dei tasti qui sotto per attivare la gestione automatica.";
+    }
+  }
+
+  // Warm-Up Estimate & Progress Card
+  const wTitle = document.getElementById("homeWarmupTitle");
+  const wPct = document.getElementById("homeWarmupPct");
+  const wBarWrap = document.getElementById("homeWarmupBarWrap");
+  const wBarFill = document.getElementById("homeWarmupBarFill");
+  const wText = document.getElementById("homeWarmupText");
+  if (wTitle && wText) {
+    const tInNow = (s && s.indoor_temp_bticino_c != null) ? Number(s.indoor_temp_bticino_c) : null;
+    const oatNow = (s && s.external_temp_c != null) ? Number(s.external_temp_c) : 2.0;
+    const dhwNow = (s && s.dhw_storage_temp_c != null) ? Number(s.dhw_storage_temp_c) : null;
+    const eta = computeComfortWarmupEtaClient(
+      tInNow,
+      homeTabState.targetTempC,
+      oatNow,
+      cfg.comfort_boost_lwt_c || 39.0,
+      dhwNow,
+      homeTabState.dhwTempC,
+      st.comfort_start_temp_c
+    );
+
+    if (eta.atTarget) {
+      wTitle.textContent = "✅ Casa in Temperatura";
+      if (wPct) wPct.style.display = isComfort ? "inline" : "none";
+      if (wPct) wPct.textContent = "100%";
+      if (wBarWrap) wBarWrap.style.display = isComfort ? "block" : "none";
+      if (wBarFill) wBarFill.style.width = "100%";
+      wText.textContent = `La casa è già a ${tInNow != null ? tInNow.toFixed(1) : "--"} °C (obiettivo ${homeTabState.targetTempC.toFixed(1)} °C). L'impianto regola l'acqua in automatico per mantenere il comfort al minimo consumo.`;
+    } else {
+      const hLo = Math.max(1, Math.round(eta.hoursMin));
+      const hHi = Math.max(hLo, Math.round(eta.hoursMax));
+      const rLo = fmtEtaReadyDate(eta.hoursMin);
+      const rHi = fmtEtaReadyDate(eta.hoursMax);
+      if (isComfort) {
+        wTitle.textContent = "🔥 Avanzamento Riscaldamento Casa";
+        if (wPct) { wPct.style.display = "inline"; wPct.textContent = `${eta.progressPct}%`; }
+        if (wBarWrap) wBarWrap.style.display = "block";
+        if (wBarFill) wBarFill.style.width = `${Math.max(4, eta.progressPct)}%`;
+        wText.innerHTML = `Da <strong>${tInNow != null ? tInNow.toFixed(1) : "--"} °C</strong> → <strong>${homeTabState.targetTempC.toFixed(1)} °C</strong>: mancano circa <strong>${hLo}–${hHi} ore</strong> (arrivo stimato: <strong>${rLo} – ${rHi}</strong>).`;
+      } else {
+        wTitle.textContent = "⏱️ Quanto ci vorrà a scaldare casa?";
+        if (wPct) wPct.style.display = "none";
+        if (wBarWrap) wBarWrap.style.display = "none";
+        const daysHint = hHi >= 36 ? ` (~${Math.round((hLo + hHi) / 48 * 10) / 10} giorni)` : "";
+        wText.innerHTML = `Partendo adesso da <strong>${tInNow != null ? tInNow.toFixed(1) : "--"} °C</strong> fino a <strong>${homeTabState.targetTempC.toFixed(1)} °C</strong> (con esterno ${oatNow.toFixed(1)} °C) servono circa <strong>${hLo}–${hHi} ore${daysHint}</strong>. Se accendi ora sarà calda tra <strong>${rLo}</strong> e <strong>${rHi}</strong>.`;
+      }
+    }
+  }
+}
+
+window.initHomeTabUI = initHomeTabUI;
+window.renderHomeTab = renderHomeTab;
 
 async function pollCommandReceipt(sinceMs) {
   for (let attempt = 0; attempt < 11; attempt++) {

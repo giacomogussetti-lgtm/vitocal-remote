@@ -1,15 +1,15 @@
 // Vitocal Remote - Service Worker for PWA Offline Caching
-const CACHE_NAME = 'vitocal-remote-v24';
+const CACHE_NAME = 'vitocal-remote-v25';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
-  './css/styles.css?v=24',
-  './js/app.js?v=24',
-  './js/synoptic.js?v=24',
-  './js/charts.js?v=24',
-  './js/analytics.js?v=24',
-  './js/commands.js?v=24',
-  './js/help.js?v=24',
+  './css/styles.css?v=25',
+  './js/app.js?v=25',
+  './js/synoptic.js?v=25',
+  './js/charts.js?v=25',
+  './js/analytics.js?v=25',
+  './js/commands.js?v=25',
+  './js/help.js?v=25',
   './js/chart.min.js',
   './js/chartjs-adapter-date-fns.bundle.min.js',
   './manifest.json',

@@ -257,6 +257,12 @@ const HELP_CATALOG = {
     impact: "Sulla Vitotronic WO1C lo stacco 7209 NON avviene sul solo picco di BUF se il ritorno EWT resta freddo sotto Target, ma scatta quando l'intero puffer si satura testa-fondo (BUF ≥ Target + 2.1..2.7 K E EWT ≥ Target − 0.2 K). Durante la pausa 7203 l'indicatore si trasforma automaticamente nel conto alla rovescia verso la riaccensione (BUF ≤ Target − 5.0 K), e durante il defrost mostra il margine di sicurezza BPHE (LWT ≥ 12 °C / BUF ≥ 17 °C).",
     tip: "Se in marcia vedi l'indicatore salire spesso sul giallo/rosso subito dopo uno sbrinamento con Mod > 65%, significa che il Target LWT è troppo basso per assorbire il picco di recupero del PI sul pavimento: in quel caso conviene alzare di +0.5..+1.0 °C il pavimento LWT minimo."
   },
+  ap_comfort_strategy: {
+    title: "🔥 Strategia Automatica Riscaldamento Casa H24",
+    what: "Regola automaticamente la curva climatica (Inclinazione 0.6) in 3 fasi: Rampa Veloce (fino a 39–40 °C max ammesso) quando la casa è fredda, Avvicinamento Dolce negli ultimi 1.5 °C, e Mantenimento Efficiente (Shift base -5 K con Auto-Trim lento ±1 K ogni 3 ore).",
+    impact: "Il BTicino viene tenuto aperto ben sopra la soglia (26 °C con rinnovo ogni 12h e ripristino automatico al tick successivo se toccato a muro) così la Grundfos gira continua e la PdC modula al minimo senza short-cycling.",
+    tip: "Con casa fredda attorno a 8 °C servono circa 44–56 ore (~2 giorni) per arrivare a 20.5–21 °C: conviene accendere mercoledì pomeriggio per venerdì sera."
+  },
   sync_pat: {
     title: "🔑 GitHub Personal Access Token (PAT)",
     what: "Token personale memorizzato solo nel browser/telefono (mai nel codice pubblico) che autorizza la PWA a lanciare i workflow GitHub Actions via 4G/5G.",

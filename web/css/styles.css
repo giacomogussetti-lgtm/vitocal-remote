@@ -1145,6 +1145,7 @@ nav.bottom-nav {
 
 .nav-item {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1155,20 +1156,23 @@ nav.bottom-nav {
   color: var(--text-dim);
   cursor: pointer;
   transition: all 0.2s;
-  padding-top: 4px;
+  padding: 4px 2px 0;
 }
 
 .nav-item svg {
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   fill: currentColor;
-  margin-bottom: 3px;
+  margin-bottom: 2px;
   transition: transform 0.2s;
 }
 
 .nav-item span {
-  font-size: 0.62rem;
+  font-size: 0.59rem;
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .nav-item.active {
@@ -2872,4 +2876,452 @@ nav.bottom-nav {
   max-height: 86vh;
   overflow-y: auto;
   width: min(94vw, 500px);
+}
+
+/* Header API Quota Pill */
+.api-quota-header-pill {
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #38bdf8;
+  border-radius: 999px;
+  padding: 4px 8px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.2s;
+}
+.api-quota-header-pill.quota-ok {
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #6ee7b7;
+}
+.api-quota-header-pill.quota-warn {
+  border-color: rgba(245, 158, 11, 0.55);
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.12);
+}
+.api-quota-header-pill.quota-crit {
+  border-color: rgba(239, 68, 68, 0.65);
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.16);
+}
+@media (max-width: 420px) {
+  .brand-badge {
+    display: none;
+  }
+  .sync-status-indicator {
+    display: none;
+  }
+}
+
+/* =====================================================================
+   TAB CASA (PARENT-PROOF SIMPLE INTERFACE)
+   ===================================================================== */
+.home-hero-card {
+  background: linear-gradient(145deg, rgba(22, 34, 56, 0.96), rgba(15, 23, 42, 0.98));
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 16px;
+  padding: 14px;
+  margin-bottom: 12px;
+}
+
+.home-status-top {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.home-status-badge {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  background: rgba(100, 116, 139, 0.22);
+  color: #cbd5e1;
+}
+.home-status-badge.is-comfort {
+  background: rgba(249, 115, 22, 0.22);
+  border: 1px solid rgba(251, 146, 60, 0.6);
+  color: #fdba74;
+}
+.home-status-badge.is-away {
+  background: rgba(16, 185, 129, 0.2);
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  color: #6ee7b7;
+}
+.home-status-badge.is-summer {
+  background: rgba(250, 204, 21, 0.2);
+  border: 1px solid rgba(250, 204, 21, 0.55);
+  color: #fde047;
+}
+
+.home-status-sub {
+  font-size: 0.78rem;
+  color: #94a3b8;
+  line-height: 1.35;
+}
+
+.home-big-temps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.home-temp-box {
+  background: rgba(12, 19, 34, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 12px;
+  padding: 10px 6px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.home-temp-label {
+  font-size: 0.68rem;
+  color: #94a3b8;
+  font-weight: 600;
+}
+
+.home-temp-val {
+  font-size: 1.28rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #f8fafc;
+}
+.home-temp-box.is-indoor .home-temp-val { color: #34d399; }
+.home-temp-box.is-outdoor .home-temp-val { color: #38bdf8; }
+.home-temp-box.is-dhw .home-temp-val { color: #c084fc; }
+
+/* Sending Lock Banner */
+.home-pending-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  color: #fde68a;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.home-pending-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2.5px solid rgba(253, 230, 138, 0.3);
+  border-top-color: #fbbf24;
+  border-radius: 50%;
+  flex-shrink: 0;
+  animation: homeSpin 0.9s linear infinite;
+}
+@keyframes homeSpin {
+  to { transform: rotate(360deg); }
+}
+
+/* Giant Mode Cards & Buttons */
+.home-modes-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.home-mode-card {
+  background: var(--bg-card);
+  border: 2px solid var(--border-color);
+  border-radius: 16px;
+  overflow: hidden;
+  transition: border-color 0.25s, box-shadow 0.25s;
+}
+.home-mode-card.is-active-comfort {
+  border-color: #f97316;
+  box-shadow: 0 0 22px rgba(249, 115, 22, 0.26);
+}
+.home-mode-card.is-active-away {
+  border-color: #10b981;
+  box-shadow: 0 0 20px rgba(16, 185, 129, 0.22);
+}
+.home-mode-card.is-active-summer {
+  border-color: #eab308;
+  box-shadow: 0 0 20px rgba(234, 179, 8, 0.22);
+}
+
+.home-mode-btn {
+  width: 100%;
+  min-height: 76px;
+  padding: 14px;
+  background: transparent;
+  border: none;
+  color: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.2s;
+}
+.home-mode-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+.home-mode-card.is-active-comfort .home-mode-btn {
+  background: linear-gradient(135deg, rgba(249, 115, 22, 0.24), rgba(234, 88, 12, 0.1));
+}
+.home-mode-card.is-active-away .home-mode-btn {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.22), rgba(5, 150, 105, 0.08));
+}
+.home-mode-card.is-active-summer .home-mode-btn {
+  background: linear-gradient(135deg, rgba(234, 179, 8, 0.2), rgba(202, 138, 4, 0.08));
+}
+
+.home-mode-btn-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.home-mode-icon {
+  font-size: 1.9rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.home-mode-texts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.home-mode-title {
+  font-size: 1.02rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #ffffff;
+}
+
+.home-mode-desc {
+  font-size: 0.76rem;
+  color: #cbd5e1;
+  line-height: 1.3;
+}
+
+.home-active-pill {
+  flex-shrink: 0;
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  white-space: nowrap;
+}
+.home-mode-card.is-active-comfort .home-active-pill {
+  background: #f97316;
+  color: #0c1322;
+  border-color: #fb923c;
+}
+.home-mode-card.is-active-away .home-active-pill {
+  background: #10b981;
+  color: #0c1322;
+  border-color: #34d399;
+}
+.home-mode-card.is-active-summer .home-active-pill {
+  background: #eab308;
+  color: #0c1322;
+  border-color: #facc15;
+}
+
+/* Integrated Target Temperature Steppers inside Comfort Card */
+.home-targets-panel {
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+  padding: 12px 14px;
+  background: rgba(12, 19, 34, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.home-stepper-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.home-stepper-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.home-stepper-label {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #f1f5f9;
+}
+.home-stepper-hint {
+  font-size: 0.7rem;
+  color: #94a3b8;
+}
+
+.home-stepper-lg {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.home-step-btn {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  border: 1px solid rgba(251, 146, 60, 0.45);
+  background: rgba(30, 41, 59, 0.95);
+  color: #ffffff;
+  font-size: 1.5rem;
+  font-weight: 800;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.home-step-btn:active {
+  transform: scale(0.94);
+  background: rgba(249, 115, 22, 0.35);
+}
+
+.home-step-value {
+  min-width: 72px;
+  text-align: center;
+  font-size: 1.25rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #fdba74;
+}
+
+.home-stepper-row-sm {
+  padding-top: 8px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.15);
+}
+
+.home-stepper-label-sm {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+.home-stepper-sm {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.home-step-btn-sm {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  border: 1px solid rgba(192, 132, 252, 0.4);
+  background: rgba(30, 41, 59, 0.9);
+  color: #f8fafc;
+  font-size: 1.15rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.home-step-value-sm {
+  min-width: 54px;
+  text-align: center;
+  font-size: 0.96rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #d8b4fe;
+}
+
+.home-mini-boost-btn {
+  align-self: flex-start;
+  margin-top: 3px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(192, 132, 252, 0.45);
+  background: rgba(192, 132, 252, 0.15);
+  color: #e9d5ff;
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.home-apply-targets-btn {
+  width: 100%;
+  padding: 12px;
+  border-radius: 12px;
+  border: none;
+  background: linear-gradient(135deg, #f97316, #ea580c);
+  color: #ffffff;
+  font-size: 0.92rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+/* Warm-Up Estimate & Progress Card */
+.home-warmup-card {
+  margin-top: 12px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+
+.home-warmup-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.home-warmup-title {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #38bdf8;
+}
+
+.home-warmup-pct {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #fdba74;
+}
+
+.home-warmup-bar-bg {
+  width: 100%;
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(51, 65, 85, 0.7);
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+.home-warmup-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f97316, #fbbf24, #10b981);
+  transition: width 0.4s ease;
+}
+
+.home-warmup-text {
+  font-size: 0.8rem;
+  color: #cbd5e1;
+  line-height: 1.45;
+  margin: 0;
 }

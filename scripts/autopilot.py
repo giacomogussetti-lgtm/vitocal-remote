@@ -40,8 +40,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "debounce_minutes": 20,
     "cop_window_start": "11:00",
     "cop_window_end": "16:00",
-    "target_lwt_delta_k": 17.0,
-    "min_target_lwt_c": 24.5,
+    "target_lwt_delta_k": 16.5,
+    "min_target_lwt_c": 24.0,
     "max_target_lwt_c": 26.5,
     "max_cycle_minutes": 300,
     "puffer_drain_minutes": 25,
@@ -86,10 +86,22 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "window_lock_before_start_minutes": 90,
     "min_cycle_end_temp_c": 8.2,
     "fine_shift_tuning_enabled": True,
+    "comfort_target_temp_c": 21.0,
+    "comfort_dhw_temp_c": 45,
+    "comfort_boost_lwt_c": 39.0,
+    "comfort_base_shift_k": -5,
+    "comfort_trim_cooldown_minutes": 180,
+    "comfort_bticino_force_on_temp_c": 26.0,
+    "cron_comfort_startup_minutes": 3,
+    "comfort_startup_hours": 5,
+    "cron_comfort_steady_minutes": 5,
+    "cron_summer_minutes": 15,
+    "summer_dhw_temp_c": 45,
 }
 
 DEFAULT_STATE: dict[str, Any] = {
     "state": "DISABLED",
+    "active_mode_profile": "away_antifrost",
     "state_since_utc": None,
     "below_threshold_since_utc": None,
     "cycle_started_utc": None,
@@ -127,6 +139,18 @@ DEFAULT_STATE: dict[str, Any] = {
     "min_end_temp_extended": False,
     "min_end_ext_count": 0,
     "weather_plan": None,
+    "comfort_started_utc": None,
+    "comfort_start_temp_c": None,
+    "comfort_phase": None,
+    "comfort_trim_k": 0,
+    "comfort_last_trim_utc": None,
+    "comfort_last_curve_write_utc": None,
+    "comfort_last_bticino_refresh_utc": None,
+    "comfort_target_lwt_c": None,
+    "comfort_applied_sp_c": None,
+    "comfort_applied_shift_k": None,
+    "comfort_eta": None,
+    "quota_guard_active": False,
     "api_usage": {
         "date_utc": None,
         "viessmann_reads": 0,
@@ -718,6 +742,400 @@ def _clamp_target_lwt(t_in: float, cfg: dict[str, Any], oat: float = 4.0, model:
     return round(max(float(cfg["min_target_lwt_c"]), min(float(cfg["max_target_lwt_c"]), raw)), 1)
 
 
+def compute_rolling_24h_viessmann_calls(st: dict[str, Any], now_utc: Optional[datetime] = None) -> int:
+    """Sums Viessmann API read+write calls over the rolling 24h window from api_usage."""
+    now_ref = now_utc or datetime.now(timezone.utc)
+    cutoff = now_ref - timedelta(hours=24)
+    usage = st.get("api_usage") if isinstance(st.get("api_usage"), dict) else {}
+    events = usage.get("recent_events") if isinstance(usage.get("recent_events"), list) else []
+    total_ev = 0
+    matched_any = False
+    for ev in events:
+        if not isinstance(ev, dict):
+            continue
+        dt = _parse_iso(ev.get("ts"))
+        if dt is not None and dt >= cutoff:
+            total_ev += int(ev.get("vr") or 0) + int(ev.get("vw") or 0)
+            matched_any = True
+    if matched_any:
+        return total_ev
+    return int(usage.get("viessmann_reads") or 0) + int(usage.get("viessmann_writes") or 0)
+
+
+def compute_comfort_desired_shift(
+    t_in_c: float,
+    target_temp_c: float,
+    oat_c: float,
+    cfg: dict[str, Any],
+    trim_k: int = 0,
+    slope: float = 0.6,
+) -> tuple[str, int, float, int]:
+    """
+    Computes the 3-phase Comfort H24 curve target:
+      - PREHEAT_BOOST (gap > 1.5 C): ramps LWT up to comfort_boost_lwt_c (<= 40.0 C)
+      - APPROACH (0.3 < gap <= 1.5 C): smooth linear taper down to maintenance curve
+      - MAINTAIN (gap <= 0.3 C): base_shift (-5) + auto-trim_k (gentle +/-1 K)
+      - OVERHEAT_PAUSE (T_in >= target + 1.8 C): temporary compressor standby
+    Returns (phase, sp_int, actual_lwt_c, shift_int).
+    """
+    sp_int = max(14, min(26, int(round(float(target_temp_c)))))
+    base_shift = int(cfg.get("comfort_base_shift_k", -5))
+    maint_shift = max(-10, min(3, base_shift + int(trim_k)))
+    while maint_shift > -12 and compute_wo1c_lwt(oat_c, float(sp_int), slope, float(maint_shift)) > 40.0:
+        maint_shift -= 1
+    lwt_maint = compute_wo1c_lwt(oat_c, float(sp_int), slope, float(maint_shift))
+    boost_max = min(40.0, max(32.0, float(cfg.get("comfort_boost_lwt_c", 39.0))))
+
+    gap = float(target_temp_c) - float(t_in_c)
+    if float(t_in_c) >= float(target_temp_c) + 1.8:
+        return "OVERHEAT_PAUSE", sp_int, round(lwt_maint, 1), maint_shift
+
+    if gap <= 0.3:
+        return "MAINTAIN", sp_int, round(lwt_maint, 1), maint_shift
+
+    if gap > 1.5:
+        phase = "PREHEAT_BOOST"
+        desired_lwt = max(lwt_maint + 2.0, min(boost_max, max(34.0, float(t_in_c) + 24.0)))
+    else:
+        phase = "APPROACH"
+        frac = max(0.0, min(1.0, (gap - 0.3) / 1.2))
+        desired_lwt = lwt_maint + frac * max(0.0, boost_max - lwt_maint)
+
+    best_shift = maint_shift
+    best_lwt = lwt_maint
+    best_err = float("inf")
+    for sh in range(-10, 10):
+        cand_lwt = compute_wo1c_lwt(oat_c, float(sp_int), slope, float(sh))
+        if cand_lwt > 40.05:
+            continue
+        err = abs(cand_lwt - desired_lwt)
+        if err < best_err:
+            best_err = err
+            best_shift = sh
+            best_lwt = cand_lwt
+
+    return phase, sp_int, round(best_lwt, 1), int(best_shift)
+
+
+def compute_comfort_warmup_eta(
+    t_in_c: Optional[float],
+    target_temp_c: float,
+    oat_c: float = 2.0,
+    boost_lwt_c: float = 39.0,
+    dhw_temp_c: Optional[float] = None,
+    dhw_target_c: float = 45.0,
+    started_utc: Optional[str] = None,
+    now_utc: Optional[datetime] = None,
+    start_temp_c: Optional[float] = None,
+) -> dict[str, Any]:
+    """
+    Simulates continuous warm-up ETA from current indoor temperature to target comfort temperature
+    using measured building constants (H_tot=0.210 kW/K, k_rad=0.44 kW/K, C_eff=23.5..29.0 kWh/K).
+    """
+    t_now = float(t_in_c) if t_in_c is not None else 8.0
+    t_tgt = float(target_temp_c)
+    arrival_t = t_tgt - 0.3
+    now_ref = now_utc or datetime.now(timezone.utc)
+    rome_tz = _get_rome_tz()
+
+    if t_now >= arrival_t:
+        return {
+            "at_target": True,
+            "hours_min": 0.0,
+            "hours_max": 0.0,
+            "progress_pct": 100,
+            "ready_min_local": now_ref.astimezone(rome_tz).strftime("%d/%m %H:%M"),
+            "ready_max_local": now_ref.astimezone(rome_tz).strftime("%d/%m %H:%M"),
+            "summary": "Casa già in temperatura di comfort",
+        }
+
+    p_max_net = max(5.5, min(10.5, 8.2 + 0.35 * float(oat_c)))
+    h_tot = 0.210
+    k_rad = 0.44
+    dhw_rem_init = 9.0 if (dhw_temp_c is not None and float(dhw_temp_c) < float(dhw_target_c) - 10.0) else 0.0
+    lwt_maint = max(
+        t_tgt + (h_tot * max(0.0, t_tgt - float(oat_c))) / k_rad + 1.8,
+        t_tgt + 0.6 * 1.83 * (max(1.0, t_tgt - float(oat_c)) ** 0.8),
+    )
+    boost_cap = min(40.0, max(32.0, float(boost_lwt_c)))
+
+    def _sim(c_eff: float) -> float:
+        t = t_now
+        h = 0.0
+        dt = 0.25
+        dhw_rem = dhw_rem_init
+        while t < arrival_t and h < 120.0:
+            if dhw_rem > 0.0:
+                q_dhw = min(dhw_rem, p_max_net * dt)
+                dhw_rem -= q_dhw
+            else:
+                gap = t_tgt - t
+                if gap > 1.5:
+                    lwt = max(lwt_maint, min(boost_cap, max(34.0, t + 24.0)))
+                else:
+                    frac = max(0.0, min(1.0, (gap - 0.3) / 1.2))
+                    lwt = lwt_maint + frac * max(0.0, boost_cap - lwt_maint)
+                q_floor = max(0.0, k_rad * ((lwt - 1.8) - t))
+                q_del = min(p_max_net, q_floor)
+                q_loss = h_tot * (t - float(oat_c))
+                t += ((q_del - q_loss) * dt) / c_eff
+            h += dt
+        return round(h, 1)
+
+    h_min = _sim(23.5)
+    h_max = max(h_min, _sim(29.0))
+    ready_min_loc = (now_ref + timedelta(hours=h_min)).astimezone(rome_tz).strftime("%d/%m %H:%M")
+    ready_max_loc = (now_ref + timedelta(hours=h_max)).astimezone(rome_tz).strftime("%d/%m %H:%M")
+
+    t_base = float(start_temp_c) if start_temp_c is not None else t_now
+    denom = max(0.5, arrival_t - t_base)
+    prog = int(max(0, min(99, round(100.0 * (t_now - t_base) / denom))))
+
+    return {
+        "at_target": False,
+        "hours_min": h_min,
+        "hours_max": h_max,
+        "progress_pct": prog,
+        "ready_min_local": ready_min_loc,
+        "ready_max_local": ready_max_loc,
+        "summary": f"Circa {int(round(h_min))}–{int(round(h_max))} ore ({ready_min_loc} – {ready_max_loc})",
+    }
+
+
+def _run_comfort_home_tick(
+    cfg: dict[str, Any],
+    st: dict[str, Any],
+    sample: dict[str, Any],
+    t_in_f: float,
+    oat: float,
+    curve_slope: float,
+    curve_shift: float,
+    slope_c_h: float,
+    gf_active: Any,
+    now_utc: datetime,
+    dry_run: bool,
+) -> dict[str, Any]:
+    """
+    Executes one evaluation tick in H24 Comfort Home mode:
+      1) Ensures BTicino stays open as pure ON/OFF relay well above room target (re-asserts within 1 tick if changed on wall).
+      2) Computes 3-phase climatic curve (PREHEAT_BOOST -> APPROACH -> MAINTAIN) with slow auto-trim (+/-1 K, 3h cooldown).
+      3) Writes only changed parameters to Viessmann (anti-chatter 20 min cooldown on Shift changes).
+    """
+    now_iso = now_utc.isoformat()
+    target_t = float(cfg.get("comfort_target_temp_c") or 21.0)
+    dhw_target = int(cfg.get("comfort_dhw_temp_c") or 45)
+    force_temp = min(30.0, max(float(cfg.get("comfort_bticino_force_on_temp_c") or 26.0), target_t + 4.0))
+
+    if st.get("state") != "COMFORT_ACTIVE" or not st.get("comfort_started_utc"):
+        st["state"] = "COMFORT_ACTIVE"
+        st["state_since_utc"] = now_iso
+        st["comfort_started_utc"] = now_iso
+        st["comfort_start_temp_c"] = t_in_f
+
+    # 1. BTicino pure ON/OFF relay guard (wall-tamper re-assert every tick + 12h fail-safe renewal of 24h manual timer)
+    bt_sp_live = sample.get("indoor_setpoint_bticino_c")
+    last_bt_dt = _parse_iso(st.get("comfort_last_bticino_refresh_utc"))
+    bt_due_renew = (last_bt_dt is None) or ((now_utc - last_bt_dt).total_seconds() >= 12 * 3600)
+    bt_tampered = (bt_sp_live is None) or (float(bt_sp_live) < force_temp - 0.5) or (gf_active == 0)
+    bt_note = ""
+    if bt_tampered or bt_due_renew:
+        if not dry_run:
+            b_conn = BTicinoConnector()
+            ok_b, _ = b_conn.set_thermostat_setpoint(temp=force_temp, mode="manual", duration_minutes=1440)
+            record_api_usage(
+                b_reads=1,
+                b_writes=1,
+                event_label="ap_comfort_bticino_reassert" if bt_tampered else "ap_comfort_bticino_renew",
+                state_dict=st,
+            )
+            if ok_b:
+                st["comfort_last_bticino_refresh_utc"] = now_iso
+        else:
+            st["comfort_last_bticino_refresh_utc"] = now_iso
+        bt_note = " · Ripristinato relè Grundfos BTicino" if bt_tampered else " · Rinnovo 24h BTicino"
+
+    # 2. Slow self-tuning Shift auto-trim (+/-1 K) once in steady MAINTAIN
+    trim_k = int(st.get("comfort_trim_k") or 0)
+    started_dt = _parse_iso(st.get("comfort_started_utc")) or now_utc
+    hours_running = (now_utc - started_dt).total_seconds() / 3600.0
+    last_trim_dt = _parse_iso(st.get("comfort_last_trim_utc"))
+    cooldown_min = float(cfg.get("comfort_trim_cooldown_minutes") or 180)
+    trim_cd_ok = (last_trim_dt is None) or ((now_utc - last_trim_dt).total_seconds() / 60.0 >= cooldown_min)
+    in_maintain_band = (t_in_f >= target_t - 0.3) or (st.get("comfort_phase") == "MAINTAIN")
+    if in_maintain_band and hours_running >= 1.0 and trim_cd_ok:
+        if t_in_f > target_t + 0.35 and slope_c_h >= -0.05 and trim_k > -4:
+            trim_k -= 1
+            st["comfort_trim_k"] = trim_k
+            st["comfort_last_trim_utc"] = now_iso
+        elif t_in_f < target_t - 0.35 and slope_c_h <= 0.05 and trim_k < 4:
+            trim_k += 1
+            st["comfort_trim_k"] = trim_k
+            st["comfort_last_trim_utc"] = now_iso
+
+    phase, sp_int, desired_lwt, desired_shift = compute_comfort_desired_shift(
+        t_in_c=t_in_f,
+        target_temp_c=target_t,
+        oat_c=float(oat),
+        cfg=cfg,
+        trim_k=trim_k,
+        slope=float(curve_slope),
+    )
+
+    prev_phase = st.get("comfort_phase")
+    last_curve_dt = _parse_iso(st.get("comfort_last_curve_write_utc"))
+    curve_cd_ok = (last_curve_dt is None) or ((now_utc - last_curve_dt).total_seconds() / 60.0 >= 20.0) or (prev_phase != phase)
+
+    active_mode = str(sample.get("active_mode") or "")
+    live_norm = sample.get("normal_setpoint_c")
+    live_red = sample.get("reduced_setpoint_c")
+    live_dhw = sample.get("dhw_setpoint_c")
+    live_shift = int(round(float(curve_shift)))
+
+    v_reads = 0
+    v_writes = 0
+    v_ops: list[str] = []
+
+    if phase == "OVERHEAT_PAUSE":
+        if active_mode != "standby":
+            if not dry_run:
+                v_conn = ViessmannConnector()
+                v_conn.connect()
+                v_reads += 1
+                ok_m, _ = v_conn.set_mode("standby")
+                v_reads += 1
+                v_writes += 1
+                if ok_m:
+                    v_ops.append("Pausa sovratemperatura (standby)")
+            else:
+                v_ops.append("[DRY] standby sovratemperatura")
+    else:
+        need_mode = (active_mode != "dhwAndHeating") and (prev_phase != "OVERHEAT_PAUSE" or t_in_f <= target_t + 0.8)
+        need_sp = (live_norm is None or int(round(float(live_norm))) != sp_int) or (live_red is None or int(round(float(live_red))) != sp_int)
+        need_dhw = (live_dhw is not None and int(round(float(live_dhw))) != dhw_target)
+        need_curve = (live_shift != desired_shift) and curve_cd_ok
+
+        if (need_mode or need_sp or need_dhw or need_curve) and not dry_run:
+            v_conn = ViessmannConnector()
+            v_conn.connect()
+            v_reads += 1
+            if need_curve:
+                ok_c, _ = v_conn.set_heating_curve(slope=0.6, shift=desired_shift)
+                v_reads += 1
+                v_writes += 1
+                if ok_c:
+                    st["comfort_last_curve_write_utc"] = now_iso
+                    v_ops.append(f"Curva Shift={desired_shift:+d}")
+            if need_sp:
+                v_conn.set_normal_temperature(float(sp_int))
+                v_conn.set_reduced_temperature(float(sp_int))
+                v_reads += 2
+                v_writes += 2
+                v_ops.append(f"SP={sp_int}°C")
+            if need_dhw:
+                v_conn.set_dhw_temperature(dhw_target)
+                v_reads += 1
+                v_writes += 1
+                v_ops.append(f"ACS={dhw_target}°C")
+            if need_mode:
+                v_conn.set_mode("dhwAndHeating")
+                v_reads += 1
+                v_writes += 1
+                v_ops.append("Modo dhwAndHeating")
+        elif (need_mode or need_sp or need_dhw or need_curve) and dry_run:
+            if need_curve:
+                st["comfort_last_curve_write_utc"] = now_iso
+                v_ops.append(f"Shift={desired_shift:+d}")
+            if need_sp:
+                v_ops.append(f"SP={sp_int}°C")
+            if need_dhw:
+                v_ops.append(f"ACS={dhw_target}°C")
+            if need_mode:
+                v_ops.append("dhwAndHeating")
+
+    if v_reads or v_writes:
+        if not dry_run:
+            record_api_usage(v_reads=v_reads, v_writes=v_writes, event_label="ap_comfort_adjust", state_dict=st)
+        st["last_action_utc"] = now_iso
+
+    st["comfort_phase"] = phase
+    st["comfort_target_lwt_c"] = desired_lwt
+    st["comfort_applied_sp_c"] = sp_int
+    st["comfort_applied_shift_k"] = desired_shift
+    st["calculated_target_lwt_c"] = desired_lwt
+    st["calculated_pdc_setpoint_c"] = sp_int
+    st["target_pdc_setpoint_c"] = sp_int
+    st["calculated_curve_shift"] = desired_shift
+
+    phase_labels = {
+        "PREHEAT_BOOST": f"Rampa Veloce (Boost LWT {desired_lwt:.1f}°C)",
+        "APPROACH": f"Avvicinamento Dolce (LWT {desired_lwt:.1f}°C)",
+        "MAINTAIN": f"Mantenimento Efficiente (LWT {desired_lwt:.1f}°C, Trim {trim_k:+d}K)",
+        "OVERHEAT_PAUSE": "Pausa Sovratemperatura",
+    }
+    ops_txt = f" [{', '.join(v_ops)}]" if v_ops else ""
+    st["last_action_reason"] = (
+        f"🔥 Comfort Casa H24 ({t_in_f:.1f}°C → {target_t:.1f}°C, ACS {dhw_target}°C): "
+        f"{phase_labels.get(phase, phase)}{ops_txt}{bt_note}"
+    )
+    return st
+
+
+def _run_summer_dhw_tick(
+    cfg: dict[str, Any],
+    st: dict[str, Any],
+    sample: dict[str, Any],
+    gf_active: Any,
+    now_utc: datetime,
+    now_local: datetime,
+    dry_run: bool,
+) -> dict[str, Any]:
+    """Executes one evaluation tick in Summer DHW-only mode (PdC dhw, BTicino hg, periodic anti-seize)."""
+    now_iso = now_utc.isoformat()
+    dhw_target = int(cfg.get("summer_dhw_temp_c") or cfg.get("comfort_dhw_temp_c") or 45)
+    if st.get("state") != "SUMMER_DHW":
+        st["state"] = "SUMMER_DHW"
+        st["state_since_utc"] = now_iso
+
+    active_mode = str(sample.get("active_mode") or "")
+    live_dhw = sample.get("dhw_setpoint_c")
+    v_ops: list[str] = []
+    if not dry_run and (active_mode != "dhw" or (live_dhw is not None and int(round(float(live_dhw))) != dhw_target)):
+        v_conn = ViessmannConnector()
+        v_conn.connect()
+        v_r, v_w = 1, 0
+        if active_mode != "dhw":
+            v_conn.set_mode("dhw")
+            v_r += 1
+            v_w += 1
+            v_ops.append("Modo dhw")
+        if live_dhw is not None and int(round(float(live_dhw))) != dhw_target:
+            v_conn.set_dhw_temperature(dhw_target)
+            v_r += 1
+            v_w += 1
+            v_ops.append(f"ACS={dhw_target}°C")
+        record_api_usage(v_reads=v_r, v_writes=v_w, event_label="ap_summer_dhw", state_dict=st)
+        st["last_action_utc"] = now_iso
+
+    # Periodic Grundfos anti-seize even in summer
+    anti_seize_days = int(cfg.get("anti_seize_days") or 4)
+    if anti_seize_days > 0 and gf_active == 0 and now_local.hour == 12 and now_local.minute < 45:
+        last_gf_dt = _parse_iso(st.get("last_grundfos_run_utc")) or _parse_iso(st.get("state_since_utc"))
+        last_as_dt = _parse_iso(st.get("last_anti_seize_utc"))
+        days_idle = ((now_utc - last_gf_dt).total_seconds() / 86400.0) if last_gf_dt else 0.0
+        as_cooldown_ok = last_as_dt is None or ((now_utc - last_as_dt).total_seconds() / 3600.0) >= 24.0
+        if days_idle >= anti_seize_days and as_cooldown_ok and not dry_run:
+            ok_as, _ = _apply_anti_seize_grundfos(cfg, duration_minutes=15)
+            record_api_usage(b_reads=1, b_writes=1, event_label="ap_anti_seize", state_dict=st)
+            if ok_as:
+                st["last_anti_seize_utc"] = now_iso
+                st["last_grundfos_run_utc"] = now_iso
+                v_ops.append("Anti-grippaggio GF 15m")
+
+    ops_txt = f" [{', '.join(v_ops)}]" if v_ops else ""
+    st["last_action_reason"] = f"☀️ Estate Solo Acqua Calda: bollitore ACS a {dhw_target}°C, riscaldamento spento.{ops_txt}"
+    return st
+
+
 def run_autopilot_tick(
     latest_sample: dict[str, Any] | Any,
     dry_run: bool = False,
@@ -805,73 +1223,110 @@ def run_autopilot_tick(
         except Exception:
             tm_model = None
 
+    mode = str(cfg.get("mode") or "away_antifrost")
     ref_tin = float(t_in) if t_in is not None else float(cfg["t_min_c"])
-    if (
-        cfg.get("enabled")
-        and st.get("state") in ("HEATING_SYNC", "PUFFER_DRAIN")
-        and st.get("calculated_target_lwt_c") is not None
-        and st.get("calculated_pdc_setpoint_c") is not None
-    ):
-        # Keep active setpoint locked during HEATING_SYNC / PUFFER_DRAIN: NEVER lower mid-cycle when OAT warms.
-        # Only step UP +1 C if sharp outdoor cooling pushes live LWT curve >= 0.5 K below min_target_lwt_c.
-        pdc_setpoint = int(st["calculated_pdc_setpoint_c"])
-        regime_sp = int(st.get("target_pdc_setpoint_c") or pdc_setpoint)
-        target_shift = int(st.get("calculated_curve_shift") if st.get("calculated_curve_shift") is not None else round(float(curve_shift)))
-        min_lwt_floor = float(cfg.get("min_target_lwt_c") or 24.5)
-        live_lwt_now = compute_wo1c_lwt(float(oat), float(pdc_setpoint), float(curve_slope), float(target_shift))
+    if mode == "away_antifrost":
         if (
-            st.get("state") == "HEATING_SYNC"
-            and "defrost" not in comp_phase
-            and live_lwt_now < (min_lwt_floor - 0.5)
-            and pdc_setpoint < 22
+            cfg.get("enabled")
+            and st.get("state") in ("HEATING_SYNC", "PUFFER_DRAIN")
+            and st.get("calculated_target_lwt_c") is not None
+            and st.get("calculated_pdc_setpoint_c") is not None
         ):
-            up_sp = pdc_setpoint + 1
-            if not dry_run:
-                v_conn = ViessmannConnector()
-                v_conn.connect()
-                ok_r, _ = v_conn.set_reduced_temperature(float(up_sp))
-                ok_n, _ = v_conn.set_normal_temperature(float(up_sp))
-                record_api_usage(v_reads=3, v_writes=2, event_label="ap_cold_drop_lift", state_dict=st)
-                if ok_r or ok_n:
-                    pdc_setpoint = up_sp
-                    regime_sp = max(regime_sp, up_sp)
-                    live_lwt_now = compute_wo1c_lwt(float(oat), float(pdc_setpoint), float(curve_slope), float(target_shift))
+            # Keep active setpoint locked during HEATING_SYNC / PUFFER_DRAIN: NEVER lower mid-cycle when OAT warms.
+            # Only step UP +1 K gently (preferring Shift +1 over +1.5 K SP jump) if genuine outdoor cooling
+            # pushes live LWT curve >= 0.8 K below min_target_lwt_c.
+            pdc_setpoint = int(st["calculated_pdc_setpoint_c"])
+            regime_sp = int(st.get("target_pdc_setpoint_c") or pdc_setpoint)
+            target_shift = int(st.get("calculated_curve_shift") if st.get("calculated_curve_shift") is not None else round(float(curve_shift)))
+            min_lwt_floor = float(cfg.get("min_target_lwt_c") or 24.0)
+            live_lwt_now = compute_wo1c_lwt(float(oat), float(pdc_setpoint), float(curve_slope), float(target_shift))
+            if (
+                st.get("state") == "HEATING_SYNC"
+                and "defrost" not in comp_phase
+                and live_lwt_now < (min_lwt_floor - 0.8)
+                and pdc_setpoint < 22
+            ):
+                use_shift_step = bool(cfg.get("fine_shift_tuning_enabled", True)) and target_shift < 1
+                if use_shift_step:
+                    up_shift = target_shift + 1
+                    if not dry_run:
+                        v_conn = ViessmannConnector()
+                        v_conn.connect()
+                        ok_c, _ = v_conn.set_heating_curve(slope=round(float(curve_slope), 1), shift=up_shift)
+                        record_api_usage(v_reads=2, v_writes=1, event_label="ap_cold_drop_lift", state_dict=st)
+                        if ok_c:
+                            target_shift = up_shift
+                            live_lwt_now = compute_wo1c_lwt(float(oat), float(pdc_setpoint), float(curve_slope), float(target_shift))
+                    else:
+                        target_shift = up_shift
+                        live_lwt_now = compute_wo1c_lwt(float(oat), float(pdc_setpoint), float(curve_slope), float(target_shift))
+                    st["calculated_curve_shift"] = target_shift
+                    st["calculated_target_lwt_c"] = round(live_lwt_now, 1)
+                else:
+                    up_sp = pdc_setpoint + 1
+                    if not dry_run:
+                        v_conn = ViessmannConnector()
+                        v_conn.connect()
+                        ok_r, _ = v_conn.set_reduced_temperature(float(up_sp))
+                        ok_n, _ = v_conn.set_normal_temperature(float(up_sp))
+                        record_api_usage(v_reads=3, v_writes=2, event_label="ap_cold_drop_lift", state_dict=st)
+                        if ok_r or ok_n:
+                            pdc_setpoint = up_sp
+                            regime_sp = max(regime_sp, up_sp)
+                            live_lwt_now = compute_wo1c_lwt(float(oat), float(pdc_setpoint), float(curve_slope), float(target_shift))
+                    else:
+                        pdc_setpoint = up_sp
+                        regime_sp = max(regime_sp, up_sp)
+                        live_lwt_now = compute_wo1c_lwt(float(oat), float(pdc_setpoint), float(curve_slope), float(target_shift))
+                    st["calculated_pdc_setpoint_c"] = pdc_setpoint
+                    st["target_pdc_setpoint_c"] = regime_sp
+                    st["calculated_target_lwt_c"] = round(live_lwt_now, 1)
+            target_lwt = float(st["calculated_target_lwt_c"])
+        else:
+            target_lwt = _clamp_target_lwt(ref_tin, cfg, oat=float(oat), model=tm_model)
+            min_lwt_floor = float(cfg.get("min_target_lwt_c") or 24.0)
+            if cfg.get("fine_shift_tuning_enabled", True):
+                regime_sp, target_shift, actual_regime_lwt = compute_optimal_sp_and_shift_for_target_lwt(
+                    target_lwt_c=target_lwt,
+                    oat_c=float(oat),
+                    slope=float(curve_slope),
+                    base_shift=0,
+                    allowed_shifts=(-1, 0, 1),
+                    min_lwt_floor_c=min_lwt_floor,
+                )
             else:
-                pdc_setpoint = up_sp
-                regime_sp = max(regime_sp, up_sp)
-                live_lwt_now = compute_wo1c_lwt(float(oat), float(pdc_setpoint), float(curve_slope), float(target_shift))
+                target_shift = int(round(float(curve_shift)))
+                regime_sp = compute_inverse_setpoint_for_target_lwt(
+                    target_lwt_c=target_lwt,
+                    oat_c=float(oat),
+                    slope=float(curve_slope),
+                    shift=float(target_shift),
+                    min_lwt_floor_c=min_lwt_floor,
+                )
+                actual_regime_lwt = compute_wo1c_lwt(float(oat), float(regime_sp), float(curve_slope), float(target_shift))
+            target_lwt = round(actual_regime_lwt, 1)
+            pdc_setpoint = regime_sp
+            st["calculated_target_lwt_c"] = target_lwt
             st["calculated_pdc_setpoint_c"] = pdc_setpoint
             st["target_pdc_setpoint_c"] = regime_sp
-            st["calculated_target_lwt_c"] = round(live_lwt_now, 1)
-        target_lwt = float(st["calculated_target_lwt_c"])
+            st["calculated_curve_shift"] = target_shift
     else:
-        target_lwt = _clamp_target_lwt(ref_tin, cfg, oat=float(oat), model=tm_model)
-        min_lwt_floor = float(cfg.get("min_target_lwt_c") or 24.5)
-        if cfg.get("fine_shift_tuning_enabled", True):
-            regime_sp, target_shift, actual_regime_lwt = compute_optimal_sp_and_shift_for_target_lwt(
-                target_lwt_c=target_lwt,
-                oat_c=float(oat),
-                slope=float(curve_slope),
-                base_shift=0,
-                allowed_shifts=(-1, 0, 1),
-                min_lwt_floor_c=min_lwt_floor,
-            )
-        else:
-            target_shift = int(round(float(curve_shift)))
-            regime_sp = compute_inverse_setpoint_for_target_lwt(
-                target_lwt_c=target_lwt,
-                oat_c=float(oat),
-                slope=float(curve_slope),
-                shift=float(target_shift),
-                min_lwt_floor_c=min_lwt_floor,
-            )
-            actual_regime_lwt = compute_wo1c_lwt(float(oat), float(regime_sp), float(curve_slope), float(target_shift))
-        target_lwt = round(actual_regime_lwt, 1)
-        pdc_setpoint = regime_sp
-        st["calculated_target_lwt_c"] = target_lwt
-        st["calculated_pdc_setpoint_c"] = pdc_setpoint
-        st["target_pdc_setpoint_c"] = regime_sp
-        st["calculated_curve_shift"] = target_shift
+        target_lwt = float(st.get("calculated_target_lwt_c") or 32.0)
+        target_shift = int(round(float(curve_shift)))
+        pdc_setpoint = int(round(float(cfg.get("comfort_target_temp_c") or 21.0)))
+        regime_sp = pdc_setpoint
+
+    st["comfort_eta"] = compute_comfort_warmup_eta(
+        t_in_c=float(t_in) if t_in is not None else None,
+        target_temp_c=float(cfg.get("comfort_target_temp_c") or 21.0),
+        oat_c=float(oat),
+        boost_lwt_c=float(cfg.get("comfort_boost_lwt_c") or 39.0),
+        dhw_temp_c=sample.get("dhw_storage_temp_c"),
+        dhw_target_c=float(cfg.get("comfort_dhw_temp_c") or 45.0),
+        started_utc=st.get("comfort_started_utc"),
+        now_utc=now_utc,
+        start_temp_c=st.get("comfort_start_temp_c"),
+    )
 
     # Evaluate Weather-Aware Dynamic Window, Anti-Short-Cycle & Predictive Plan (fail-safe wrapped)
     weather_plan: dict[str, Any] = {
@@ -904,7 +1359,7 @@ def run_autopilot_tick(
         today_str_loc = now_local.strftime("%Y-%m-%d")
         # Latch daily committed_window ONLY during active heating or inside lock horizon in ARMED
         # (never prematurely freeze a 05:00 draft window while house is still in IDLE).
-        if st.get("state") == "HEATING_SYNC" or (st.get("state") == "ARMED" and weather_plan.get("window_locked")):
+        if mode == "away_antifrost" and (st.get("state") == "HEATING_SYNC" or (st.get("state") == "ARMED" and weather_plan.get("window_locked"))):
             st["committed_window_date"] = today_str_loc
             st["committed_window_start"] = weather_plan.get("committed_window_start") or weather_plan.get("effective_window_start")
             st["committed_window_end"] = weather_plan.get("committed_window_end") or weather_plan.get("effective_window_end")
@@ -919,10 +1374,13 @@ def run_autopilot_tick(
 
     if not cfg.get("enabled"):
         st["state"] = "DISABLED"
+        st["active_mode_profile"] = "disabled"
+        st["quota_guard_active"] = False
         st["below_threshold_since_utc"] = None
         return save_state(st)
 
-    if st.get("state") == "DISABLED":
+    st["active_mode_profile"] = mode
+    if mode == "away_antifrost" and st.get("state") in ("DISABLED", "COMFORT_ACTIVE", "SUMMER_DHW"):
         st["state"] = "IDLE"
         st["state_since_utc"] = now_iso
         st["last_action_reason"] = "Autopilota attivato: monitoraggio standby in corso."
@@ -932,168 +1390,221 @@ def run_autopilot_tick(
         return save_state(st)
 
     t_in_f = float(t_in)
-    cur_state = st["state"]
-    eff_win_start = str(weather_plan.get("effective_window_start") or cfg.get("cop_window_start") or "11:00")
-    eff_win_end = str(weather_plan.get("effective_window_end") or cfg.get("cop_window_end") or "16:00")
 
-    # ---------------- STATE MACHINE ----------------
-    if cur_state == "IDLE":
-        # Edge case 1: autonomous PdC frost protection actively running compressor/P1 and overheating buffer
-        prim_rot = float(sample.get("primary_pump_rotation_percent") or 0)
-        if (comp_active == 1 or (frost_status == "on" and prim_rot > 0)) and buf_temp is not None and float(buf_temp) >= float(cfg["antifrost_pdc_assist_buffer_c"]) and gf_active == 0:
-            if not dry_run:
-                ok, msg = _apply_antifrost_assist_grundfos(cfg)
-                record_api_usage(b_reads=1, b_writes=1, event_label="ap_antifrost_assist", state_dict=st)
-                st["last_action_utc"] = now_iso
-                st["last_action_reason"] = f"Assist antigelo PdC (Puffer {buf_temp}°C): Grundfos aperta 30 min ({msg})"
-            else:
-                st["last_action_reason"] = "[DRY-RUN] Assist antigelo PdC -> Grundfos 30 min"
-
-        # Edge case 2: Smart Grundfos Anti-Seize during prolonged mild idle periods (replaces daily 08:00 BTicino schedule)
-        anti_seize_days = int(cfg.get("anti_seize_days") or 0)
-        if anti_seize_days > 0 and gf_active == 0 and 12 <= now_local.hour <= 12 and now_local.minute < 45:
-            last_gf_dt = _parse_iso(st.get("last_grundfos_run_utc")) or _parse_iso(st.get("state_since_utc"))
-            last_as_dt = _parse_iso(st.get("last_anti_seize_utc"))
-            days_idle = ((now_utc - last_gf_dt).total_seconds() / 86400.0) if last_gf_dt else 0.0
-            as_cooldown_ok = last_as_dt is None or ((now_utc - last_as_dt).total_seconds() / 3600.0) >= 24.0
-            if days_idle >= anti_seize_days and as_cooldown_ok:
-                if not dry_run:
-                    ok_as, msg_as = _apply_anti_seize_grundfos(cfg, duration_minutes=15)
-                    record_api_usage(b_reads=1, b_writes=1, event_label="ap_anti_seize", state_dict=st)
-                    if ok_as:
-                        st["last_anti_seize_utc"] = now_iso
-                        st["last_grundfos_run_utc"] = now_iso
-                        st["last_action_utc"] = now_iso
-                        st["last_action_reason"] = f"Anti-grippaggio Grundfos (ferma da {days_idle:.1f} gg): avvio 15 min a PdC spenta."
-                else:
-                    st["last_action_reason"] = f"[DRY-RUN] Anti-grippaggio Grundfos ({days_idle:.1f} gg idle)"
-
-        if t_in_f <= float(cfg["t_min_c"]):
-            below_dt = _parse_iso(st.get("below_threshold_since_utc"))
-            if below_dt is None:
-                st["below_threshold_since_utc"] = now_iso
-                st["last_action_reason"] = f"T interna {t_in_f:.1f}°C <= {cfg['t_min_c']}°C: inizio conferma ({cfg['debounce_minutes']} min)."
-            else:
-                held_min = (now_utc - below_dt).total_seconds() / 60.0
-                if held_min >= float(cfg["debounce_minutes"]):
-                    st["state"] = "ARMED"
-                    st["state_since_utc"] = now_iso
-                    st["armed_by_prearm"] = False
-                    st["last_action_reason"] = f"Richiesta calore confermata da {held_min:.0f} min (T={t_in_f:.1f}°C). Attesa finestra COP ({eff_win_start}–{eff_win_end}) / emergenza."
-        elif cfg.get("predictive_prearm_enabled", True) and weather_plan.get("prearm_recommended"):
-            st["state"] = "ARMED"
-            st["state_since_utc"] = now_iso
-            st["below_threshold_since_utc"] = now_iso
-            st["armed_by_prearm"] = True
-            st["last_action_utc"] = now_iso
-            st["last_action_reason"] = weather_plan.get("prearm_reason") or weather_plan.get("decision_summary")
-        else:
-            st["below_threshold_since_utc"] = None
-            st["armed_by_prearm"] = False
-            st["last_action_reason"] = f"Standby OK: T={t_in_f:.1f}°C > {cfg['t_min_c']}°C (pendenza {slope_c_h:+.2f}°C/h). {weather_plan.get('decision_summary', '')}".strip()
-
-    elif cur_state == "ARMED":
-        prearm_hold = bool(
-            cfg.get("predictive_prearm_enabled", True)
-            and (weather_plan.get("prearm_recommended") or st.get("armed_by_prearm"))
-            and weather_plan.get("in_window_now")
-            and t_in_f <= float(cfg["t_min_c"]) + float(cfg.get("prearm_max_above_tmin_c") or 0.6) + 0.15
+    if mode == "comfort_home":
+        _run_comfort_home_tick(
+            cfg=cfg,
+            st=st,
+            sample=sample,
+            t_in_f=t_in_f,
+            oat=float(oat),
+            curve_slope=float(curve_slope),
+            curve_shift=float(curve_shift),
+            slope_c_h=slope_c_h,
+            gf_active=gf_active,
+            now_utc=now_utc,
+            dry_run=dry_run,
         )
-        if t_in_f >= float(cfg["t_min_c"]) + 0.3 and not prearm_hold:
-            st["state"] = "IDLE"
-            st["state_since_utc"] = now_iso
-            st["below_threshold_since_utc"] = None
-            st["armed_by_prearm"] = False
-            st["last_action_reason"] = f"Rientro termico spontaneo (T={t_in_f:.1f}°C): ritorno in IDLE."
-        else:
-            in_cop = _is_in_cop_window(now_local, cfg, start_override=eff_win_start, end_override=eff_win_end)
-            is_emergency = t_in_f <= float(cfg["t_emergency_c"])
-            projected_6h = t_in_f + (slope_c_h * 6.0)
-            is_steep_drop = (
-                t_in_f <= float(cfg["t_min_c"]) - 0.2
-                and slope_c_h <= float(cfg["rapid_drop_slope_c_per_h"])
-                and projected_6h < float(cfg["t_emergency_c"])
-            )
+    elif mode == "summer_dhw":
+        _run_summer_dhw_tick(
+            cfg=cfg,
+            st=st,
+            sample=sample,
+            gf_active=gf_active,
+            now_utc=now_utc,
+            now_local=now_local,
+            dry_run=dry_run,
+        )
+    else:
+        cur_state = st["state"]
+        eff_win_start = str(weather_plan.get("effective_window_start") or cfg.get("cop_window_start") or "11:00")
+        eff_win_end = str(weather_plan.get("effective_window_end") or cfg.get("cop_window_end") or "16:00")
 
-            short_cycle_action = str(weather_plan.get("short_cycle_action") or "normal")
-            should_defer_sc = (not is_emergency and not is_steep_drop and in_cop and short_cycle_action == "defer_short_cycle")
-            should_defer_wx = (not is_emergency and not is_steep_drop and in_cop and not should_defer_sc and bool(weather_plan.get("defer_recommended")))
-
-            if should_defer_sc:
-                st["last_action_reason"] = weather_plan.get("decision_summary") or "Rinvio anti-micro-ciclo a domani."
-            elif should_defer_wx:
-                st["weather_deferred_date"] = now_local.strftime("%Y-%m-%d")
-                st["last_action_utc"] = now_iso
-                st["last_action_reason"] = weather_plan.get("defer_reason") or weather_plan.get("decision_summary")
-            elif in_cop or is_emergency or is_steep_drop:
-                trigger_why = "Emergenza Gelo" if is_emergency else ("Crollo Rapido Notturno" if is_steep_drop else ("Pre-Armamento Predittivo" if st.get("armed_by_prearm") else "Finestra Alto COP"))
-                run_win_start = eff_win_start
-                run_win_end = eff_win_end
-                if (not is_emergency and not is_steep_drop) and short_cycle_action == "extend_short_cycle" and weather_plan.get("extended_end_hhmm"):
-                    run_win_end = str(weather_plan["extended_end_hhmm"])
-                    trigger_why = f"{trigger_why} + Estensione Anti-Short-Cycle ({run_win_end})"
-
-                # Soft-Start Anti-Overshoot:
-                # Counter-audit verified on 21/11, 24/11 & 26/11 logs that lowering SP on cold starts does NOT
-                # reduce the 0-20m PI ramp (always 81-88%), and in cold/humid frosting weather (frost_risk MEDIO/ALTO)
-                # holding LWT lower before Defrost #1 (~min 35-40) reduces BPHE reserve. Therefore skip Soft-Start
-                # down-step when frosting risk is MEDIO/ALTO and regime_sp <= 14.
-                start_sp = regime_sp
-                start_lwt = target_lwt
-                today_frost_risk = str(((weather_plan.get("today_window") or {}).get("frost_risk")) or "").upper()
-                oat_frost_lim = float(cfg.get("defrost_guard_oat_max_c") or 5.5)
-                skip_ss_for_bphe = (float(oat) <= oat_frost_lim and today_frost_risk in ("MEDIO", "ALTO") and regime_sp <= 14)
-                if (
-                    cfg.get("soft_start_enabled", True)
-                    and not skip_ss_for_bphe
-                    and buf_temp is not None
-                    and float(buf_temp) < target_lwt - 5.0
-                ):
-                    ss_floor = float(cfg.get("soft_start_min_lwt_c") or 22.8)
-                    soft_lwt_cap = max(ss_floor, min(target_lwt, float(buf_temp) + 10.5))
-                    soft_sp = compute_inverse_setpoint_for_target_lwt(
-                        target_lwt_c=soft_lwt_cap,
-                        oat_c=float(oat),
-                        slope=float(curve_slope),
-                        shift=float(target_shift),
-                        min_lwt_floor_c=ss_floor,
-                    )
-                    max_drop = 1 if (regime_sp <= 13 and float(oat) <= oat_frost_lim) else 2
-                    start_sp = max(soft_sp, max(regime_sp - max_drop, 12))
-                    start_sp = min(regime_sp, start_sp)
-                    start_lwt = compute_wo1c_lwt(float(oat), float(start_sp), float(curve_slope), float(target_shift))
-
+        # ---------------- STATE MACHINE ----------------
+        if cur_state == "IDLE":
+            # Edge case 1: autonomous PdC frost protection actively running compressor/P1 and overheating buffer
+            prim_rot = float(sample.get("primary_pump_rotation_percent") or 0)
+            if (comp_active == 1 or (frost_status == "on" and prim_rot > 0)) and buf_temp is not None and float(buf_temp) >= float(cfg["antifrost_pdc_assist_buffer_c"]) and gf_active == 0:
                 if not dry_run:
-                    ok, msg = _apply_start_heating(
-                        cfg,
-                        start_sp,
-                        now_local,
-                        is_emergency=(is_emergency or is_steep_drop),
-                        active_start_hhmm=run_win_start,
-                        active_end_hhmm=run_win_end,
-                        target_shift=target_shift,
-                        cur_slope=float(curve_slope),
-                        cur_shift=float(curve_shift),
-                    )
-                    emerg_flag = bool(is_emergency or is_steep_drop)
-                    sched_changed = emerg_flag or (
-                        run_win_start != str(cfg.get("cop_window_start", "11:00"))
-                        or run_win_end != str(cfg.get("cop_window_end", "16:00"))
-                    )
-                    shift_changed = int(target_shift) != int(round(float(curve_shift)))
-                    record_api_usage(
-                        v_reads=(6 if sched_changed else 4) + (2 if shift_changed else 0),
-                        v_writes=(4 if sched_changed else 3) + (1 if shift_changed else 0),
-                        b_reads=1,
-                        b_writes=1,
-                        event_label="ap_start_heating",
-                        state_dict=st,
-                    )
-                    if ok:
+                    ok, msg = _apply_antifrost_assist_grundfos(cfg)
+                    record_api_usage(b_reads=1, b_writes=1, event_label="ap_antifrost_assist", state_dict=st)
+                    st["last_action_utc"] = now_iso
+                    st["last_action_reason"] = f"Assist antigelo PdC (Puffer {buf_temp}°C): Grundfos aperta 30 min ({msg})"
+                else:
+                    st["last_action_reason"] = "[DRY-RUN] Assist antigelo PdC -> Grundfos 30 min"
+
+            # Edge case 2: Smart Grundfos Anti-Seize during prolonged mild idle periods (replaces daily 08:00 BTicino schedule)
+            anti_seize_days = int(cfg.get("anti_seize_days") or 0)
+            if anti_seize_days > 0 and gf_active == 0 and 12 <= now_local.hour <= 12 and now_local.minute < 45:
+                last_gf_dt = _parse_iso(st.get("last_grundfos_run_utc")) or _parse_iso(st.get("state_since_utc"))
+                last_as_dt = _parse_iso(st.get("last_anti_seize_utc"))
+                days_idle = ((now_utc - last_gf_dt).total_seconds() / 86400.0) if last_gf_dt else 0.0
+                as_cooldown_ok = last_as_dt is None or ((now_utc - last_as_dt).total_seconds() / 3600.0) >= 24.0
+                if days_idle >= anti_seize_days and as_cooldown_ok:
+                    if not dry_run:
+                        ok_as, msg_as = _apply_anti_seize_grundfos(cfg, duration_minutes=15)
+                        record_api_usage(b_reads=1, b_writes=1, event_label="ap_anti_seize", state_dict=st)
+                        if ok_as:
+                            st["last_anti_seize_utc"] = now_iso
+                            st["last_grundfos_run_utc"] = now_iso
+                            st["last_action_utc"] = now_iso
+                            st["last_action_reason"] = f"Anti-grippaggio Grundfos (ferma da {days_idle:.1f} gg): avvio 15 min a PdC spenta."
+                    else:
+                        st["last_action_reason"] = f"[DRY-RUN] Anti-grippaggio Grundfos ({days_idle:.1f} gg idle)"
+
+            if t_in_f <= float(cfg["t_min_c"]):
+                below_dt = _parse_iso(st.get("below_threshold_since_utc"))
+                if below_dt is None:
+                    st["below_threshold_since_utc"] = now_iso
+                    st["last_action_reason"] = f"T interna {t_in_f:.1f}°C <= {cfg['t_min_c']}°C: inizio conferma ({cfg['debounce_minutes']} min)."
+                else:
+                    held_min = (now_utc - below_dt).total_seconds() / 60.0
+                    if held_min >= float(cfg["debounce_minutes"]):
+                        st["state"] = "ARMED"
+                        st["state_since_utc"] = now_iso
+                        st["armed_by_prearm"] = False
+                        st["last_action_reason"] = f"Richiesta calore confermata da {held_min:.0f} min (T={t_in_f:.1f}°C). Attesa finestra COP ({eff_win_start}–{eff_win_end}) / emergenza."
+            elif cfg.get("predictive_prearm_enabled", True) and weather_plan.get("prearm_recommended"):
+                st["state"] = "ARMED"
+                st["state_since_utc"] = now_iso
+                st["below_threshold_since_utc"] = now_iso
+                st["armed_by_prearm"] = True
+                st["last_action_utc"] = now_iso
+                st["last_action_reason"] = weather_plan.get("prearm_reason") or weather_plan.get("decision_summary")
+            else:
+                st["below_threshold_since_utc"] = None
+                st["armed_by_prearm"] = False
+                st["last_action_reason"] = f"Standby OK: T={t_in_f:.1f}°C > {cfg['t_min_c']}°C (pendenza {slope_c_h:+.2f}°C/h). {weather_plan.get('decision_summary', '')}".strip()
+
+        elif cur_state == "ARMED":
+            prearm_hold = bool(
+                cfg.get("predictive_prearm_enabled", True)
+                and (weather_plan.get("prearm_recommended") or st.get("armed_by_prearm"))
+                and weather_plan.get("in_window_now")
+                and t_in_f <= float(cfg["t_min_c"]) + float(cfg.get("prearm_max_above_tmin_c") or 0.6) + 0.15
+            )
+            if t_in_f >= float(cfg["t_min_c"]) + 0.3 and not prearm_hold:
+                st["state"] = "IDLE"
+                st["state_since_utc"] = now_iso
+                st["below_threshold_since_utc"] = None
+                st["armed_by_prearm"] = False
+                st["last_action_reason"] = f"Rientro termico spontaneo (T={t_in_f:.1f}°C): ritorno in IDLE."
+            else:
+                in_cop = _is_in_cop_window(now_local, cfg, start_override=eff_win_start, end_override=eff_win_end)
+                is_emergency = t_in_f <= float(cfg["t_emergency_c"])
+                projected_6h = t_in_f + (slope_c_h * 6.0)
+                is_steep_drop = (
+                    t_in_f <= float(cfg["t_min_c"]) - 0.2
+                    and slope_c_h <= float(cfg["rapid_drop_slope_c_per_h"])
+                    and projected_6h < float(cfg["t_emergency_c"])
+                )
+
+                short_cycle_action = str(weather_plan.get("short_cycle_action") or "normal")
+                should_defer_sc = (not is_emergency and not is_steep_drop and in_cop and short_cycle_action == "defer_short_cycle")
+                should_defer_wx = (not is_emergency and not is_steep_drop and in_cop and not should_defer_sc and bool(weather_plan.get("defer_recommended")))
+
+                if should_defer_sc:
+                    st["last_action_reason"] = weather_plan.get("decision_summary") or "Rinvio anti-micro-ciclo a domani."
+                elif should_defer_wx:
+                    st["weather_deferred_date"] = now_local.strftime("%Y-%m-%d")
+                    st["last_action_utc"] = now_iso
+                    st["last_action_reason"] = weather_plan.get("defer_reason") or weather_plan.get("decision_summary")
+                elif in_cop or is_emergency or is_steep_drop:
+                    trigger_why = "Emergenza Gelo" if is_emergency else ("Crollo Rapido Notturno" if is_steep_drop else ("Pre-Armamento Predittivo" if st.get("armed_by_prearm") else "Finestra Alto COP"))
+                    run_win_start = eff_win_start
+                    run_win_end = eff_win_end
+                    if (not is_emergency and not is_steep_drop) and short_cycle_action == "extend_short_cycle" and weather_plan.get("extended_end_hhmm"):
+                        run_win_end = str(weather_plan["extended_end_hhmm"])
+                        trigger_why = f"{trigger_why} + Estensione Anti-Short-Cycle ({run_win_end})"
+
+                    # Soft-Start Anti-Overshoot:
+                    # Counter-audit verified on 21/11, 24/11 & 26/11 logs that lowering SP on cold starts does NOT
+                    # reduce the 0-20m PI ramp (always 81-88%), and in cold/humid frosting weather (frost_risk MEDIO/ALTO)
+                    # holding LWT lower before Defrost #1 (~min 35-40) reduces BPHE reserve. Therefore skip Soft-Start
+                    # down-step when frosting risk is MEDIO/ALTO and regime_sp <= 14.
+                    start_sp = regime_sp
+                    start_lwt = target_lwt
+                    today_frost_risk = str(((weather_plan.get("today_window") or {}).get("frost_risk")) or "").upper()
+                    oat_frost_lim = float(cfg.get("defrost_guard_oat_max_c") or 5.5)
+                    skip_ss_for_bphe = (float(oat) <= oat_frost_lim and today_frost_risk in ("MEDIO", "ALTO") and regime_sp <= 14)
+                    if (
+                        cfg.get("soft_start_enabled", True)
+                        and not skip_ss_for_bphe
+                        and buf_temp is not None
+                        and float(buf_temp) < target_lwt - 5.0
+                    ):
+                        ss_floor = float(cfg.get("soft_start_min_lwt_c") or 22.8)
+                        soft_lwt_cap = max(ss_floor, min(target_lwt, float(buf_temp) + 10.5))
+                        soft_sp = compute_inverse_setpoint_for_target_lwt(
+                            target_lwt_c=soft_lwt_cap,
+                            oat_c=float(oat),
+                            slope=float(curve_slope),
+                            shift=float(target_shift),
+                            min_lwt_floor_c=ss_floor,
+                        )
+                        max_drop = 1 if (regime_sp <= 13 and float(oat) <= oat_frost_lim) else 2
+                        start_sp = max(soft_sp, max(regime_sp - max_drop, 12))
+                        start_sp = min(regime_sp, start_sp)
+                        start_lwt = compute_wo1c_lwt(float(oat), float(start_sp), float(curve_slope), float(target_shift))
+
+                    if not dry_run:
+                        ok, msg = _apply_start_heating(
+                            cfg,
+                            start_sp,
+                            now_local,
+                            is_emergency=(is_emergency or is_steep_drop),
+                            active_start_hhmm=run_win_start,
+                            active_end_hhmm=run_win_end,
+                            target_shift=target_shift,
+                            cur_slope=float(curve_slope),
+                            cur_shift=float(curve_shift),
+                        )
+                        emerg_flag = bool(is_emergency or is_steep_drop)
+                        sched_changed = emerg_flag or (
+                            run_win_start != str(cfg.get("cop_window_start", "11:00"))
+                            or run_win_end != str(cfg.get("cop_window_end", "16:00"))
+                        )
+                        shift_changed = int(target_shift) != int(round(float(curve_shift)))
+                        record_api_usage(
+                            v_reads=(6 if sched_changed else 4) + (2 if shift_changed else 0),
+                            v_writes=(4 if sched_changed else 3) + (1 if shift_changed else 0),
+                            b_reads=1,
+                            b_writes=1,
+                            event_label="ap_start_heating",
+                            state_dict=st,
+                        )
+                        if ok:
+                            st["state"] = "HEATING_SYNC"
+                            st["state_since_utc"] = now_iso
+                            st["cycle_started_utc"] = now_iso
+                            st["cycle_is_emergency"] = emerg_flag
+                            st["armed_by_prearm"] = False
+                            st["active_window_start_local"] = run_win_start
+                            st["active_window_end_local"] = run_win_end
+                            st["base_window_end_local"] = run_win_end
+                            st["weather_deferred_date"] = None
+                            st["min_end_temp_extended"] = False
+                            st["min_end_ext_count"] = 0
+                            st["target_pdc_setpoint_c"] = regime_sp
+                            st["calculated_pdc_setpoint_c"] = start_sp
+                            st["calculated_target_lwt_c"] = start_lwt
+                            st["calculated_curve_shift"] = target_shift
+                            st["soft_start_last_step_utc"] = now_iso
+                            st["cycle_defrost_episodes"] = 0
+                            st["prev_phase_was_defrost"] = False
+                            st["soft_curve_trim_k"] = 0
+                            st["soft_curve_last_trim_utc"] = None
+                            st["last_action_utc"] = now_iso
+                            soft_note = f" (Soft-Start da {start_sp}°C -> regime {regime_sp}°C)" if start_sp < regime_sp else ""
+                            sh_note = f", Shift={target_shift:+d}" if target_shift != 0 else ""
+                            st["last_action_reason"] = f"Avvio ciclo ({trigger_why}): Target Acqua {start_lwt}°C (SP={start_sp}°C{sh_note}){soft_note}. {msg}"
+                        else:
+                            st["last_action_reason"] = f"Errore avvio ciclo ({trigger_why}): {msg}"
+                    else:
                         st["state"] = "HEATING_SYNC"
                         st["state_since_utc"] = now_iso
                         st["cycle_started_utc"] = now_iso
-                        st["cycle_is_emergency"] = emerg_flag
+                        st["cycle_is_emergency"] = bool(is_emergency or is_steep_drop)
                         st["armed_by_prearm"] = False
                         st["active_window_start_local"] = run_win_start
                         st["active_window_end_local"] = run_win_end
@@ -1109,381 +1620,377 @@ def run_autopilot_tick(
                         st["cycle_defrost_episodes"] = 0
                         st["prev_phase_was_defrost"] = False
                         st["soft_curve_trim_k"] = 0
-                        st["soft_curve_last_trim_utc"] = None
-                        st["last_action_utc"] = now_iso
-                        soft_note = f" (Soft-Start da {start_sp}°C -> regime {regime_sp}°C)" if start_sp < regime_sp else ""
-                        sh_note = f", Shift={target_shift:+d}" if target_shift != 0 else ""
-                        st["last_action_reason"] = f"Avvio ciclo ({trigger_why}): Target Acqua {start_lwt}°C (SP={start_sp}°C{sh_note}){soft_note}. {msg}"
+                        sh_note = f",Sh={target_shift:+d}" if target_shift != 0 else ""
+                        st["last_action_reason"] = f"[DRY-RUN] Avvio ({trigger_why}) LWT={start_lwt}°C (SP={start_sp}->{regime_sp}°C{sh_note})"
+
+        elif cur_state == "HEATING_SYNC":
+            cycle_dt = _parse_iso(st.get("cycle_started_utc")) or now_utc
+            elapsed_min = (now_utc - cycle_dt).total_seconds() / 60.0
+            is_emerg_cycle = bool(st.get("cycle_is_emergency"))
+
+            # Track distinct defrost episodes inside this cycle
+            is_defrost_now = "defrost" in comp_phase
+            if is_defrost_now and not bool(st.get("prev_phase_was_defrost")):
+                st["cycle_defrost_episodes"] = int(st.get("cycle_defrost_episodes") or 0) + 1
+            st["prev_phase_was_defrost"] = is_defrost_now
+
+            # Re-assert Grundfos ON only if truly dropped (and setpoint actually fell below room + 2 C)
+            bt_sp_live = sample.get("indoor_setpoint_bticino_c")
+            if gf_active == 0 and elapsed_min >= 5 and (bt_sp_live is None or float(bt_sp_live) < t_in_f + 2.0) and not dry_run:
+                b_conn = BTicinoConnector()
+                rem_min = max(30, int(cfg["max_cycle_minutes"] - elapsed_min) + int(cfg["puffer_drain_minutes"]))
+                b_conn.set_thermostat_setpoint(float(cfg["bticino_force_on_temp_c"]), mode="manual", duration_minutes=rem_min)
+                record_api_usage(b_reads=1, b_writes=1, event_label="ap_reassert_grundfos", state_dict=st)
+
+            # 1) Controlled Soft-Start Ramp-Up (+1 C setpoint step toward regime_sp if no defrost derating active)
+            cur_trim = int(st.get("soft_curve_trim_k") or 0)
+            soft_stepped_now = False
+            if (
+                cfg.get("soft_start_enabled", True)
+                and cur_trim == 0
+                and pdc_setpoint < regime_sp
+                and not is_defrost_now
+            ):
+                last_step_dt = _parse_iso(st.get("soft_start_last_step_utc")) or cycle_dt
+                step_elapsed = (now_utc - last_step_dt).total_seconds() / 60.0
+                step_min = float(cfg.get("soft_start_step_minutes") or 25)
+                buf_caught_up = buf_temp is not None and float(buf_temp) >= (target_lwt - 1.2)
+                if step_elapsed >= step_min or (step_elapsed >= 12.0 and buf_caught_up):
+                    next_sp = min(regime_sp, pdc_setpoint + 1)
+                    next_lwt = compute_wo1c_lwt(float(oat), float(next_sp), float(curve_slope), float(target_shift))
+                    if not dry_run:
+                        v_conn = ViessmannConnector()
+                        v_conn.connect()
+                        ok_r, _ = v_conn.set_reduced_temperature(float(next_sp))
+                        ok_n, _ = v_conn.set_normal_temperature(float(next_sp))
+                        record_api_usage(v_reads=3, v_writes=2, event_label="ap_soft_start_step", state_dict=st)
+                        if ok_r or ok_n:
+                            pdc_setpoint = next_sp
+                            target_lwt = next_lwt
+                            st["calculated_pdc_setpoint_c"] = next_sp
+                            st["calculated_target_lwt_c"] = next_lwt
+                            st["soft_start_last_step_utc"] = now_iso
+                            st["last_action_utc"] = now_iso
+                            st["last_action_reason"] = f"Soft-Start step +1°C -> SP={next_sp}°C (Target Acqua {next_lwt}°C, Puffer {buf_temp}°C)."
+                            soft_stepped_now = True
                     else:
-                        st["last_action_reason"] = f"Errore avvio ciclo ({trigger_why}): {msg}"
-                else:
-                    st["state"] = "HEATING_SYNC"
-                    st["state_since_utc"] = now_iso
-                    st["cycle_started_utc"] = now_iso
-                    st["cycle_is_emergency"] = bool(is_emergency or is_steep_drop)
-                    st["armed_by_prearm"] = False
-                    st["active_window_start_local"] = run_win_start
-                    st["active_window_end_local"] = run_win_end
-                    st["base_window_end_local"] = run_win_end
-                    st["weather_deferred_date"] = None
-                    st["min_end_temp_extended"] = False
-                    st["min_end_ext_count"] = 0
-                    st["target_pdc_setpoint_c"] = regime_sp
-                    st["calculated_pdc_setpoint_c"] = start_sp
-                    st["calculated_target_lwt_c"] = start_lwt
-                    st["calculated_curve_shift"] = target_shift
-                    st["soft_start_last_step_utc"] = now_iso
-                    st["cycle_defrost_episodes"] = 0
-                    st["prev_phase_was_defrost"] = False
-                    st["soft_curve_trim_k"] = 0
-                    sh_note = f",Sh={target_shift:+d}" if target_shift != 0 else ""
-                    st["last_action_reason"] = f"[DRY-RUN] Avvio ({trigger_why}) LWT={start_lwt}°C (SP={start_sp}->{regime_sp}°C{sh_note})"
-
-    elif cur_state == "HEATING_SYNC":
-        cycle_dt = _parse_iso(st.get("cycle_started_utc")) or now_utc
-        elapsed_min = (now_utc - cycle_dt).total_seconds() / 60.0
-        is_emerg_cycle = bool(st.get("cycle_is_emergency"))
-
-        # Track distinct defrost episodes inside this cycle
-        is_defrost_now = "defrost" in comp_phase
-        if is_defrost_now and not bool(st.get("prev_phase_was_defrost")):
-            st["cycle_defrost_episodes"] = int(st.get("cycle_defrost_episodes") or 0) + 1
-        st["prev_phase_was_defrost"] = is_defrost_now
-
-        # Re-assert Grundfos ON only if truly dropped (and setpoint actually fell below room + 2 C)
-        bt_sp_live = sample.get("indoor_setpoint_bticino_c")
-        if gf_active == 0 and elapsed_min >= 5 and (bt_sp_live is None or float(bt_sp_live) < t_in_f + 2.0) and not dry_run:
-            b_conn = BTicinoConnector()
-            rem_min = max(30, int(cfg["max_cycle_minutes"] - elapsed_min) + int(cfg["puffer_drain_minutes"]))
-            b_conn.set_thermostat_setpoint(float(cfg["bticino_force_on_temp_c"]), mode="manual", duration_minutes=rem_min)
-            record_api_usage(b_reads=1, b_writes=1, event_label="ap_reassert_grundfos", state_dict=st)
-
-        # 1) Controlled Soft-Start Ramp-Up (+1 C setpoint step toward regime_sp if no defrost derating active)
-        cur_trim = int(st.get("soft_curve_trim_k") or 0)
-        soft_stepped_now = False
-        if (
-            cfg.get("soft_start_enabled", True)
-            and cur_trim == 0
-            and pdc_setpoint < regime_sp
-            and not is_defrost_now
-        ):
-            last_step_dt = _parse_iso(st.get("soft_start_last_step_utc")) or cycle_dt
-            step_elapsed = (now_utc - last_step_dt).total_seconds() / 60.0
-            step_min = float(cfg.get("soft_start_step_minutes") or 25)
-            buf_caught_up = buf_temp is not None and float(buf_temp) >= (target_lwt - 1.2)
-            if step_elapsed >= step_min or (step_elapsed >= 12.0 and buf_caught_up):
-                next_sp = min(regime_sp, pdc_setpoint + 1)
-                next_lwt = compute_wo1c_lwt(float(oat), float(next_sp), float(curve_slope), float(target_shift))
-                if not dry_run:
-                    v_conn = ViessmannConnector()
-                    v_conn.connect()
-                    ok_r, _ = v_conn.set_reduced_temperature(float(next_sp))
-                    ok_n, _ = v_conn.set_normal_temperature(float(next_sp))
-                    record_api_usage(v_reads=3, v_writes=2, event_label="ap_soft_start_step", state_dict=st)
-                    if ok_r or ok_n:
                         pdc_setpoint = next_sp
                         target_lwt = next_lwt
                         st["calculated_pdc_setpoint_c"] = next_sp
                         st["calculated_target_lwt_c"] = next_lwt
                         st["soft_start_last_step_utc"] = now_iso
-                        st["last_action_utc"] = now_iso
-                        st["last_action_reason"] = f"Soft-Start step +1°C -> SP={next_sp}°C (Target Acqua {next_lwt}°C, Puffer {buf_temp}°C)."
+                        st["last_action_reason"] = f"[DRY-RUN] Soft-Start +1°C -> SP={next_sp}°C (LWT={next_lwt}°C)"
                         soft_stepped_now = True
-                else:
-                    pdc_setpoint = next_sp
-                    target_lwt = next_lwt
-                    st["calculated_pdc_setpoint_c"] = next_sp
-                    st["calculated_target_lwt_c"] = next_lwt
-                    st["soft_start_last_step_utc"] = now_iso
-                    st["last_action_reason"] = f"[DRY-RUN] Soft-Start +1°C -> SP={next_sp}°C (LWT={next_lwt}°C)"
-                    soft_stepped_now = True
 
-        # 2) Defrost-Aware Derating & Anti-Overshoot Soft Curve Trim
-        # CRITICAL HYSTERESIS SAFETY RULE: Never lower Target LWT while buffer_temp_c > new_lwt + 1.0 K,
-        # otherwise WO1C trips its +2.5 K upper buffer cutoff immediately! Wait until buffer is near/below
-        # new_lwt (e.g. right after a defrost or during steady modulation) before stepping down -1 C.
-        soft_trimmed_now = False
-        if not soft_stepped_now and elapsed_min >= 15:
-            max_trim = int(cfg.get("soft_curve_max_shift_delta_k") or 2)
-            last_trim_dt = _parse_iso(st.get("soft_curve_last_trim_utc"))
-            cooldown_min = float(cfg.get("soft_curve_cooldown_minutes") or 45)
-            cooldown_ok = last_trim_dt is None or ((now_utc - last_trim_dt).total_seconds() / 60.0) >= cooldown_min
+            # 2) Defrost-Aware Derating & Anti-Overshoot Soft Curve Trim
+            # CRITICAL HYSTERESIS SAFETY RULE: Never lower Target LWT while buffer_temp_c > new_lwt + 1.0 K,
+            # otherwise WO1C trips its +2.5 K upper buffer cutoff immediately! Wait until buffer is near/below
+            # new_lwt (e.g. right after a defrost or during steady modulation) before stepping down -1 C.
+            soft_trimmed_now = False
+            if not soft_stepped_now and elapsed_min >= 15:
+                max_trim = int(cfg.get("soft_curve_max_shift_delta_k") or 2)
+                last_trim_dt = _parse_iso(st.get("soft_curve_last_trim_utc"))
+                cooldown_min = float(cfg.get("soft_curve_cooldown_minutes") or 45)
+                cooldown_ok = last_trim_dt is None or ((now_utc - last_trim_dt).total_seconds() / 60.0) >= cooldown_min
 
-            # Configurable Hydraulic & Defrost-BPHE safety floor (no hardcoded magic numbers):
-            # Defaults (22.0 C / +13.5 K) keep BPHE outlet LWT >= 13-14 C during reverse-cycle defrost
-            # and stay above the measured inverter minimum continuous floor (~38%).
-            bphe_floor = float(cfg.get("defrost_min_safe_lwt_c") or 23.0)
-            min_dt_rad = float(cfg.get("defrost_min_delta_k") or 13.5)
-            min_safe_lwt = max(bphe_floor, t_in_f + min_dt_rad)
-            candidate_sp = max(11, pdc_setpoint - 1)
-            candidate_lwt = compute_wo1c_lwt(float(oat), float(candidate_sp), float(curve_slope), float(target_shift))
-            # Dual WO1C full-buffer saturation guard (verified on Nov 21 & Nov 24 logs):
-            # WO1C trips switch-off (param 7209) when BOTH buffer top exceeds target AND return (EWT / bottom) reaches target.
-            buf_safe = (buf_temp is None) or (float(buf_temp) <= candidate_lwt + 1.0)
-            ewt_safe = (ewt_temp is None) or (float(ewt_temp) <= candidate_lwt - 0.8)
-            hysteresis_safe = buf_safe and ewt_safe
-            floor_ok = candidate_lwt >= min_safe_lwt and candidate_sp < pdc_setpoint
+                # Configurable Hydraulic & Defrost-BPHE safety floor (no hardcoded magic numbers):
+                # Defaults (22.0 C / +13.5 K) keep BPHE outlet LWT >= 13-14 C during reverse-cycle defrost
+                # and stay above the measured inverter minimum continuous floor (~38%).
+                bphe_floor = float(cfg.get("defrost_min_safe_lwt_c") or 23.0)
+                min_dt_rad = float(cfg.get("defrost_min_delta_k") or 13.5)
+                min_safe_lwt = max(bphe_floor, t_in_f + min_dt_rad)
+                candidate_sp = max(11, pdc_setpoint - 1)
+                candidate_lwt = compute_wo1c_lwt(float(oat), float(candidate_sp), float(curve_slope), float(target_shift))
+                # Dual WO1C full-buffer saturation guard (verified on Nov 21 & Nov 24 logs):
+                # WO1C trips switch-off (param 7209) when BOTH buffer top exceeds target AND return (EWT / bottom) reaches target.
+                buf_safe = (buf_temp is None) or (float(buf_temp) <= candidate_lwt + 1.0)
+                ewt_safe = (ewt_temp is None) or (float(ewt_temp) <= candidate_lwt - 0.8)
+                hysteresis_safe = buf_safe and ewt_safe
+                floor_ok = candidate_lwt >= min_safe_lwt and candidate_sp < pdc_setpoint
 
-            # Trigger A: Defrost Guard in humid cold air (breaks 88% <-> defrost resonance loop)
-            defrost_thresh = int(cfg.get("defrost_trim_threshold_count") or 2)
-            oat_frost_max = float(cfg.get("defrost_guard_oat_max_c") or 5.5)
-            evap_dep = (float(oat) - float(suction_temp)) if suction_temp is not None else 0.0
-            defrost_overload = (
-                bool(cfg.get("defrost_guard_enabled", True))
-                and float(oat) <= oat_frost_max
-                and (
-                    int(st.get("cycle_defrost_episodes") or 0) >= defrost_thresh
-                    or (evap_dep >= 13.0 and (comp_mod or 0) >= 75.0)
+                # Trigger A: Defrost Guard in humid cold air (breaks 88% <-> defrost resonance loop)
+                defrost_thresh = int(cfg.get("defrost_trim_threshold_count") or 2)
+                oat_frost_max = float(cfg.get("defrost_guard_oat_max_c") or 5.5)
+                evap_dep = (float(oat) - float(suction_temp)) if suction_temp is not None else 0.0
+                defrost_overload = (
+                    bool(cfg.get("defrost_guard_enabled", True))
+                    and float(oat) <= oat_frost_max
+                    and (
+                        int(st.get("cycle_defrost_episodes") or 0) >= defrost_thresh
+                        or (evap_dep >= 13.0 and (comp_mod or 0) >= 75.0)
+                    )
                 )
-            )
 
-            # Trigger B: Indoor temperature approaching T_max fast
-            overshoot_risk = (
-                bool(cfg.get("soft_curve_tuning_enabled", True))
-                and (
-                    (slope_c_h > 0.30 and t_in_f >= float(cfg["t_min_c"]) + 0.4)
-                    or (t_in_f >= float(cfg["t_max_c"]) - 0.1)
+                # Trigger B: Indoor temperature approaching T_max fast
+                overshoot_risk = (
+                    bool(cfg.get("soft_curve_tuning_enabled", True))
+                    and (
+                        (slope_c_h > 0.30 and t_in_f >= float(cfg["t_min_c"]) + 0.4)
+                        or (t_in_f >= float(cfg["t_max_c"]) - 0.1)
+                    )
                 )
-            )
 
-            if (defrost_overload or overshoot_risk) and cooldown_ok and hysteresis_safe and floor_ok and abs(cur_trim - 1) <= max_trim:
-                why_trim = (
-                    f"Defrost Guard ({st.get('cycle_defrost_episodes', 0)} brin., ΔEvap={evap_dep:.0f}K)"
-                    if defrost_overload
-                    else "Self-tuning soft anti-overshoot"
-                )
-                if not dry_run:
-                    v_conn = ViessmannConnector()
-                    v_conn.connect()
-                    ok_r, _ = v_conn.set_reduced_temperature(float(candidate_sp))
-                    ok_n, _ = v_conn.set_normal_temperature(float(candidate_sp))
-                    record_api_usage(v_reads=3, v_writes=2, event_label="ap_soft_curve_trim", state_dict=st)
-                    if ok_r or ok_n:
+                if (defrost_overload or overshoot_risk) and cooldown_ok and hysteresis_safe and floor_ok and abs(cur_trim - 1) <= max_trim:
+                    why_trim = (
+                        f"Defrost Guard ({st.get('cycle_defrost_episodes', 0)} brin., ΔEvap={evap_dep:.0f}K)"
+                        if defrost_overload
+                        else "Self-tuning soft anti-overshoot"
+                    )
+                    if not dry_run:
+                        v_conn = ViessmannConnector()
+                        v_conn.connect()
+                        ok_r, _ = v_conn.set_reduced_temperature(float(candidate_sp))
+                        ok_n, _ = v_conn.set_normal_temperature(float(candidate_sp))
+                        record_api_usage(v_reads=3, v_writes=2, event_label="ap_soft_curve_trim", state_dict=st)
+                        if ok_r or ok_n:
+                            st["soft_curve_trim_k"] = cur_trim - 1
+                            st["soft_curve_last_trim_utc"] = now_iso
+                            st["calculated_pdc_setpoint_c"] = candidate_sp
+                            st["calculated_target_lwt_c"] = candidate_lwt
+                            st["last_action_utc"] = now_iso
+                            st["last_action_reason"] = f"{why_trim}: ridotto SP −1°C -> {candidate_sp}°C (Target Acqua {candidate_lwt}°C) per modulare dolce senza stacchi."
+                            soft_trimmed_now = True
+                    else:
                         st["soft_curve_trim_k"] = cur_trim - 1
                         st["soft_curve_last_trim_utc"] = now_iso
                         st["calculated_pdc_setpoint_c"] = candidate_sp
                         st["calculated_target_lwt_c"] = candidate_lwt
-                        st["last_action_utc"] = now_iso
-                        st["last_action_reason"] = f"{why_trim}: ridotto SP −1°C -> {candidate_sp}°C (Target Acqua {candidate_lwt}°C) per modulare dolce senza stacchi."
+                        st["last_action_reason"] = f"[DRY-RUN] {why_trim} -> SP={candidate_sp}°C (LWT={candidate_lwt}°C)"
                         soft_trimmed_now = True
-                else:
-                    st["soft_curve_trim_k"] = cur_trim - 1
-                    st["soft_curve_last_trim_utc"] = now_iso
-                    st["calculated_pdc_setpoint_c"] = candidate_sp
-                    st["calculated_target_lwt_c"] = candidate_lwt
-                    st["last_action_reason"] = f"[DRY-RUN] {why_trim} -> SP={candidate_sp}°C (LWT={candidate_lwt}°C)"
-                    soft_trimmed_now = True
 
-        ext_count = int(st.get("min_end_ext_count") or (1 if st.get("min_end_temp_extended") else 0))
-        min_end_t = float(cfg.get("min_cycle_end_temp_c") or 0.0)
-        base_max_min = float(cfg["max_cycle_minutes"])
-        effective_max_min = base_max_min + (60.0 * ext_count)
-        hard_cap_min = base_max_min + 120.0
+            ext_count = int(st.get("min_end_ext_count") or (1 if st.get("min_end_temp_extended") else 0))
+            min_end_t = float(cfg.get("min_cycle_end_temp_c") or 0.0)
+            base_max_min = float(cfg["max_cycle_minutes"])
+            effective_max_min = base_max_min + (60.0 * ext_count)
+            hard_cap_min = base_max_min + 120.0
 
-        stop_target = (t_in_f >= float(cfg["t_max_c"])) and not soft_trimmed_now
-        if cfg.get("soft_curve_tuning_enabled") and t_in_f < float(cfg["t_max_c"]) + 0.2:
-            if abs(int(st.get("soft_curve_trim_k") or 0)) < int(cfg.get("soft_curve_max_shift_delta_k") or 2):
-                stop_target = False
+            stop_target = (t_in_f >= float(cfg["t_max_c"])) and not soft_trimmed_now
+            if cfg.get("soft_curve_tuning_enabled") and t_in_f < float(cfg["t_max_c"]) + 0.2:
+                if abs(int(st.get("soft_curve_trim_k") or 0)) < int(cfg.get("soft_curve_max_shift_delta_k") or 2):
+                    stop_target = False
 
-        # Early clean exit while running inside a min-end-temp extension once min_end_t (e.g. 8.2 C) is reached.
-        # Use base_window_end_local (original pre-extension end) because weather_planner locks eff_win_end
-        # to the already-extended active_window_end_local during HEATING_SYNC!
-        base_win_end = str(st.get("base_window_end_local") or cfg.get("cop_window_end") or "16:00")
-        stop_ext_target = (
-            ext_count > 0
-            and min_end_t > 0.0
-            and t_in_f >= min_end_t
-            and (elapsed_min >= base_max_min or _is_past_cop_window_end(now_local, cfg, end_override=base_win_end))
-        )
-        if stop_ext_target:
-            stop_target = True
-
-        stop_max_dur = elapsed_min >= effective_max_min
-        active_win_end = str(st.get("active_window_end_local") or eff_win_end)
-        stop_window = (not is_emerg_cycle) and _is_past_cop_window_end(now_local, cfg, end_override=active_win_end)
-
-        cur_local_min = now_local.hour * 60 + now_local.minute
-        active_win_end_min = _hhmm_to_minutes(active_win_end)
-        # Pre-trigger extension 15 min BEFORE schedule/duration expiry so WO1C internal clock drift
-        # (~3-5 min ahead) never switches active_program -> standby and causes an avoidable stop/restart!
-        ext_lead_min = 15
-        near_window_end = (not is_emerg_cycle) and (cur_local_min >= active_win_end_min - ext_lead_min)
-        near_max_dur = elapsed_min >= (effective_max_min - float(ext_lead_min))
-
-        ext_refusal_note = None
-        if (
-            (stop_window or stop_max_dur or near_window_end or near_max_dur)
-            and not stop_target
-            and min_end_t > 0.0
-            and t_in_f < min_end_t
-            and ext_count < 2
-            and elapsed_min < hard_cap_min
-            and cur_local_min < _hhmm_to_minutes("18:30")
-        ):
-            # Weather-aware extension gate: extend +60 min (up to 2x, max 18:30 / +120m) ONLY IF:
-            # (A) stopping now risks falling below safe_floor before tomorrow's window, OR
-            # (B) the upcoming extra hour's COP is within arbitrage tolerance of tomorrow's COP
-            # (fallback when weather unavailable: allow 1 unconditional +60 min step).
-            wx_avail = bool(weather_plan.get("available"))
-            safe_floor = float(cfg["t_emergency_c"]) + float(cfg.get("prearm_emergency_margin_c") or 0.4)
-            proj_min = (weather_plan.get("projection_to_tomorrow") or {}).get("min_tin_c")
-            next_h_cop = weather_plan.get("next_hour_cop_net")
-            tom_cop = (weather_plan.get("tomorrow_window") or {}).get("avg_cop_net")
-            arb_delta = float(cfg.get("weather_arbitrage_cop_delta") or 0.25)
-
-            night_at_risk = (proj_min is not None and float(proj_min) < safe_floor)
-            cop_extra_ok = (
-                next_h_cop is None
-                or tom_cop is None
-                or float(next_h_cop) >= (float(tom_cop) - arb_delta)
+            # Early clean exit while running inside a min-end-temp extension once min_end_t (e.g. 8.2 C) is reached.
+            # Use base_window_end_local (original pre-extension end) because weather_planner locks eff_win_end
+            # to the already-extended active_window_end_local during HEATING_SYNC!
+            base_win_end = str(st.get("base_window_end_local") or cfg.get("cop_window_end") or "16:00")
+            stop_ext_target = (
+                ext_count > 0
+                and min_end_t > 0.0
+                and t_in_f >= min_end_t
+                and (elapsed_min >= base_max_min or _is_past_cop_window_end(now_local, cfg, end_override=base_win_end))
             )
-            allow_ext = (night_at_risk or cop_extra_ok) if wx_avail else (ext_count == 0)
-
-            if allow_ext:
-                if not st.get("base_window_end_local"):
-                    st["base_window_end_local"] = active_win_end
-                ext_count += 1
-                ext_end_min = min(_hhmm_to_minutes("18:30"), max(active_win_end_min, cur_local_min) + 60)
-                new_end = f"{ext_end_min // 60:02d}:{ext_end_min % 60:02d}"
-                st["active_window_end_local"] = new_end
-                st["min_end_temp_extended"] = True
-                st["min_end_ext_count"] = ext_count
-                stop_window = False
-                stop_max_dur = False
-                why_ext = (
-                    f"evita emergenza notte (min {float(proj_min):.1f}°C < {safe_floor:.1f}°C)"
-                    if night_at_risk
-                    else (
-                        f"COP ora extra buono ({float(next_h_cop):.2f} vs dom {float(tom_cop):.2f})"
-                        if (next_h_cop is not None and tom_cop is not None)
-                        else "fallback meteo"
-                    )
-                )
-                if not dry_run:
-                    v_conn = ViessmannConnector()
-                    v_conn.connect()
-                    active_win_start = str(st.get("active_window_start_local") or eff_win_start)
-                    hw_ext_end_min = min(23 * 60 + 50, ext_end_min + 10)
-                    hw_ext_end = f"{hw_ext_end_min // 60:02d}:{hw_ext_end_min % 60:02d}"
-                    v_conn.set_heating_schedule_simple(
-                        days=[_weekday_code(now_local)],
-                        start=_round_hhmm_10m(active_win_start, round_up=False),
-                        end=_round_hhmm_10m(hw_ext_end, round_up=True),
-                        mode="reduced",
-                        clear=False,
-                    )
-                    # Also extend BTicino manual timer so Grundfos stays ON through extension + drain
-                    b_conn = BTicinoConnector()
-                    rem_bt_min = max(75, int((base_max_min + 60.0 * ext_count) - elapsed_min) + int(cfg["puffer_drain_minutes"]))
-                    b_conn.set_thermostat_setpoint(
-                        float(cfg["bticino_force_on_temp_c"]),
-                        mode="manual",
-                        duration_minutes=rem_bt_min,
-                    )
-                    record_api_usage(v_reads=2, v_writes=1, b_reads=1, b_writes=1, event_label="ap_min_end_ext", state_dict=st)
-                    st["last_action_utc"] = now_iso
-                lead_tag = " (anticipo anti-stacco fascia)" if not (
-                    _is_past_cop_window_end(now_local, cfg, end_override=active_win_end) or elapsed_min >= effective_max_min
-                ) else ""
-                st["last_action_reason"] = (
-                    f"Estensione #{ext_count} T_min fine ciclo{lead_tag}: casa a {t_in_f:.1f}°C (<{min_end_t:.1f}°C), "
-                    f"estendo fino alle {new_end} ({why_ext}; chiusura anticipata appena ≥{min_end_t:.1f}°C)."
-                )
-            elif stop_window or stop_max_dur:
-                ext_refusal_note = (
-                    f"stop preferito a estensione: notte sicura (min {float(proj_min):.1f}°C ≥ {safe_floor:.1f}°C) "
-                    f"e domani COP migliore ({float(tom_cop):.2f} vs {float(next_h_cop):.2f})"
-                )
-
-        if stop_target or stop_max_dur or stop_window:
             if stop_ext_target:
-                why = f"Target minimo fine ciclo raggiunto ({t_in_f:.1f}°C ≥ {min_end_t:.1f}°C in estensione)"
-            elif stop_target:
-                why = "Target raggiunto"
-            elif stop_max_dur:
-                why = f"Durata max raggiunta ({int(effective_max_min)}m)"
-            else:
-                why = f"Fine finestra COP ({active_win_end})"
-            if ext_refusal_note:
-                why = f"{why} — {ext_refusal_note}"
-            if not dry_run:
-                ok, msg = _apply_stop_pdc_keep_drain(cfg)
-                record_api_usage(v_reads=2, v_writes=1, b_reads=1, b_writes=1, event_label="ap_stop_pdc_drain", state_dict=st)
-                st["last_action_utc"] = now_iso
-                st["last_action_reason"] = f"Stop PdC ({why}), avvio scarico puffer {cfg['puffer_drain_minutes']} min. {msg}"
-            else:
-                st["last_action_reason"] = f"[DRY-RUN] Stop PdC ({why}) -> PUFFER_DRAIN"
-            st["state"] = "PUFFER_DRAIN"
-            st["state_since_utc"] = now_iso
-            st["drain_started_utc"] = now_iso
+                stop_target = True
 
-    elif cur_state == "PUFFER_DRAIN":
-        drain_dt = _parse_iso(st.get("drain_started_utc")) or now_utc
-        drain_min = (now_utc - drain_dt).total_seconds() / 60.0
-        buf_cold = buf_temp is not None and float(buf_temp) <= float(cfg["puffer_drain_stop_temp_c"])
-        if drain_min >= float(cfg["puffer_drain_minutes"]) or buf_cold:
-            why = f"Puffer scarico ({buf_temp}°C)" if buf_cold else f"Timeout scarico ({drain_min:.0f} min)"
-            if not dry_run:
-                ok, msg = _apply_full_idle_shutdown(cfg, cur_slope=float(curve_slope), cur_shift=float(curve_shift))
-                shift_rst = int(round(float(curve_shift))) != 0
-                record_api_usage(
-                    v_reads=6 + (2 if shift_rst else 0),
-                    v_writes=4 + (1 if shift_rst else 0),
-                    b_reads=1,
-                    b_writes=1,
-                    event_label="ap_idle_shutdown",
-                    state_dict=st,
+            stop_max_dur = elapsed_min >= effective_max_min
+            active_win_end = str(st.get("active_window_end_local") or eff_win_end)
+            stop_window = (not is_emerg_cycle) and _is_past_cop_window_end(now_local, cfg, end_override=active_win_end)
+
+            cur_local_min = now_local.hour * 60 + now_local.minute
+            active_win_end_min = _hhmm_to_minutes(active_win_end)
+            # Pre-trigger extension 15 min BEFORE schedule/duration expiry so WO1C internal clock drift
+            # (~3-5 min ahead) never switches active_program -> standby and causes an avoidable stop/restart!
+            ext_lead_min = 15
+            near_window_end = (not is_emerg_cycle) and (cur_local_min >= active_win_end_min - ext_lead_min)
+            near_max_dur = elapsed_min >= (effective_max_min - float(ext_lead_min))
+
+            ext_refusal_note = None
+            if (
+                (stop_window or stop_max_dur or near_window_end or near_max_dur)
+                and not stop_target
+                and min_end_t > 0.0
+                and t_in_f < min_end_t
+                and ext_count < 2
+                and elapsed_min < hard_cap_min
+                and cur_local_min < _hhmm_to_minutes("18:30")
+            ):
+                # Weather-aware extension gate: extend +60 min (up to 2x, max 18:30 / +120m) ONLY IF:
+                # (A) stopping now risks falling below safe_floor before tomorrow's window, OR
+                # (B) the upcoming extra hour's COP is within arbitrage tolerance of tomorrow's COP
+                # (fallback when weather unavailable: allow 1 unconditional +60 min step).
+                wx_avail = bool(weather_plan.get("available"))
+                safe_floor = float(cfg["t_emergency_c"]) + float(cfg.get("prearm_emergency_margin_c") or 0.4)
+                proj_min = (weather_plan.get("projection_to_tomorrow") or {}).get("min_tin_c")
+                next_h_cop = weather_plan.get("next_hour_cop_net")
+                tom_cop = (weather_plan.get("tomorrow_window") or {}).get("avg_cop_net")
+                arb_delta = float(cfg.get("weather_arbitrage_cop_delta") or 0.25)
+
+                night_at_risk = (proj_min is not None and float(proj_min) < safe_floor)
+                cop_extra_ok = (
+                    next_h_cop is None
+                    or tom_cop is None
+                    or float(next_h_cop) >= (float(tom_cop) - arb_delta)
                 )
-                st["last_action_utc"] = now_iso
-                st["last_action_reason"] = f"Ciclo completato ({why}) -> ritorno in IDLE. {msg}"
-            else:
-                st["last_action_reason"] = f"[DRY-RUN] Fine ciclo ({why}) -> IDLE"
-            st["state"] = "IDLE"
-            st["state_since_utc"] = now_iso
-            st["below_threshold_since_utc"] = None
-            st["cycle_started_utc"] = None
-            st["drain_started_utc"] = None
-            st["cycle_is_emergency"] = False
-            st["armed_by_prearm"] = False
-            st["active_window_start_local"] = None
-            st["active_window_end_local"] = None
-            st["base_window_end_local"] = None
-            st["calculated_curve_shift"] = 0
-            st["min_end_temp_extended"] = False
-            st["min_end_ext_count"] = 0
-            st["soft_curve_trim_k"] = 0
-            st["soft_curve_last_trim_utc"] = None
-            st["cycle_defrost_episodes"] = 0
-            st["prev_phase_was_defrost"] = False
-            st["soft_start_last_step_utc"] = None
-            # Auto-recalibrate physical mathematical model at end of every completed heating cycle
-            if cfg.get("adaptive_model_enabled", True) and not dry_run:
-                try:
-                    from scripts.thermal_model import update_model_from_log, recommend_operating_targets
-                    new_m = update_model_from_log(write_file=True)
-                    rec_post = recommend_operating_targets(new_m, t_in_f, float(oat), cfg)
-                    st["thermal_model"] = {
-                        "cycles_observed": new_m.get("cycles_observed", 0),
-                        "confidence_pct": new_m.get("confidence_pct", 15),
-                        "k_rad_kw_per_k": new_m.get("k_rad_kw_per_k"),
-                        "inverter_min_mod_pct": new_m.get("inverter_min_mod_pct"),
-                        "defrost_lwt_drop_p90_k": new_m.get("defrost_lwt_drop_p90_k"),
-                        "ua_building_c_24h_per_k": new_m.get("ua_building_c_24h_per_k"),
-                        "recommended_target_lwt_c": rec_post.get("recommended_target_lwt_c"),
-                        "pred_autonomy_hours": rec_post.get("pred_autonomy_hours"),
-                        "updated_utc": new_m.get("updated_utc"),
-                    }
-                except Exception as me:
-                    logger.warning("Aggiornamento thermal_model fallito: %s", me)
+                allow_ext = (night_at_risk or cop_extra_ok) if wx_avail else (ext_count == 0)
 
-    # ---------------- DYNAMIC CRON FREQUENCY ----------------
+                if allow_ext:
+                    if not st.get("base_window_end_local"):
+                        st["base_window_end_local"] = active_win_end
+                    ext_count += 1
+                    ext_end_min = min(_hhmm_to_minutes("18:30"), max(active_win_end_min, cur_local_min) + 60)
+                    new_end = f"{ext_end_min // 60:02d}:{ext_end_min % 60:02d}"
+                    st["active_window_end_local"] = new_end
+                    st["min_end_temp_extended"] = True
+                    st["min_end_ext_count"] = ext_count
+                    stop_window = False
+                    stop_max_dur = False
+                    why_ext = (
+                        f"evita emergenza notte (min {float(proj_min):.1f}°C < {safe_floor:.1f}°C)"
+                        if night_at_risk
+                        else (
+                            f"COP ora extra buono ({float(next_h_cop):.2f} vs dom {float(tom_cop):.2f})"
+                            if (next_h_cop is not None and tom_cop is not None)
+                            else "fallback meteo"
+                        )
+                    )
+                    if not dry_run:
+                        v_conn = ViessmannConnector()
+                        v_conn.connect()
+                        active_win_start = str(st.get("active_window_start_local") or eff_win_start)
+                        hw_ext_end_min = min(23 * 60 + 50, ext_end_min + 10)
+                        hw_ext_end = f"{hw_ext_end_min // 60:02d}:{hw_ext_end_min % 60:02d}"
+                        v_conn.set_heating_schedule_simple(
+                            days=[_weekday_code(now_local)],
+                            start=_round_hhmm_10m(active_win_start, round_up=False),
+                            end=_round_hhmm_10m(hw_ext_end, round_up=True),
+                            mode="reduced",
+                            clear=False,
+                        )
+                        # Also extend BTicino manual timer so Grundfos stays ON through extension + drain
+                        b_conn = BTicinoConnector()
+                        rem_bt_min = max(75, int((base_max_min + 60.0 * ext_count) - elapsed_min) + int(cfg["puffer_drain_minutes"]))
+                        b_conn.set_thermostat_setpoint(
+                            float(cfg["bticino_force_on_temp_c"]),
+                            mode="manual",
+                            duration_minutes=rem_bt_min,
+                        )
+                        record_api_usage(v_reads=2, v_writes=1, b_reads=1, b_writes=1, event_label="ap_min_end_ext", state_dict=st)
+                        st["last_action_utc"] = now_iso
+                    lead_tag = " (anticipo anti-stacco fascia)" if not (
+                        _is_past_cop_window_end(now_local, cfg, end_override=active_win_end) or elapsed_min >= effective_max_min
+                    ) else ""
+                    st["last_action_reason"] = (
+                        f"Estensione #{ext_count} T_min fine ciclo{lead_tag}: casa a {t_in_f:.1f}°C (<{min_end_t:.1f}°C), "
+                        f"estendo fino alle {new_end} ({why_ext}; chiusura anticipata appena ≥{min_end_t:.1f}°C)."
+                    )
+                elif stop_window or stop_max_dur:
+                    ext_refusal_note = (
+                        f"stop preferito a estensione: notte sicura (min {float(proj_min):.1f}°C ≥ {safe_floor:.1f}°C) "
+                        f"e domani COP migliore ({float(tom_cop):.2f} vs {float(next_h_cop):.2f})"
+                    )
+
+            if stop_target or stop_max_dur or stop_window:
+                if stop_ext_target:
+                    why = f"Target minimo fine ciclo raggiunto ({t_in_f:.1f}°C ≥ {min_end_t:.1f}°C in estensione)"
+                elif stop_target:
+                    why = "Target raggiunto"
+                elif stop_max_dur:
+                    why = f"Durata max raggiunta ({int(effective_max_min)}m)"
+                else:
+                    why = f"Fine finestra COP ({active_win_end})"
+                if ext_refusal_note:
+                    why = f"{why} — {ext_refusal_note}"
+                if not dry_run:
+                    ok, msg = _apply_stop_pdc_keep_drain(cfg)
+                    record_api_usage(v_reads=2, v_writes=1, b_reads=1, b_writes=1, event_label="ap_stop_pdc_drain", state_dict=st)
+                    st["last_action_utc"] = now_iso
+                    st["last_action_reason"] = f"Stop PdC ({why}), avvio scarico puffer {cfg['puffer_drain_minutes']} min. {msg}"
+                else:
+                    st["last_action_reason"] = f"[DRY-RUN] Stop PdC ({why}) -> PUFFER_DRAIN"
+                st["state"] = "PUFFER_DRAIN"
+                st["state_since_utc"] = now_iso
+                st["drain_started_utc"] = now_iso
+
+        elif cur_state == "PUFFER_DRAIN":
+            drain_dt = _parse_iso(st.get("drain_started_utc")) or now_utc
+            drain_min = (now_utc - drain_dt).total_seconds() / 60.0
+            buf_cold = buf_temp is not None and float(buf_temp) <= float(cfg["puffer_drain_stop_temp_c"])
+            if drain_min >= float(cfg["puffer_drain_minutes"]) or buf_cold:
+                why = f"Puffer scarico ({buf_temp}°C)" if buf_cold else f"Timeout scarico ({drain_min:.0f} min)"
+                if not dry_run:
+                    ok, msg = _apply_full_idle_shutdown(cfg, cur_slope=float(curve_slope), cur_shift=float(curve_shift))
+                    shift_rst = int(round(float(curve_shift))) != 0
+                    record_api_usage(
+                        v_reads=6 + (2 if shift_rst else 0),
+                        v_writes=4 + (1 if shift_rst else 0),
+                        b_reads=1,
+                        b_writes=1,
+                        event_label="ap_idle_shutdown",
+                        state_dict=st,
+                    )
+                    st["last_action_utc"] = now_iso
+                    st["last_action_reason"] = f"Ciclo completato ({why}) -> ritorno in IDLE. {msg}"
+                else:
+                    st["last_action_reason"] = f"[DRY-RUN] Fine ciclo ({why}) -> IDLE"
+                st["state"] = "IDLE"
+                st["state_since_utc"] = now_iso
+                st["below_threshold_since_utc"] = None
+                st["cycle_started_utc"] = None
+                st["drain_started_utc"] = None
+                st["cycle_is_emergency"] = False
+                st["armed_by_prearm"] = False
+                st["active_window_start_local"] = None
+                st["active_window_end_local"] = None
+                st["base_window_end_local"] = None
+                st["calculated_curve_shift"] = 0
+                st["min_end_temp_extended"] = False
+                st["min_end_ext_count"] = 0
+                st["soft_curve_trim_k"] = 0
+                st["soft_curve_last_trim_utc"] = None
+                st["cycle_defrost_episodes"] = 0
+                st["prev_phase_was_defrost"] = False
+                st["soft_start_last_step_utc"] = None
+                # Auto-recalibrate physical mathematical model at end of every completed heating cycle
+                if cfg.get("adaptive_model_enabled", True) and not dry_run:
+                    try:
+                        from scripts.thermal_model import update_model_from_log, recommend_operating_targets
+                        new_m = update_model_from_log(write_file=True)
+                        rec_post = recommend_operating_targets(new_m, t_in_f, float(oat), cfg)
+                        st["thermal_model"] = {
+                            "cycles_observed": new_m.get("cycles_observed", 0),
+                            "confidence_pct": new_m.get("confidence_pct", 15),
+                            "k_rad_kw_per_k": new_m.get("k_rad_kw_per_k"),
+                            "inverter_min_mod_pct": new_m.get("inverter_min_mod_pct"),
+                            "defrost_lwt_drop_p90_k": new_m.get("defrost_lwt_drop_p90_k"),
+                            "ua_building_c_24h_per_k": new_m.get("ua_building_c_24h_per_k"),
+                            "recommended_target_lwt_c": rec_post.get("recommended_target_lwt_c"),
+                            "pred_autonomy_hours": rec_post.get("pred_autonomy_hours"),
+                            "updated_utc": new_m.get("updated_utc"),
+                        }
+                    except Exception as me:
+                        logger.warning("Aggiornamento thermal_model fallito: %s", me)
+
+    # ---------------- DYNAMIC CRON FREQUENCY + QUOTA GUARD ----------------
     next_state = st["state"]
-    if next_state in ("HEATING_SYNC", "PUFFER_DRAIN"):
-        desired_cron = int(cfg["cron_active_minutes"])
-    elif next_state == "ARMED":
-        desired_cron = int(cfg["cron_armed_minutes"])
+    if mode == "comfort_home":
+        started_dt = _parse_iso(st.get("comfort_started_utc")) or now_utc
+        elapsed_h = (now_utc - started_dt).total_seconds() / 3600.0
+        startup_h = float(cfg.get("comfort_startup_hours") or 5)
+        if elapsed_h < startup_h:
+            desired_cron = int(cfg.get("cron_comfort_startup_minutes") or 3)
+        else:
+            desired_cron = int(cfg.get("cron_comfort_steady_minutes") or 5)
+    elif mode == "summer_dhw":
+        desired_cron = int(cfg.get("cron_summer_minutes") or 15)
     else:
-        desired_cron = int(cfg["cron_idle_minutes"])
+        if next_state in ("HEATING_SYNC", "PUFFER_DRAIN"):
+            desired_cron = int(cfg["cron_active_minutes"])
+        elif next_state == "ARMED":
+            desired_cron = int(cfg["cron_armed_minutes"])
+        else:
+            desired_cron = int(cfg["cron_idle_minutes"])
+
+    v_24h = compute_rolling_24h_viessmann_calls(st, now_utc)
+    quota_guarded = False
+    if v_24h >= 1300:
+        if desired_cron < 10:
+            quota_guarded = True
+        desired_cron = max(desired_cron, 10)
+    elif v_24h >= 1150:
+        if desired_cron < 5:
+            quota_guarded = True
+        desired_cron = max(desired_cron, 5)
+    st["quota_guard_active"] = quota_guarded
 
     if cfg.get("dynamic_cron_enabled") and st.get("current_cron_interval_min") != desired_cron:
         if not dry_run:
@@ -1491,7 +1998,7 @@ def run_autopilot_tick(
             record_api_usage(cron_patches=1, event_label="ap_cron_adapt", state_dict=st)
             if ok_cron:
                 st["current_cron_interval_min"] = desired_cron
-            logger.info("Adattamento frequenza cron (%s): %s", next_state, msg_cron)
+            logger.info("Adattamento frequenza cron (%s/%s): %s", mode, next_state, msg_cron)
         else:
             st["current_cron_interval_min"] = desired_cron
 

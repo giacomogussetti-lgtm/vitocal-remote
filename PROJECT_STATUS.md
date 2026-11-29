@@ -1,6 +1,6 @@
 # REGISTRO STATO DI PROGETTO E CHANGELOG
 **Progetto**: Gestionale Unificato Viessmann Vitocal 111-S + BTicino Smarther (Abitazione Climatica Montana - Zona E)  
-**Ultimo aggiornamento**: 28 Novembre 2026  
+**Ultimo aggiornamento**: 29 Novembre 2026  
 **Autore / Assistente**: Antigravity AI & Giacomo  
 
 ---
@@ -257,6 +257,11 @@
                  - Integrato il monitoraggio obbligatorio dell'indicatore `7209` in `scripts/audit_strategy.py` (`--- AUDIT INDICATORE ANTI-STACCO WO1C (7209 / 7203) ---` con `SatMax %`, ripartizione `% 🟢/🟡/🔴` e near-miss `≥ 82%`) e nelle regole/skill di inizio conversazione.
               5. **Affinamento Asintotico `k_rad_end` (`t ≥ 90m`), Bilancio Chiuso `H_tot` & Checklist Prove Future (`P1..P6`)**: aggiunto `k_rad_end_kw_per_k` in `scripts/thermal_model.py` per catturare il decadimento `-15%..-35%` dello scambio pavimento a massetto caldo nel calcolo anti-ON/OFF; documentato `H_tot = 189–231 W/K` (`~210 W/K` centrale) e curva comfort `21.0 °C` di riferimento (`Slope = 0.6, Shift = -5..-6 K`); escluso il test locale *Modalità Silenziosa* WO1C poiché non attivabile/disattivabile da remoto (`P1..P6` in `vitocal-thermodynamic-tuning/SKILL.md`).
         - Fix `scripts/git_safe_push.py` (`telemetry` mode ora committa `data/thermal_model.json` e `data/weather_forecast.json`) + suite da 20 test isolati (`python scripts/test_autopilot_weather.py`).
+  - **Nuova Tab Principale "🏠 Casa" A Prova di Genitori, Modalità Comfort H24 a 3 Fasi, Estate Solo ACS, Quota Guard & Fix `ap_cold_drop_lift` (`vitocal-remote-v25`, 29/11/2026)**:
+    - **Audit 29/11 & Fix `ap_cold_drop_lift` (`scripts/autopilot.py`, `data/autopilot_config.json`)**: verificato su `18` episodi defrost reali il timer cumulativo WO1C (`46.0 ± 1.0 min` di compressore freddo persistente anche tra soste notturne, causa del defrost dopo 6 min alle `11:12`), zero stacchi `7209` sul ciclo `11:04–14:44`, e corretto `ap_cold_drop_lift` (soglia `min_target_lwt_c - 0.8` e preferenza `Shift +1` invece di `SP +1`), portando il Core Casa Vuota a `min_target_lwt_c = 24.0 °C` / `target_lwt_delta_k = 16.5 K`.
+    - **Modalità `comfort_home` (Riscaldamento Casa H24) & `summer_dhw` (`scripts/autopilot.py`, `scripts/cloud_commander.py`)**: controllo automatico a 3 fasi su curva `Slope = 0.6` (`PREHEAT_BOOST` fino a `39 °C` max `40 °C`, `APPROACH`, `MAINTAIN` `Shift -5 K` con auto-trim lento `±1 K` cooldown `180m`, `OVERHEAT_PAUSE`), BTicino come relè puro ON/OFF (`26.0 °C`, timer `24h` rinnovato ogni `12h`, ripristinato al tick successivo in caso di tocco a muro), nuovi comandi `autopilot_activate_comfort`, `autopilot_update_comfort_targets`, `autopilot_activate_summer`, più reset completo (`dhw=10 °C`, `Shift=0`, `SP=12 °C`) su `autopilot_activate_away`.
+    - **Polling Dinamico Multi-Modalità & Quota Guard Anti-429 (`scripts/autopilot.py`)**: `3 min` nelle prime `5h` dall'avvio Comfort, poi `5 min` H24, `15 min` in Estate Solo ACS, `15/5/1 min` in Casa Vuota, con protezione automatica **Quota Guard** (`≥1150` chiamate Viessmann 24h → cron `≥5m`; `≥1300` → cron `≥10m`).
+    - **PWA `v25`: Tab `🏠 Casa`, Stima ETA & Contatore API Sempre Visibile (`web/index.html`, `web/css/styles.css`, `web/js/app.js`, `web/js/commands.js`, `web/js/help.js`, `web/sw.js`)**: nuova schermata iniziale semplificata con tastoni giganti a stato inequivocabile, stepper `T_casa` (`21.0 °C`) e `ACS` (`45 °C`), blocco doppio-clic durante l'invio, stima dinamica tempo di riscaldamento + barra avanzamento `%`, pillola live Quote API nell'header (`⚡ X/1450 · Ym`) e card compatta ripristinata in `Comandi`. Suite `test_autopilot_weather.py` ampliata e superata (**29/29 test PASS**).
   - **Hardening Blackout, Autopilota Core Solido (`11:00–16:00`), Legge Esatta Stacco `7209` a 3 Condizioni & Pulizia PWA 5 Tab (`vitocal-remote-v24`, 28/11/2026)**:
     - **Protezione Blackout & Cloni Gateway (`models/telemetry.py`, `scripts/cloud_logger.py`, `storage/analytics.py`, `web/js/analytics.js`, `web/js/charts.js`, `web/js/app.js`)**: tracciati flag espliciti `viessmann_ok`, `bticino_ok`, `stale_fallback`; rilevamento cloni congelati (`>=5` campioni attivi identici) per escludere automaticamente falsi defrost e ore attive fantasma (es. `27/11 14:08–15:16`); banner globale `#commOfflineBanner`, pallino stato rosso e banda grafica grigia `📡 Offline`.
     - **Autopilota Core Solido (`data/autopilot_config.json`, `scripts/autopilot.py`, `scripts/weather_planner.py`, `scripts/cloud_commander.py`)**: ricerca meteo limitata alla fascia solare `>= 11:00` (`11:00–17:00`), disattivati di default `predictive_prearm_enabled`, `soft_start_enabled`, `defrost_guard_enabled`, `soft_curve_tuning_enabled` e `adaptive_model_apply_targets` (mantenendo **tutti** i micro-parametri visibili/editabili in UI), target acqua basale rialzato (`target_lwt_delta_k = 17.0`, `min_target_lwt_c = 24.5 °C`), buffer orologio WO1C `+10 min` su tutte le fasce inclusa la `11:00–16:00`, fix `_load_recent_samples(limit=2500)` e lock finestra solo da `ARMED`/`HEATING_SYNC`.
@@ -299,9 +304,9 @@
 
 ## 3. WORK IN PROGRESS & ROADMAP (FASE 2)
 
-### A. Tasto "Arrivo in Montagna (Pre-Riscaldamento Comfort)" & Verifica Portata Circolatore
-- Implementazione del secondo tasto rapido one-click per pre-riscaldare gradualmente massetto, ambiente e bollitore ACS prima del soggiorno.
+### A. Verifica Portata Circolatore in Centrale Termica
 - Verifica a vista del modello esatto del circolatore secondario in centrale termica (UPM3 / ALPHA1 L) e test di portata/durata cicli con curva III costante vs Radiante.
+- Calibrazione fine della curva di pre-riscaldamento Comfort sul primo soggiorno reale (`8 °C → 21 °C`).
 
 ### B. Decimazione Dati Adattiva nei Grafici Web (LTTB - Largest Triangle Three Buckets)
 - Inserimento di un algoritmo di decimazione client-side leggero per visualizzare grafici plurimensili (fino a 6 mesi / 50.000 campioni) a 60 fps fluidi su qualsiasi smartphone senza rallentamenti grafici.

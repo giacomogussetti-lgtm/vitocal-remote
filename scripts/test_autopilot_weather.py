@@ -1010,6 +1010,255 @@ def test_23_static_window_gets_10min_wo1c_clock_buffer(cfg_file: Path, st_file: 
     assert sched_calls[0]["end"] == "16:10", f"Expected +10m WO1C clock buffer (16:10), got {sched_calls[0]}"
 
 
+def test_24_cold_drop_lift_no_false_trigger_and_prefers_shift(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    tz = _rome_tz()
+    now_utc = datetime(2026, 11, 29, 12, 32, tzinfo=tz).astimezone(timezone.utc)
+    autopilot.save_config(dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="away_antifrost", min_target_lwt_c=24.0))
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE,
+        "state": "HEATING_SYNC",
+        "cycle_started_utc": (now_utc - timedelta(minutes=90)).isoformat(),
+        "calculated_pdc_setpoint_c": 13,
+        "target_pdc_setpoint_c": 13,
+        "calculated_curve_shift": 0,
+        "calculated_target_lwt_c": 24.2,
+    })
+
+    # At OAT=3.5, SP=13, Shift=0 -> LWT ≈ 23.4 C (>= 24.0 - 0.8 = 23.2 C): MUST NOT trigger ap_cold_drop_lift
+    s_mild = {
+        **_sample(now_utc, t_in=8.0, oat=3.5, buf=24.0),
+        "compressor_active": 1,
+        "compressor_modulation_percent": 65,
+        "compressor_phase": "heating",
+    }
+    res_no = autopilot.run_autopilot_tick(s_mild, dry_run=True, now_utc_override=now_utc, weather_cache_file=wx_file)
+    assert res_no["calculated_pdc_setpoint_c"] == 13, f"Should not bump SP on 23.4 C vs 24.0 floor: {res_no}"
+    assert res_no["calculated_curve_shift"] == 0
+
+    # At OAT=-2.0, SP=13, Shift=-1 -> LWT ≈ 22.9 C (< 23.2 C): MUST prefer Shift +1 (to 0) rather than SP +1!
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE,
+        "state": "HEATING_SYNC",
+        "cycle_started_utc": (now_utc - timedelta(minutes=90)).isoformat(),
+        "calculated_pdc_setpoint_c": 13,
+        "target_pdc_setpoint_c": 13,
+        "calculated_curve_shift": -1,
+        "calculated_target_lwt_c": 24.0,
+    })
+    s_cold = {
+        **_sample(now_utc, t_in=8.0, oat=4.5, buf=22.0),
+        "compressor_active": 1,
+        "compressor_modulation_percent": 70,
+        "compressor_phase": "heating",
+    }
+    res_sh = autopilot.run_autopilot_tick(s_cold, dry_run=True, now_utc_override=now_utc, weather_cache_file=wx_file)
+    assert res_sh["calculated_pdc_setpoint_c"] == 13, f"Expected SP unchanged when Shift can step +1, got {res_sh}"
+    assert res_sh["calculated_curve_shift"] == 0, f"Expected Shift -1 -> 0, got {res_sh['calculated_curve_shift']}"
+
+
+def test_25_comfort_home_three_phases_autotrim_and_overheat(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    cfg = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_target_temp_c=21.0, comfort_boost_lwt_c=39.0, comfort_base_shift_k=-5)
+    autopilot.save_config(cfg)
+
+    ph1, sp1, lwt1, sh1 = autopilot.compute_comfort_desired_shift(t_in_c=8.0, target_temp_c=21.0, oat_c=2.0, cfg=cfg, trim_k=0)
+    assert ph1 == "PREHEAT_BOOST" and sp1 == 21 and 33.0 <= lwt1 <= 40.0
+
+    ph2, sp2, lwt2, sh2 = autopilot.compute_comfort_desired_shift(t_in_c=16.0, target_temp_c=21.0, oat_c=2.0, cfg=cfg, trim_k=0)
+    assert ph2 == "PREHEAT_BOOST" and 37.5 <= lwt2 <= 40.0, f"Expected boost near 39 C at 16 C, got {lwt2}"
+
+    ph3, sp3, lwt3, sh3 = autopilot.compute_comfort_desired_shift(t_in_c=20.0, target_temp_c=21.0, oat_c=2.0, cfg=cfg, trim_k=0)
+    assert ph3 == "APPROACH" and lwt3 < lwt2 and lwt3 <= 40.0
+
+    ph4, sp4, lwt4, sh4 = autopilot.compute_comfort_desired_shift(t_in_c=21.0, target_temp_c=21.0, oat_c=2.0, cfg=cfg, trim_k=0)
+    assert ph4 == "MAINTAIN" and sh4 == -5 and sp4 == 21
+
+    ph5, _, _, _ = autopilot.compute_comfort_desired_shift(t_in_c=23.0, target_temp_c=21.0, oat_c=2.0, cfg=cfg, trim_k=0)
+    assert ph5 == "OVERHEAT_PAUSE"
+
+    # Test slow auto-trim -1 K after 180 min cooldown when T_in = 21.6 C
+    tz = _rome_tz()
+    now_utc = datetime(2026, 12, 4, 15, 0, tzinfo=tz).astimezone(timezone.utc)
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE,
+        "state": "COMFORT_ACTIVE",
+        "active_mode_profile": "comfort_home",
+        "comfort_started_utc": (now_utc - timedelta(hours=8)).isoformat(),
+        "comfort_phase": "MAINTAIN",
+        "comfort_trim_k": 0,
+        "comfort_last_trim_utc": (now_utc - timedelta(minutes=200)).isoformat(),
+        "comfort_last_bticino_refresh_utc": now_utc.isoformat(),
+    })
+    s_warm = {
+        **_sample(now_utc, t_in=21.6, oat=4.0, buf=31.0),
+        "indoor_setpoint_bticino_c": 26.0,
+        "grundfos_pump_active": 1,
+        "active_mode": "dhwAndHeating",
+        "normal_setpoint_c": 21,
+        "reduced_setpoint_c": 21,
+        "dhw_setpoint_c": 45,
+        "heating_curve_shift": -5,
+    }
+    res_trim = autopilot.run_autopilot_tick(s_warm, dry_run=True, now_utc_override=now_utc, weather_cache_file=wx_file)
+    assert res_trim["comfort_trim_k"] == -1, f"Expected auto-trim -1 K, got {res_trim['comfort_trim_k']}"
+    assert res_trim["comfort_applied_shift_k"] == -6
+
+
+def test_26_comfort_home_bticino_wall_tamper_reassert_and_12h_renew(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    tz = _rome_tz()
+    now_utc = datetime(2026, 12, 4, 16, 0, tzinfo=tz).astimezone(timezone.utc)
+    autopilot.save_config(dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_target_temp_c=21.0, comfort_bticino_force_on_temp_c=26.0))
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE,
+        "state": "COMFORT_ACTIVE",
+        "active_mode_profile": "comfort_home",
+        "comfort_started_utc": (now_utc - timedelta(hours=2)).isoformat(),
+        "comfort_phase": "MAINTAIN",
+        "comfort_last_bticino_refresh_utc": (now_utc - timedelta(minutes=10)).isoformat(),
+        "comfort_last_curve_write_utc": now_utc.isoformat(),
+    })
+
+    bt_calls: list[dict[str, Any]] = []
+
+    class DummyBT:
+        def set_thermostat_setpoint(self, **kwargs):
+            bt_calls.append(kwargs)
+            return True, "OK"
+
+    class DummyVi:
+        def connect(self): return None
+        def set_heating_curve(self, **kw): return True, "OK"
+        def set_normal_temperature(self, v): return True, "OK"
+        def set_reduced_temperature(self, v): return True, "OK"
+        def set_dhw_temperature(self, v): return True, "OK"
+        def set_mode(self, m): return True, "OK"
+
+    s_tampered = {
+        **_sample(now_utc, t_in=20.9, oat=2.0, buf=32.0),
+        "indoor_setpoint_bticino_c": 20.0,
+        "grundfos_pump_active": 0,
+        "active_mode": "dhwAndHeating",
+        "normal_setpoint_c": 21,
+        "reduced_setpoint_c": 21,
+        "dhw_setpoint_c": 45,
+        "heating_curve_shift": -5,
+    }
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        res = autopilot.run_autopilot_tick(s_tampered, dry_run=False, now_utc_override=now_utc, weather_cache_file=wx_file)
+
+    assert len(bt_calls) == 1, f"Expected immediate BTicino re-assert on wall tamper, got {bt_calls}"
+    assert bt_calls[0]["temp"] == 26.0 and bt_calls[0]["duration_minutes"] == 1440
+    assert any(ev.get("lbl") == "ap_comfort_bticino_reassert" for ev in (res.get("api_usage", {}).get("recent_events") or []))
+
+    # Also test 12h+ renewal when not tampered
+    bt_calls.clear()
+    autopilot.save_state({
+        **res,
+        "comfort_last_bticino_refresh_utc": (now_utc - timedelta(hours=13)).isoformat(),
+    })
+    s_ok = {**s_tampered, "indoor_setpoint_bticino_c": 26.0, "grundfos_pump_active": 1}
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        res2 = autopilot.run_autopilot_tick(s_ok, dry_run=False, now_utc_override=now_utc, weather_cache_file=wx_file)
+    assert len(bt_calls) == 1
+    assert any(ev.get("lbl") == "ap_comfort_bticino_renew" for ev in (res2.get("api_usage", {}).get("recent_events") or []))
+
+
+def test_27_comfort_polling_startup_to_steady_and_quota_guard(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    tz = _rome_tz()
+    now_utc = datetime(2026, 12, 4, 12, 0, tzinfo=tz).astimezone(timezone.utc)
+    autopilot.save_config(dict(
+        autopilot.DEFAULT_CONFIG,
+        enabled=True,
+        mode="comfort_home",
+        cron_comfort_startup_minutes=3,
+        comfort_startup_hours=5,
+        cron_comfort_steady_minutes=5,
+    ))
+    s_ok = {**_sample(now_utc, t_in=15.0, oat=2.0, buf=34.0), "indoor_setpoint_bticino_c": 26.0, "grundfos_pump_active": 1}
+
+    # First 5h -> 3 min
+    autopilot.save_state({**autopilot.DEFAULT_STATE, "state": "COMFORT_ACTIVE", "comfort_started_utc": (now_utc - timedelta(hours=2)).isoformat()})
+    r1 = autopilot.run_autopilot_tick(s_ok, dry_run=True, now_utc_override=now_utc, weather_cache_file=wx_file)
+    assert r1["current_cron_interval_min"] == 3 and r1["quota_guard_active"] is False
+
+    # After 5h -> 5 min
+    autopilot.save_state({**autopilot.DEFAULT_STATE, "state": "COMFORT_ACTIVE", "comfort_started_utc": (now_utc - timedelta(hours=6)).isoformat()})
+    r2 = autopilot.run_autopilot_tick(s_ok, dry_run=True, now_utc_override=now_utc, weather_cache_file=wx_file)
+    assert r2["current_cron_interval_min"] == 5 and r2["quota_guard_active"] is False
+
+    # Quota Guard: 1180 Viessmann calls during 3m startup -> forced >= 5 min
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE,
+        "state": "COMFORT_ACTIVE",
+        "comfort_started_utc": (now_utc - timedelta(hours=1)).isoformat(),
+        "api_usage": {"date_utc": now_utc.strftime("%Y-%m-%d"), "recent_events": [{"ts": now_utc.isoformat(), "lbl": "telemetry_poll", "vr": 1180, "vw": 0}]},
+    })
+    r3 = autopilot.run_autopilot_tick(s_ok, dry_run=True, now_utc_override=now_utc, weather_cache_file=wx_file)
+    assert r3["current_cron_interval_min"] == 5 and r3["quota_guard_active"] is True
+
+    # Quota Guard: 1320 Viessmann calls -> forced >= 10 min
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE,
+        "state": "COMFORT_ACTIVE",
+        "comfort_started_utc": (now_utc - timedelta(hours=1)).isoformat(),
+        "api_usage": {"date_utc": now_utc.strftime("%Y-%m-%d"), "recent_events": [{"ts": now_utc.isoformat(), "lbl": "telemetry_poll", "vr": 1320, "vw": 0}]},
+    })
+    r4 = autopilot.run_autopilot_tick(s_ok, dry_run=True, now_utc_override=now_utc, weather_cache_file=wx_file)
+    assert r4["current_cron_interval_min"] == 10 and r4["quota_guard_active"] is True
+
+
+def test_28_summer_dhw_and_away_resets_dhw_10c(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    from scripts import cloud_commander
+    tz = _rome_tz()
+    now_utc = datetime(2026, 7, 15, 14, 0, tzinfo=tz).astimezone(timezone.utc)
+    autopilot.save_config(dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="summer_dhw", cron_summer_minutes=15, summer_dhw_temp_c=45))
+    autopilot.save_state({**autopilot.DEFAULT_STATE, "state": "SUMMER_DHW"})
+    s_sum = {**_sample(now_utc, t_in=24.0, oat=22.0, buf=24.0), "active_mode": "dhw", "dhw_setpoint_c": 45}
+    res_s = autopilot.run_autopilot_tick(s_sum, dry_run=True, now_utc_override=now_utc, weather_cache_file=wx_file)
+    assert res_s["state"] == "SUMMER_DHW" and res_s["current_cron_interval_min"] == 15
+
+    # Verify autopilot_activate_away resets DHW=10, Shift=0, SP=12, standby, hg
+    recorded_calls: list[tuple[str, Any]] = []
+
+    class DummyVi:
+        def connect(self): return None
+        def set_heating_schedule_simple(self, **kw): recorded_calls.append(("sched", kw)); return True, "OK"
+        def set_heating_curve(self, **kw): recorded_calls.append(("curve", kw)); return True, "OK"
+        def set_normal_temperature(self, v): recorded_calls.append(("norm", v)); return True, "OK"
+        def set_reduced_temperature(self, v): recorded_calls.append(("red", v)); return True, "OK"
+        def set_dhw_temperature(self, v): recorded_calls.append(("dhw", v)); return True, "OK"
+        def set_mode(self, m): recorded_calls.append(("mode", m)); return True, "OK"
+
+    class DummyBT:
+        def set_thermostat_mode(self, m): recorded_calls.append(("bt_mode", m)); return True, "OK"
+
+    with patch.object(cloud_commander, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(cloud_commander, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(cloud_commander, "log_sample", return_value=True), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")), \
+         patch.object(cloud_commander.time, "sleep", return_value=None):
+        receipt = cloud_commander.execute_command("autopilot_activate_away", {"t_min_c": 7.5, "t_max_c": 8.8}, write_receipt_file=False)
+
+    assert receipt["success"] is True, f"activate_away failed: {receipt}"
+    assert ("dhw", 10) in recorded_calls, f"Missing dhw=10 reset: {recorded_calls}"
+    assert ("curve", {"slope": 0.6, "shift": 0}) in recorded_calls
+    assert ("norm", 12.0) in recorded_calls and ("red", 12.0) in recorded_calls
+    assert ("mode", "standby") in recorded_calls and ("bt_mode", "hg") in recorded_calls
+
+
+def test_29_comfort_warmup_eta_ranges(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    eta_cold = autopilot.compute_comfort_warmup_eta(t_in_c=8.0, target_temp_c=21.0, oat_c=2.0, boost_lwt_c=39.0, dhw_temp_c=11.4, dhw_target_c=45.0)
+    assert eta_cold["at_target"] is False
+    assert 35.0 <= eta_cold["hours_min"] <= 65.0
+    assert eta_cold["hours_max"] >= eta_cold["hours_min"]
+
+    eta_warm = autopilot.compute_comfort_warmup_eta(t_in_c=20.8, target_temp_c=21.0, oat_c=2.0)
+    assert eta_warm["at_target"] is True and eta_warm["hours_min"] == 0.0 and eta_warm["progress_pct"] == 100
+
+
 def main() -> int:
     print("=" * 72)
     print("  VITOCAL REMOTE - TEST SUITE METEO & CASI LIMITE AUTOPILOTA")
@@ -1038,6 +1287,12 @@ def main() -> int:
         ("21. Core v24: no pre-arm/alba 09:00 & clear window IDLE", test_21_core_no_morning_frost_start_no_prearm),
         ("22. Blackout hold comm_status=offline & de-cloning KPI", test_22_blackout_viessmann_unreachable_holds_safe_state),
         ("23. Buffer +10 min clock WO1C su fascia statica 11-16", test_23_static_window_gets_10min_wo1c_clock_buffer),
+        ("24. Fix ap_cold_drop_lift: no falso trigger & preferenza Shift+1", test_24_cold_drop_lift_no_false_trigger_and_prefers_shift),
+        ("25. Comfort H24 3 fasi, Auto-Trim lento & pausa sovratemperatura", test_25_comfort_home_three_phases_autotrim_and_overheat),
+        ("26. Comfort BTicino relè puro: ripristino immediato & rinnovo 12h", test_26_comfort_home_bticino_wall_tamper_reassert_and_12h_renew),
+        ("27. Comfort polling 3m/5h -> 5m H24 & Quota Guard anti-429", test_27_comfort_polling_startup_to_steady_and_quota_guard),
+        ("28. Estate Solo ACS & reset Casa Vuota (dhw=10, Shift=0, SP=12)", test_28_summer_dhw_and_away_resets_dhw_10c),
+        ("29. Stima ETA riscaldamento da casa fredda (8 -> 21 °C)", test_29_comfort_warmup_eta_ranges),
     ]
     for title, fn in cases:
         _run_case(title, fn)

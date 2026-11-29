@@ -213,6 +213,45 @@ def _validate_command(command: str, params: dict[str, Any]) -> dict[str, Any]:
     if command in ("autopilot_configure", "autopilot_activate_away"):
         return _validate_autopilot_params(params, force_enable=(command == "autopilot_activate_away"))
 
+    if command == "autopilot_activate_comfort":
+        clean: dict[str, Any] = {}
+        if params.get("comfort_target_temp_c") is not None:
+            t_c = round(float(params["comfort_target_temp_c"]) * 2) / 2.0
+            if not (15.0 <= t_c <= 25.0):
+                raise ValueError("Temperatura casa Comfort fuori range (15.0 – 25.0 °C).")
+            clean["comfort_target_temp_c"] = t_c
+        if params.get("comfort_dhw_temp_c") is not None:
+            d_c = int(round(float(params["comfort_dhw_temp_c"])))
+            if not (35 <= d_c <= 58):
+                raise ValueError("Temperatura acqua sanitaria fuori range (35 – 58 °C).")
+            clean["comfort_dhw_temp_c"] = d_c
+        return clean
+
+    if command == "autopilot_update_comfort_targets":
+        clean = {}
+        if params.get("comfort_target_temp_c") is not None:
+            t_c = round(float(params["comfort_target_temp_c"]) * 2) / 2.0
+            if not (15.0 <= t_c <= 25.0):
+                raise ValueError("Temperatura casa Comfort fuori range (15.0 – 25.0 °C).")
+            clean["comfort_target_temp_c"] = t_c
+        if params.get("comfort_dhw_temp_c") is not None:
+            d_c = int(round(float(params["comfort_dhw_temp_c"])))
+            if not (35 <= d_c <= 58):
+                raise ValueError("Temperatura acqua sanitaria fuori range (35 – 58 °C).")
+            clean["comfort_dhw_temp_c"] = d_c
+        if not clean:
+            raise ValueError("Specificare almeno una temperatura da aggiornare.")
+        return clean
+
+    if command == "autopilot_activate_summer":
+        clean = {}
+        if params.get("summer_dhw_temp_c") is not None:
+            d_c = int(round(float(params["summer_dhw_temp_c"])))
+            if not (35 <= d_c <= 58):
+                raise ValueError("Temperatura acqua sanitaria Estate fuori range (35 – 58 °C).")
+            clean["summer_dhw_temp_c"] = d_c
+        return clean
+
     if command == "cronjob_test":
         return {"roundtrip_2m": bool(params.get("roundtrip_2m", False))}
 
@@ -225,8 +264,11 @@ def _validate_autopilot_params(params: dict[str, Any], force_enable: bool = Fals
     if force_enable:
         clean["enabled"] = True
         clean["mode"] = "away_antifrost"
-    elif "enabled" in params:
-        clean["enabled"] = bool(params["enabled"])
+    else:
+        if "enabled" in params:
+            clean["enabled"] = bool(params["enabled"])
+        if params.get("mode") in ("away_antifrost", "comfort_home", "summer_dhw"):
+            clean["mode"] = str(params["mode"])
 
     bounds = {
         "t_min_c": (5.0, 15.0, float),
@@ -261,6 +303,17 @@ def _validate_autopilot_params(params: dict[str, Any], force_enable: bool = Fals
         "weather_arbitrage_cop_delta": (0.05, 1.5, float),
         "window_lock_before_start_minutes": (15, 240, int),
         "min_cycle_end_temp_c": (0.0, 15.0, float),
+        "comfort_target_temp_c": (15.0, 25.0, float),
+        "comfort_dhw_temp_c": (35, 58, int),
+        "comfort_boost_lwt_c": (32.0, 40.0, float),
+        "comfort_base_shift_k": (-10, 5, int),
+        "comfort_trim_cooldown_minutes": (60, 480, int),
+        "comfort_bticino_force_on_temp_c": (22.0, 30.0, float),
+        "cron_comfort_startup_minutes": (1, 15, int),
+        "comfort_startup_hours": (1, 12, int),
+        "cron_comfort_steady_minutes": (2, 30, int),
+        "cron_summer_minutes": (5, 60, int),
+        "summer_dhw_temp_c": (35, 58, int),
     }
     for key, (lo, hi, caster) in bounds.items():
         if params.get(key) is not None:
@@ -349,10 +402,12 @@ def execute_command(
     is_gha = os.environ.get("GITHUB_ACTIONS", "").lower() == "true"
 
     try:
-        needs_v = command.startswith("viessmann_") or command.startswith("preset_") or command == "autopilot_activate_away" or (
+        ap_v_cmds = ("autopilot_activate_away", "autopilot_activate_comfort", "autopilot_update_comfort_targets", "autopilot_activate_summer")
+        ap_b_cmds = ("autopilot_activate_away", "autopilot_activate_comfort", "autopilot_update_comfort_targets", "autopilot_activate_summer")
+        needs_v = command.startswith("viessmann_") or command.startswith("preset_") or command in ap_v_cmds or (
             command == "apply_full_profile" and any(k in clean_params for k in ("pdc_mode", "pdc_normal", "pdc_reduced", "pdc_dhw", "curve_slope", "pdc_schedule"))
         )
-        needs_b = command.startswith("bticino_") or command.startswith("preset_") or command == "autopilot_activate_away" or (
+        needs_b = command.startswith("bticino_") or command.startswith("preset_") or command in ap_b_cmds or (
             command == "apply_full_profile" and any(k in clean_params for k in ("bticino_mode", "bticino_schedule_name"))
         )
 
@@ -582,16 +637,23 @@ def execute_command(
             st = load_state()
             if not saved_cfg.get("enabled"):
                 st["state"] = "DISABLED"
+                st["active_mode_profile"] = "disabled"
                 st["below_threshold_since_utc"] = None
                 st["last_action_utc"] = datetime.now(timezone.utc).isoformat()
                 st["last_action_reason"] = "Autopilota disattivato manualmente dalla PWA."
                 desired_cron = int(saved_cfg.get("cron_armed_minutes") or 5)
             else:
+                cur_mode = str(saved_cfg.get("mode") or "away_antifrost")
+                st["active_mode_profile"] = cur_mode
                 if st.get("state") == "DISABLED":
-                    st["state"] = "IDLE"
+                    st["state"] = "IDLE" if cur_mode == "away_antifrost" else ("COMFORT_ACTIVE" if cur_mode == "comfort_home" else "SUMMER_DHW")
                     st["state_since_utc"] = datetime.now(timezone.utc).isoformat()
                 cur_st = st.get("state")
-                if cur_st in ("HEATING_SYNC", "PUFFER_DRAIN"):
+                if cur_mode == "comfort_home":
+                    desired_cron = int(saved_cfg.get("cron_comfort_startup_minutes") or 3)
+                elif cur_mode == "summer_dhw":
+                    desired_cron = int(saved_cfg.get("cron_summer_minutes") or 15)
+                elif cur_st in ("HEATING_SYNC", "PUFFER_DRAIN"):
                     desired_cron = int(saved_cfg["cron_active_minutes"])
                 elif cur_st == "ARMED":
                     desired_cron = int(saved_cfg["cron_armed_minutes"])
@@ -656,17 +718,21 @@ def execute_command(
                 mode="reduced",
                 clear=False,
             )
+            ok_c, msg_c = v_conn.set_heating_curve(slope=0.6, shift=0)
+            ok_n, msg_n = v_conn.set_normal_temperature(12.0)
+            ok_r, msg_r = v_conn.set_reduced_temperature(12.0)
             ok_d, msg_d = v_conn.set_dhw_temperature(10)
             ok_v, msg_v = v_conn.set_mode("standby")
             ok_b, msg_b = b_conn.set_thermostat_mode("hg")
-            v_writes += 3
-            v_reads += 4
+            v_writes += 6
+            v_reads += 7
             b_reads += 1
             b_writes += 1
 
             now_iso = datetime.now(timezone.utc).isoformat()
             st = load_state()
             st["state"] = "IDLE"
+            st["active_mode_profile"] = "away_antifrost"
             st["state_since_utc"] = now_iso
             st["below_threshold_since_utc"] = None
             st["cycle_started_utc"] = None
@@ -674,12 +740,17 @@ def execute_command(
             st["cycle_is_emergency"] = False
             st["soft_curve_trim_k"] = 0
             st["soft_curve_last_trim_utc"] = None
+            st["comfort_started_utc"] = None
+            st["comfort_start_temp_c"] = None
+            st["comfort_phase"] = None
+            st["comfort_trim_k"] = 0
+            st["comfort_last_trim_utc"] = None
             st["last_action_utc"] = now_iso
-            st["last_action_reason"] = f"Assenza Montagna Full-Auto ATTIVATA (T_min={saved_cfg['t_min_c']}°C, Standby+Antigelo)."
+            st["last_action_reason"] = f"Assenza Montagna Full-Auto ATTIVATA (T_min={saved_cfg['t_min_c']}°C, ACS 10°C, Standby+Antigelo)."
             if saved_cfg.get("dynamic_cron_enabled"):
-                ok_c, _ = update_cronjob_frequency(int(saved_cfg["cron_idle_minutes"]))
+                ok_cr, _ = update_cronjob_frequency(int(saved_cfg["cron_idle_minutes"]))
                 cron_patches += 1
-                if ok_c:
+                if ok_cr:
                     st["current_cron_interval_min"] = int(saved_cfg["cron_idle_minutes"])
             record_api_usage(
                 v_reads=v_reads,
@@ -693,8 +764,279 @@ def execute_command(
             )
             state_already_recorded = True
             save_state(st)
-            success = ok_s and ok_d and ok_v and ok_b
-            messages.extend([msg_s, msg_d, msg_v, msg_b, st["last_action_reason"]])
+            success = ok_s and ok_c and ok_n and ok_r and ok_d and ok_v and ok_b
+            messages.extend([msg_s, msg_c, msg_d, msg_v, msg_b, st["last_action_reason"]])
+
+        elif command == "autopilot_activate_comfort":
+            from scripts.autopilot import (
+                load_config,
+                save_config,
+                load_state,
+                save_state,
+                update_cronjob_frequency,
+                record_api_usage,
+                compute_comfort_desired_shift,
+                compute_comfort_warmup_eta,
+                _load_recent_samples,
+            )
+            cfg = load_config()
+            cfg.update(clean_params)
+            cfg["enabled"] = True
+            cfg["mode"] = "comfort_home"
+            saved_cfg = save_config(cfg)
+
+            target_t = float(saved_cfg.get("comfort_target_temp_c") or 21.0)
+            dhw_t = int(saved_cfg.get("comfort_dhw_temp_c") or 45)
+            force_temp = min(30.0, max(float(saved_cfg.get("comfort_bticino_force_on_temp_c") or 26.0), target_t + 4.0))
+
+            v_tel = v_conn.get_telemetry() or {}
+            v_reads += 1
+            b_stat = b_conn.get_status() or {}
+            b_reads += 1
+            recent = _load_recent_samples(limit=5)
+            last_rec = recent[-1] if recent else {}
+            t_in_now = b_stat.get("indoor_temp_c")
+            if t_in_now is None:
+                t_in_now = last_rec.get("indoor_temp_bticino_c")
+            t_in_f = float(t_in_now) if t_in_now is not None else 10.0
+            oat_now = v_tel.get("outside_temp_c")
+            if oat_now is None:
+                oat_now = last_rec.get("external_temp_c")
+            oat_f = float(oat_now) if oat_now is not None else 3.0
+
+            phase, sp_int, desired_lwt, desired_shift = compute_comfort_desired_shift(
+                t_in_c=t_in_f,
+                target_temp_c=target_t,
+                oat_c=oat_f,
+                cfg=saved_cfg,
+                trim_k=0,
+                slope=0.6,
+            )
+
+            ok_s, msg_s = v_conn.set_heating_schedule_simple(
+                days=["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+                start="00:00",
+                end="23:50",
+                mode="normal",
+                clear=False,
+            )
+            ok_c, msg_c = v_conn.set_heating_curve(slope=0.6, shift=desired_shift)
+            ok_n, msg_n = v_conn.set_normal_temperature(float(sp_int))
+            ok_r, msg_r = v_conn.set_reduced_temperature(float(sp_int))
+            ok_d, msg_d = v_conn.set_dhw_temperature(dhw_t)
+            ok_v, msg_v = v_conn.set_mode("dhwAndHeating")
+            ok_b, msg_b = b_conn.set_thermostat_setpoint(temp=force_temp, mode="manual", duration_minutes=1440)
+            v_writes += 6
+            v_reads += 7
+            b_writes += 1
+
+            now_utc = datetime.now(timezone.utc)
+            now_iso = now_utc.isoformat()
+            st = load_state()
+            st["state"] = "COMFORT_ACTIVE"
+            st["active_mode_profile"] = "comfort_home"
+            st["state_since_utc"] = now_iso
+            st["below_threshold_since_utc"] = None
+            st["cycle_started_utc"] = None
+            st["drain_started_utc"] = None
+            st["comfort_started_utc"] = now_iso
+            st["comfort_start_temp_c"] = t_in_f
+            st["comfort_phase"] = phase
+            st["comfort_trim_k"] = 0
+            st["comfort_last_trim_utc"] = None
+            st["comfort_last_curve_write_utc"] = now_iso
+            st["comfort_last_bticino_refresh_utc"] = now_iso
+            st["comfort_target_lwt_c"] = desired_lwt
+            st["comfort_applied_sp_c"] = sp_int
+            st["comfort_applied_shift_k"] = desired_shift
+            st["calculated_target_lwt_c"] = desired_lwt
+            st["calculated_pdc_setpoint_c"] = sp_int
+            st["target_pdc_setpoint_c"] = sp_int
+            st["calculated_curve_shift"] = desired_shift
+            st["comfort_eta"] = compute_comfort_warmup_eta(
+                t_in_c=t_in_f,
+                target_temp_c=target_t,
+                oat_c=oat_f,
+                boost_lwt_c=float(saved_cfg.get("comfort_boost_lwt_c") or 39.0),
+                dhw_temp_c=v_tel.get("dhw_storage_temp_c"),
+                dhw_target_c=float(dhw_t),
+                started_utc=now_iso,
+                now_utc=now_utc,
+                start_temp_c=t_in_f,
+            )
+            st["last_action_utc"] = now_iso
+            st["last_action_reason"] = (
+                f"🔥 Riscaldamento Casa H24 ATTIVATO (T_casa {t_in_f:.1f}°C → {target_t:.1f}°C, "
+                f"ACS {dhw_t}°C, Curva SP={sp_int}°C Shift={desired_shift:+d} → LWT {desired_lwt:.1f}°C)."
+            )
+            startup_cron = int(saved_cfg.get("cron_comfort_startup_minutes") or 3)
+            if saved_cfg.get("dynamic_cron_enabled"):
+                ok_cr, _ = update_cronjob_frequency(startup_cron)
+                cron_patches += 1
+                if ok_cr:
+                    st["current_cron_interval_min"] = startup_cron
+            record_api_usage(
+                v_reads=v_reads,
+                v_writes=v_writes,
+                b_reads=b_reads,
+                b_writes=b_writes,
+                cron_patches=cron_patches,
+                gh_runs=1 if is_gha else 0,
+                event_label="cmd:autopilot_activate_comfort",
+                state_dict=st,
+            )
+            state_already_recorded = True
+            save_state(st)
+            success = ok_s and ok_c and ok_n and ok_r and ok_d and ok_v and ok_b
+            messages.extend([msg_c, msg_d, msg_v, msg_b, st["last_action_reason"]])
+
+        elif command == "autopilot_update_comfort_targets":
+            from scripts.autopilot import (
+                load_config,
+                save_config,
+                load_state,
+                save_state,
+                record_api_usage,
+                compute_comfort_desired_shift,
+                compute_comfort_warmup_eta,
+                _load_recent_samples,
+            )
+            cfg = load_config()
+            old_t = float(cfg.get("comfort_target_temp_c") or 21.0)
+            cfg.update(clean_params)
+            saved_cfg = save_config(cfg)
+            new_t = float(saved_cfg.get("comfort_target_temp_c") or 21.0)
+            new_dhw = int(saved_cfg.get("comfort_dhw_temp_c") or 45)
+            st = load_state()
+
+            if saved_cfg.get("enabled") and saved_cfg.get("mode") == "comfort_home":
+                v_tel = v_conn.get_telemetry() or {}
+                v_reads += 1
+                b_stat = b_conn.get_status() or {}
+                b_reads += 1
+                recent = _load_recent_samples(limit=5)
+                last_rec = recent[-1] if recent else {}
+                t_in_now = b_stat.get("indoor_temp_c") if b_stat.get("indoor_temp_c") is not None else last_rec.get("indoor_temp_bticino_c")
+                t_in_f = float(t_in_now) if t_in_now is not None else 18.0
+                oat_now = v_tel.get("outside_temp_c") if v_tel.get("outside_temp_c") is not None else last_rec.get("external_temp_c")
+                oat_f = float(oat_now) if oat_now is not None else 3.0
+
+                trim_k = 0 if abs(new_t - old_t) >= 0.25 else int(st.get("comfort_trim_k") or 0)
+                phase, sp_int, desired_lwt, desired_shift = compute_comfort_desired_shift(
+                    t_in_c=t_in_f,
+                    target_temp_c=new_t,
+                    oat_c=oat_f,
+                    cfg=saved_cfg,
+                    trim_k=trim_k,
+                    slope=0.6,
+                )
+                ok_c, msg_c = v_conn.set_heating_curve(slope=0.6, shift=desired_shift)
+                ok_n, msg_n = v_conn.set_normal_temperature(float(sp_int))
+                ok_r, msg_r = v_conn.set_reduced_temperature(float(sp_int))
+                ok_d, msg_d = v_conn.set_dhw_temperature(new_dhw)
+                v_writes += 4
+                v_reads += 4
+
+                force_temp = min(30.0, max(float(saved_cfg.get("comfort_bticino_force_on_temp_c") or 26.0), new_t + 4.0))
+                ok_b, msg_b = b_conn.set_thermostat_setpoint(temp=force_temp, mode="manual", duration_minutes=1440)
+                b_writes += 1
+
+                now_utc = datetime.now(timezone.utc)
+                now_iso = now_utc.isoformat()
+                st["comfort_phase"] = phase
+                st["comfort_trim_k"] = trim_k
+                st["comfort_last_curve_write_utc"] = now_iso
+                st["comfort_last_bticino_refresh_utc"] = now_iso
+                st["comfort_target_lwt_c"] = desired_lwt
+                st["comfort_applied_sp_c"] = sp_int
+                st["comfort_applied_shift_k"] = desired_shift
+                st["calculated_target_lwt_c"] = desired_lwt
+                st["calculated_pdc_setpoint_c"] = sp_int
+                st["target_pdc_setpoint_c"] = sp_int
+                st["calculated_curve_shift"] = desired_shift
+                st["comfort_eta"] = compute_comfort_warmup_eta(
+                    t_in_c=t_in_f,
+                    target_temp_c=new_t,
+                    oat_c=oat_f,
+                    boost_lwt_c=float(saved_cfg.get("comfort_boost_lwt_c") or 39.0),
+                    dhw_temp_c=v_tel.get("dhw_storage_temp_c"),
+                    dhw_target_c=float(new_dhw),
+                    started_utc=st.get("comfort_started_utc"),
+                    now_utc=now_utc,
+                    start_temp_c=st.get("comfort_start_temp_c"),
+                )
+                st["last_action_utc"] = now_iso
+                st["last_action_reason"] = f"🌡️ Aggiornato Comfort: Casa {new_t:.1f}°C, ACS {new_dhw}°C (LWT {desired_lwt:.1f}°C)."
+                record_api_usage(v_reads=v_reads, v_writes=v_writes, b_reads=b_reads, b_writes=b_writes, gh_runs=1 if is_gha else 0, event_label="cmd:autopilot_update_comfort_targets", state_dict=st)
+                state_already_recorded = True
+                save_state(st)
+                success = ok_c and ok_n and ok_r and ok_d and ok_b
+                messages.extend([msg_c, msg_d, msg_b, st["last_action_reason"]])
+            else:
+                st["last_action_reason"] = f"💾 Temperature Comfort salvate: Casa {new_t:.1f}°C, ACS {new_dhw}°C."
+                save_state(st)
+                success = True
+                messages.append(st["last_action_reason"])
+
+        elif command == "autopilot_activate_summer":
+            from scripts.autopilot import (
+                load_config,
+                save_config,
+                load_state,
+                save_state,
+                update_cronjob_frequency,
+                record_api_usage,
+            )
+            cfg = load_config()
+            cfg.update(clean_params)
+            cfg["enabled"] = True
+            cfg["mode"] = "summer_dhw"
+            saved_cfg = save_config(cfg)
+            dhw_t = int(saved_cfg.get("summer_dhw_temp_c") or saved_cfg.get("comfort_dhw_temp_c") or 45)
+
+            ok_c, msg_c = v_conn.set_heating_curve(slope=0.6, shift=0)
+            ok_d, msg_d = v_conn.set_dhw_temperature(dhw_t)
+            ok_v, msg_v = v_conn.set_mode("dhw")
+            ok_b, msg_b = b_conn.set_thermostat_mode("hg")
+            v_writes += 3
+            v_reads += 4
+            b_reads += 1
+            b_writes += 1
+
+            now_iso = datetime.now(timezone.utc).isoformat()
+            st = load_state()
+            st["state"] = "SUMMER_DHW"
+            st["active_mode_profile"] = "summer_dhw"
+            st["state_since_utc"] = now_iso
+            st["below_threshold_since_utc"] = None
+            st["cycle_started_utc"] = None
+            st["drain_started_utc"] = None
+            st["comfort_started_utc"] = None
+            st["comfort_start_temp_c"] = None
+            st["comfort_phase"] = None
+            st["comfort_trim_k"] = 0
+            st["last_action_utc"] = now_iso
+            st["last_action_reason"] = f"☀️ Estate Solo Acqua Calda ATTIVATA (ACS {dhw_t}°C, riscaldamento spento)."
+            summer_cron = int(saved_cfg.get("cron_summer_minutes") or 15)
+            if saved_cfg.get("dynamic_cron_enabled"):
+                ok_cr, _ = update_cronjob_frequency(summer_cron)
+                cron_patches += 1
+                if ok_cr:
+                    st["current_cron_interval_min"] = summer_cron
+            record_api_usage(
+                v_reads=v_reads,
+                v_writes=v_writes,
+                b_reads=b_reads,
+                b_writes=b_writes,
+                cron_patches=cron_patches,
+                gh_runs=1 if is_gha else 0,
+                event_label="cmd:autopilot_activate_summer",
+                state_dict=st,
+            )
+            state_already_recorded = True
+            save_state(st)
+            success = ok_c and ok_d and ok_v and ok_b
+            messages.extend([msg_c, msg_d, msg_v, msg_b, st["last_action_reason"]])
 
     except Exception as exc:
         logger.error("Errore esecuzione comando '%s': %s", command, exc)
