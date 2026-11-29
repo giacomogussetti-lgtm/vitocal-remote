@@ -5,9 +5,9 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-11-29T09:45:59.193305+00:00",
+  "last_eval_utc": "2026-11-29T09:51:24.416740+00:00",
   "last_action_utc": "2026-11-28T13:27:24.630907+00:00",
-  "last_action_reason": "Richiesta calore confermata da 30 min (T=7.5°C). Attesa finestra COP (11:00–16:00) / emergenza.",
+  "last_action_reason": "📡 Comunicazione impianto assente (offline/gateway fermo): mantengo stato hardware sicuro senza inviare comandi.",
   "indoor_slope_c_per_h": -0.092,
   "calculated_target_lwt_c": 24.4,
   "calculated_pdc_setpoint_c": 13,
@@ -163,48 +163,13 @@
   },
   "api_usage": {
     "date_utc": "2026-11-29",
-    "viessmann_reads": 100,
+    "viessmann_reads": 102,
     "viessmann_writes": 0,
-    "bticino_reads": 96,
+    "bticino_reads": 98,
     "bticino_writes": 0,
     "cronjob_patches": 1,
-    "github_runs": 50,
+    "github_runs": 51,
     "recent_events": [
-      {
-        "ts": "2026-11-28T09:46:33.080961+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-28T09:47:29.312825+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-28T09:48:41.071142+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-28T09:49:29.942494+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-28T09:51:02.855779+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-11-28T09:51:33.343937+00:00",
         "lbl": "telemetry_poll",
@@ -2356,6 +2321,13 @@
         "vr": 2,
         "br": 2,
         "gh": 1
+      },
+      {
+        "ts": "2026-11-29T09:51:24.414171+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
       }
     ]
   },
@@ -2370,5 +2342,5 @@
     "pred_autonomy_hours": 30.9,
     "updated_utc": "2026-11-28T13:27:37.062086+00:00"
   },
-  "comm_status": "partial_bticino"
+  "comm_status": "offline"
 }
