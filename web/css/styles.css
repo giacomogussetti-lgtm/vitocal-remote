@@ -3134,8 +3134,17 @@ nav.bottom-nav {
   cursor: not-allowed;
 }
 .home-cta-icon {
-  font-size: 1.12rem;
-  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  flex-shrink: 0;
+}
+.home-cta-icon svg {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
 /* Inactive CTA buttons: restrained dark style with thin colored outline */

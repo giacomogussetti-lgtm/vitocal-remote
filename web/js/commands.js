@@ -2434,9 +2434,9 @@ function renderHomeTab() {
   if (lblComfort) lblComfort.textContent = isComfort ? "✓ RISCALDAMENTO ATTIVO ORA" : "ACCENDI RISCALDAMENTO CASA";
   if (lblAway) lblAway.textContent = isAway ? "✓ CASA VUOTA ATTIVA ORA" : "ATTIVA CASA VUOTA (ANTIGELO)";
   if (lblSummer) lblSummer.textContent = isSummer ? "✓ SOLO ACQUA CALDA ATTIVO ORA" : "ATTIVA SOLO ACQUA CALDA";
-  document.querySelector("#btnHomeActivateComfort .home-cta-icon")?.style.setProperty("display", isComfort ? "none" : "inline");
-  document.querySelector("#btnHomeActivateAway .home-cta-icon")?.style.setProperty("display", isAway ? "none" : "inline");
-  document.querySelector("#btnHomeActivateSummer .home-cta-icon")?.style.setProperty("display", isSummer ? "none" : "inline");
+  document.querySelector("#btnHomeActivateComfort .home-cta-icon")?.style.setProperty("display", isComfort ? "none" : "inline-flex");
+  document.querySelector("#btnHomeActivateAway .home-cta-icon")?.style.setProperty("display", isAway ? "none" : "inline-flex");
+  document.querySelector("#btnHomeActivateSummer .home-cta-icon")?.style.setProperty("display", isSummer ? "none" : "inline-flex");
 
   const oatForWinterHint = (s && s.external_temp_c != null) ? Number(s.external_temp_c) : null;
   const isWinterNow = !isSummer && oatForWinterHint != null && oatForWinterHint <= 12.0;
