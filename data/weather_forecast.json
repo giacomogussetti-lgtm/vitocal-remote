@@ -806,7 +806,7 @@
     "frost_penalty_scale": 1.03,
     "tin_proj_samples_matched": 42,
     "tin_projection_mae_c": 0.11,
-    "calibrated_utc": "2026-11-29T12:06:32.327005+00:00"
+    "calibrated_utc": "2026-11-29T12:07:25.526492+00:00"
   },
   "calibration_history": [
     {
@@ -3176,7 +3176,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "29/11 13:06",
+    "evaluated_local": "29/11 13:07",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": true,
@@ -3185,7 +3185,7 @@
     "committed_window_end": "16:00",
     "in_window_now": true,
     "next_target_day": "today",
-    "remaining_window_min": 174,
+    "remaining_window_min": 173,
     "next_hour_cop_net": 4.25,
     "next_hour_label": "Oggi 13:00",
     "today_window": {
@@ -3232,8 +3232,8 @@
       "end_tin_c": 6.52,
       "hours_simulated": 21.9,
       "target_local": "30/11 11:00",
-      "first_below_tmin_local": "29/11 19:06",
-      "first_below_safe_local": "30/11 00:06"
+      "first_below_tmin_local": "29/11 19:07",
+      "first_below_safe_local": "30/11 00:07"
     },
     "short_cycle_action": "normal",
     "extended_end_hhmm": null,
@@ -3241,7 +3241,7 @@
     "prearm_reason": null,
     "defer_recommended": false,
     "defer_reason": null,
-    "decision_summary": "☀️ In finestra COP attiva (11:00–16:00, restano 174m)",
+    "decision_summary": "☀️ In finestra COP attiva (11:00–16:00, restano 173m)",
     "decision_trace": [
       "Finestra Oggi: 11:00–16:00 🔒 (COP netto stimato 4.27, OAT +2.5°C, RH 78%, Brina MEDIO, allineata a statica).",
       "Finestra Domani: 11:00–16:00 (COP netto 3.91, OAT +1.3°C, RH 87%, Brina MEDIO).",
