@@ -1544,6 +1544,39 @@ def test_35_clean_end_guard_ignores_non_icing_evap_and_aborts_on_warm(cfg_file: 
     assert r_c.get("clean_finish_started_utc") is None
 
 
+def test_36_summer_dhw_update_command(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    from scripts import cloud_commander
+    recorded_dhw: list[int] = []
+
+    class DummyVi:
+        def connect(self): return None
+        def set_dhw_temperature(self, v): recorded_dhw.append(int(round(v))); return True, "OK"
+
+    # Case A: Summer mode disabled -> saves preference without calling hardware
+    autopilot.save_config(dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="away_antifrost", summer_dhw_temp_c=45))
+    autopilot.save_state({**autopilot.DEFAULT_STATE, "state": "IDLE"})
+    with patch.object(cloud_commander, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(cloud_commander, "log_sample", return_value=True), \
+         patch.object(cloud_commander.time, "sleep", return_value=None):
+        r_saved = cloud_commander.execute_command("autopilot_update_summer_dhw", {"summer_dhw_temp_c": 48}, write_receipt_file=False)
+    assert r_saved["success"] is True and recorded_dhw == []
+    assert autopilot.load_config()["summer_dhw_temp_c"] == 48
+
+    # Case B: Summer mode active -> writes DHW setpoint to Viessmann and updates config
+    autopilot.save_config(dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="summer_dhw", summer_dhw_temp_c=45))
+    autopilot.save_state({**autopilot.DEFAULT_STATE, "state": "SUMMER_DHW"})
+    with patch.object(cloud_commander, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(cloud_commander, "log_sample", return_value=True), \
+         patch.object(cloud_commander.time, "sleep", return_value=None):
+        r_live = cloud_commander.execute_command("autopilot_update_summer_dhw", {"summer_dhw_temp_c": 50}, write_receipt_file=False)
+    assert r_live["success"] is True and recorded_dhw == [50], f"Expected [50], got {recorded_dhw}"
+    assert autopilot.load_config()["summer_dhw_temp_c"] == 50
+
+    # Case C: Out-of-bounds fails validation
+    r_bad = cloud_commander.execute_command("autopilot_update_summer_dhw", {"summer_dhw_temp_c": 70}, write_receipt_file=False)
+    assert r_bad["success"] is False
+
+
 def main() -> int:
     print("=" * 72)
     print("  VITOCAL REMOTE - TEST SUITE METEO & CASI LIMITE AUTOPILOTA")
@@ -1584,6 +1617,7 @@ def main() -> int:
         ("33. Meteo 7 giorni (168h) preserva calibration_history passata", test_33_weather_7day_forecast_preserves_calibration_history),
         ("34. Stima ETA Comfort integra previsioni multi-giorno & brina", test_34_comfort_eta_uses_multiday_weather_and_frost),
         ("35. Clean-End Guard: nessuna attesa senza brina & abort se evaporatore si scalda", test_35_clean_end_guard_ignores_non_icing_evap_and_aborts_on_warm),
+        ("36. Comando autopilot_update_summer_dhw (salvataggio, invio live & validazione)", test_36_summer_dhw_update_command),
     ]
     for title, fn in cases:
         _run_case(title, fn)

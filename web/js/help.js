@@ -5,6 +5,36 @@
  */
 
 const HELP_CATALOG = {
+  home_status_temps: {
+    title: "🌡️ Stato e Temperature della Casa",
+    what: "Questa fascia in alto è solo informativa (non è un tasto): mostra la modalità attiva adesso e le tre temperature lette dai sensori reali dell'impianto.",
+    impact: "Casa è la temperatura nel corridoio; Esterno è l'aria fuori casa; Acqua è la temperatura dentro il serbatoio dell'acqua calda (doccia/lavandini).",
+    tip: "Controlla qui se la casa è già in temperatura prima di cambiare modalità."
+  },
+  home_mode_comfort: {
+    title: "🔥 Riscaldamento Casa",
+    what: "Accende il riscaldamento a pavimento 24 ore su 24 portando e mantenendo la casa alla temperatura scelta (consigliato 20.5 – 21.5 °C).",
+    impact: "Per farti risparmiare energia, parte scaldando SOLO la casa (l'acqua calda per le docce resta spenta finché non la accendi tu). Se cambi la temperatura con + o −, devi poi premere «✅ Conferma e Invia» per spedire l'ordine alla pompa di calore.",
+    tip: "Quando la casa è fredda (~8 °C) servono circa 2 giorni per scaldarla: guarda la stima «⏱️ Tempo stimato» qui sotto per sapere quando accendere prima di partire."
+  },
+  home_comfort_dhw: {
+    title: "🚿 Acqua Calda (Doccia & Sanitari)",
+    what: "Accende o spegne il bollitore dell'acqua calda mentre il riscaldamento della casa è già attivo.",
+    impact: "Ogni volta che premi il tasto viene chiesta conferma prima di inviare il comando alla pompa di calore (~35 secondi per la conferma). Da freddo il bollitore impiega circa 1 ora e mezza ad arrivare a 45 °C.",
+    tip: "Accendila circa 2 ore prima di arrivare in montagna. Se siete in tanti a fare la doccia di fila, usa «⚡ Doccia Extra»."
+  },
+  home_mode_away: {
+    title: "🛡️ Casa Vuota (Antigelo)",
+    what: "È la modalità da tenere sempre attiva quando in casa non c'è nessuno.",
+    impact: "Spegne il riscaldamento e l'acqua calda al minimo indispensabile, sorvegliando la temperatura in automatico ed evitando qualsiasi rischio di gelo per i tubi nelle ore più fredde.",
+    tip: "Premi questo tasto quando riparti dalla montagna per tornare a casa."
+  },
+  home_mode_summer: {
+    title: "☀️ Solo Acqua Calda (Estate)",
+    what: "Modalità pensata per i mesi estivi: scalda solo l'acqua sanitaria (es. 45 °C) e lascia completamente spento il riscaldamento dei pavimenti.",
+    impact: "Non va usata in inverno se vuoi scaldare la casa: in inverno usa invece «Riscaldamento Casa» e accendi lì dentro «Acqua Calda». Quando Estate è attiva puoi regolare i gradi dell'acqua e premere «✅ Conferma e Invia».",
+    tip: "Se hai bisogno di molta acqua calda subito in estate, premi «⚡ Doccia Extra»."
+  },
   ap_away_hero: {
     title: "🛡️ Custodia Automatica Montagna (Full-Auto)",
     what: "Attiva la gestione completamente autonoma quando la casa è vuota: mette la PdC in Standby (fascia sicurezza diurna), il bollitore ACS a 10 °C e il BTicino in Antigelo (7.0 °C).",

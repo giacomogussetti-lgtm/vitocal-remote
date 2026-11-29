@@ -255,6 +255,14 @@ def _validate_command(command: str, params: dict[str, Any]) -> dict[str, Any]:
             clean["summer_dhw_temp_c"] = d_c
         return clean
 
+    if command == "autopilot_update_summer_dhw":
+        if params.get("summer_dhw_temp_c") is None:
+            raise ValueError("Specificare 'summer_dhw_temp_c' (35 – 58 °C).")
+        d_c = int(round(float(params["summer_dhw_temp_c"])))
+        if not (35 <= d_c <= 58):
+            raise ValueError("Temperatura acqua sanitaria Estate fuori range (35 – 58 °C).")
+        return {"summer_dhw_temp_c": d_c}
+
     if command == "cronjob_test":
         return {"roundtrip_2m": bool(params.get("roundtrip_2m", False))}
 
@@ -410,7 +418,7 @@ def execute_command(
     is_gha = os.environ.get("GITHUB_ACTIONS", "").lower() == "true"
 
     try:
-        ap_v_cmds = ("autopilot_activate_away", "autopilot_activate_comfort", "autopilot_update_comfort_targets", "autopilot_activate_summer")
+        ap_v_cmds = ("autopilot_activate_away", "autopilot_activate_comfort", "autopilot_update_comfort_targets", "autopilot_activate_summer", "autopilot_update_summer_dhw")
         ap_b_cmds = ("autopilot_activate_away", "autopilot_activate_comfort", "autopilot_update_comfort_targets", "autopilot_activate_summer")
         needs_v = command.startswith("viessmann_") or command.startswith("preset_") or command in ap_v_cmds or (
             command == "apply_full_profile" and any(k in clean_params for k in ("pdc_mode", "pdc_normal", "pdc_reduced", "pdc_dhw", "curve_slope", "pdc_schedule"))
@@ -1058,6 +1066,44 @@ def execute_command(
             save_state(st)
             success = ok_c and ok_d and ok_v and ok_b
             messages.extend([msg_c, msg_d, msg_v, msg_b, st["last_action_reason"]])
+
+        elif command == "autopilot_update_summer_dhw":
+            from scripts.autopilot import (
+                load_config,
+                save_config,
+                load_state,
+                save_state,
+                record_api_usage,
+            )
+            cfg = load_config()
+            cfg["summer_dhw_temp_c"] = int(clean_params["summer_dhw_temp_c"])
+            saved_cfg = save_config(cfg)
+            dhw_t = int(saved_cfg["summer_dhw_temp_c"])
+            st = load_state()
+
+            if saved_cfg.get("enabled") and saved_cfg.get("mode") == "summer_dhw":
+                ok_d, msg_d = v_conn.set_dhw_temperature(dhw_t)
+                v_writes += 1
+                v_reads += 1
+                now_iso = datetime.now(timezone.utc).isoformat()
+                st["last_action_utc"] = now_iso
+                st["last_action_reason"] = f"☀️ Aggiornata Acqua Calda Estate a {dhw_t}°C."
+                record_api_usage(
+                    v_reads=v_reads,
+                    v_writes=v_writes,
+                    gh_runs=1 if is_gha else 0,
+                    event_label="cmd:autopilot_update_summer_dhw",
+                    state_dict=st,
+                )
+                state_already_recorded = True
+                save_state(st)
+                success = ok_d
+                messages.extend([msg_d, st["last_action_reason"]])
+            else:
+                st["last_action_reason"] = f"💾 Temperatura Acqua Estate salvata: {dhw_t}°C."
+                save_state(st)
+                success = True
+                messages.append(st["last_action_reason"])
 
     except Exception as exc:
         logger.error("Errore esecuzione comando '%s': %s", command, exc)

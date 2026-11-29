@@ -16,7 +16,7 @@
   <link rel="apple-touch-icon" sizes="192x192" href="icons/icon-192.png">
 
   <!-- CSS Stylesheet -->
-  <link rel="stylesheet" href="css/styles.css?v=31">
+  <link rel="stylesheet" href="css/styles.css?v=32">
 
   <!-- Chart.js & Continuous Time Date Adapter (Offline First & PWA Ready) -->
   <script src="js/chart.min.js"></script>
@@ -70,59 +70,66 @@
         <button type="button" class="home-setup-btn" id="btnHomeOpenActivation">Attiva Ora</button>
       </div>
 
-      <!-- Big Live Temperatures & Mode Status -->
-      <div class="home-hero-card" id="homeHeroCard">
-        <div class="home-status-top">
+      <!-- Flat Live Status & Temperatures Strip (Read-Only, non-clickable look) -->
+      <div class="home-telemetry-strip" id="homeHeroCard">
+        <div class="home-status-top-row">
           <span class="home-status-badge" id="homeModeStatusBadge">⏳ CARICAMENTO...</span>
-          <span class="home-status-sub" id="homeModeStatusSubtitle">Lettura stato casa in corso</span>
+          <button type="button" class="help-info-btn help-q-btn" data-help-key="home_status_temps" aria-label="Aiuto stato e temperature">?</button>
         </div>
-        <div class="home-big-temps">
-          <div class="home-temp-box is-indoor">
-            <span class="home-temp-label">🏠 Casa Adesso</span>
+        <div class="home-flat-temps">
+          <div class="home-flat-temp-col is-indoor">
+            <span class="home-temp-label">Casa</span>
             <span class="home-temp-val" id="homeIndoorTemp">--.-°C</span>
           </div>
-          <div class="home-temp-box is-outdoor">
-            <span class="home-temp-label">🌲 Esterno</span>
+          <div class="home-flat-temp-col is-outdoor">
+            <span class="home-temp-label">Esterno</span>
             <span class="home-temp-val" id="homeOutdoorTemp">--.-°C</span>
           </div>
-          <div class="home-temp-box is-dhw">
-            <span class="home-temp-label">🚿 Acqua Calda</span>
+          <div class="home-flat-temp-col is-dhw">
+            <span class="home-temp-label">Acqua</span>
             <span class="home-temp-val" id="homeDhwTemp">--°C</span>
           </div>
         </div>
       </div>
 
-      <!-- Sending Progress Lock Banner -->
+      <!-- Sending Progress Lock Banner & Confirmed Outcome Banner -->
       <div id="homePendingBanner" class="home-pending-banner" style="display: none;">
         <span class="home-pending-spinner" aria-hidden="true"></span>
         <span id="homePendingText">Invio comando alla PdC (~35 sec)... Attendi conferma senza chiudere.</span>
       </div>
+      <div id="homeResultBanner" class="home-result-banner" style="display: none;">
+        <span id="homeResultText"></span>
+        <button type="button" class="home-result-close" id="btnCloseHomeResult" aria-label="Chiudi">✕</button>
+      </div>
 
       <!-- Giant Parent-Proof Mode Buttons -->
       <div class="home-modes-stack" id="homeModeButtons">
-        <!-- 1. RISCALDAMENTO CASA ON -->
+        <!-- 1. RISCALDAMENTO CASA -->
         <div class="home-mode-card" id="cardHomeComfort">
           <div class="home-mode-header">
             <div class="home-mode-btn-left">
               <span class="home-mode-icon">🔥</span>
               <div class="home-mode-texts">
                 <span class="home-mode-title">RISCALDAMENTO CASA</span>
-                <span class="home-mode-desc" id="homeComfortSubtitle">Scalda solo casa in automatico (acqua calda a parte)</span>
               </div>
             </div>
-            <span class="home-active-pill" id="homeComfortPill">SPENTO</span>
+            <div class="home-header-right">
+              <span class="home-active-pill" id="homeComfortPill">SPENTO</span>
+              <button type="button" class="help-info-btn help-q-btn" data-help-key="home_mode_comfort" aria-label="Aiuto Riscaldamento Casa">?</button>
+            </div>
           </div>
+
           <button type="button" class="home-cta-btn home-cta-comfort" id="btnHomeActivateComfort">
             <span class="home-cta-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 3v9"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg></span>
-            <span id="homeComfortBtnLabel">ACCENDI RISCALDAMENTO CASA</span>
+            <span id="homeComfortBtnLabel">ACCENDI RISCALDAMENTO</span>
           </button>
 
-          <!-- Target Room (Large) & DHW (Compact) Steppers -->
-          <div class="home-targets-panel">
+          <!-- Visible ONLY when Riscaldamento Casa is ACTIVE -->
+          <div class="home-targets-panel" id="homeComfortActivePanel" style="display: none;">
             <div class="home-stepper-row">
               <div class="home-stepper-info">
-                <span class="home-stepper-label">🌡️ Temperatura Casa Desiderata</span>
-                <span class="home-stepper-hint">Consigliato: 20.5 – 21.5 °C</span>
+                <span class="home-stepper-label">Temperatura Casa</span>
+                <span class="home-dirty-pill" id="homeComfortTempDirtyTag" style="display: none;">Da inviare</span>
               </div>
               <div class="home-stepper-ctrl home-stepper-lg">
                 <button type="button" class="home-step-btn" id="btnHomeTempMinus" aria-label="Abbassa temperatura casa">−</button>
@@ -132,17 +139,24 @@
             </div>
 
             <div class="home-dhw-subblock">
-              <button type="button" class="home-dhw-subbtn" id="btnHomeToggleDhw">
-                <div class="home-dhw-subbtn-left">
-                  <span class="home-dhw-subbtn-title">🚿 ACQUA CALDA SANITARIA</span>
-                  <span class="home-dhw-subbtn-hint" id="homeDhwSubHint">Spenta (accendila ~2h prima di arrivare)</span>
-                </div>
-                <span class="home-dhw-pill" id="homeDhwPill">ACCENDI</span>
-              </button>
-              <div class="home-stepper-row home-stepper-row-sm" id="homeDhwStepperRow">
+              <div class="home-dhw-row-top">
+                <button type="button" class="home-dhw-subbtn" id="btnHomeToggleDhw">
+                  <div class="home-dhw-subbtn-left">
+                    <span class="home-dhw-subbtn-title">🚿 Acqua Calda</span>
+                    <span class="home-dhw-subbtn-hint" id="homeDhwSubHint">Spenta (accendi ~2h prima di arrivare)</span>
+                  </div>
+                  <span class="home-dhw-pill" id="homeDhwPill">ACCENDI</span>
+                </button>
+                <button type="button" class="help-info-btn help-q-btn" data-help-key="home_comfort_dhw" aria-label="Aiuto Acqua Calda">?</button>
+              </div>
+
+              <div class="home-stepper-row home-stepper-row-sm" id="homeDhwStepperRow" style="display: none;">
                 <div class="home-stepper-info">
-                  <span class="home-stepper-label-sm">Temperatura Acqua Calda</span>
-                  <button type="button" class="home-mini-boost-btn" id="btnHomeDhwBoost" style="display: none;" title="Scalda subito il bollitore una volta">⚡ Doccia Extra</button>
+                  <span class="home-stepper-label-sm">Temperatura Acqua</span>
+                  <div class="home-stepper-subactions">
+                    <span class="home-dirty-pill" id="homeComfortDhwDirtyTag" style="display: none;">Da inviare</span>
+                    <button type="button" class="home-mini-boost-btn" id="btnHomeDhwBoost" style="display: none;">⚡ Doccia Extra</button>
+                  </div>
                 </div>
                 <div class="home-stepper-ctrl home-stepper-sm">
                   <button type="button" class="home-step-btn-sm" id="btnHomeDhwMinus" aria-label="Abbassa acqua calda">−</button>
@@ -152,63 +166,139 @@
               </div>
             </div>
 
-            <button type="button" class="home-apply-targets-btn" id="btnHomeApplyTargets" style="display: none;">
-              ✅ Applica Nuova Temperatura
-            </button>
+            <div class="home-dirty-bar" id="homeComfortDirtyBar" style="display: none;">
+              <button type="button" class="home-cancel-targets-btn" id="btnHomeCancelComfortTargets">↺ Annulla</button>
+              <button type="button" class="home-apply-targets-btn" id="btnHomeApplyTargets">✅ Conferma e Invia</button>
+            </div>
           </div>
+
+          <!-- Compact pre-start target drawer ONLY when Riscaldamento Casa is OFF -->
+          <details class="home-preconfig-details" id="homeComfortPreconfigDrawer">
+            <summary class="home-preconfig-summary">
+              <span id="homeComfortPreconfigSummary">⚙️ Imposta temperatura di avvio (21.0 °C)</span>
+              <span class="home-summary-arrow">▾</span>
+            </summary>
+            <div class="home-preconfig-body">
+              <div class="home-stepper-row">
+                <div class="home-stepper-info">
+                  <span class="home-stepper-label">Temperatura all'accensione</span>
+                </div>
+                <div class="home-stepper-ctrl home-stepper-lg">
+                  <button type="button" class="home-step-btn" id="btnHomePreTempMinus" aria-label="Abbassa temperatura avvio">−</button>
+                  <span class="home-step-value" id="homePreTargetTempVal">21.0 °C</span>
+                  <button type="button" class="home-step-btn" id="btnHomePreTempPlus" aria-label="Alza temperatura avvio">+</button>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <!-- Integrated Expandable Warm-Up Estimate & Weather Forecast -->
+          <details class="home-warmup-details" id="homeWarmupDetails">
+            <summary class="home-warmup-summary">
+              <div class="home-warmup-summary-main">
+                <span class="home-warmup-summary-text" id="homeWarmupSummaryText">⏱️ Stima riscaldamento: calcolo...</span>
+                <span class="home-warmup-pct" id="homeWarmupPct" style="display: none;">0%</span>
+              </div>
+              <span class="home-summary-arrow">▾</span>
+            </summary>
+            <div class="home-warmup-mini-bar-bg" id="homeWarmupMiniBarWrap" style="display: none;">
+              <div class="home-warmup-mini-bar-fill" id="homeWarmupMiniBarFill" style="width: 0%;"></div>
+            </div>
+            <div class="home-warmup-body">
+              <div class="home-warmup-bar-bg" id="homeWarmupBarWrap" style="display: none;">
+                <div class="home-warmup-bar-fill" id="homeWarmupBarFill" style="width: 0%;"></div>
+              </div>
+              <p class="home-warmup-text" id="homeWarmupText">Calcolo stima sulla temperatura reale della casa...</p>
+              <div class="home-warmup-wx-meta" id="homeWarmupWeatherMeta" style="display: none;"></div>
+              <div class="home-warmup-daily-strip" id="homeWarmupDailyStrip" style="display: none;"></div>
+            </div>
+          </details>
         </div>
 
-        <!-- 2. AUTOPILOTA CASA VUOTA -->
+        <!-- 2. CASA VUOTA (ANTIGELO) -->
         <div class="home-mode-card" id="cardHomeAway">
           <div class="home-mode-header">
             <div class="home-mode-btn-left">
               <span class="home-mode-icon">🛡️</span>
               <div class="home-mode-texts">
-                <span class="home-mode-title">AUTOPILOTA CASA VUOTA</span>
-                <span class="home-mode-desc" id="homeAwaySubtitle">Protezione antigelo automatica al minimo consumo</span>
+                <span class="home-mode-title">CASA VUOTA (ANTIGELO)</span>
               </div>
             </div>
-            <span class="home-active-pill" id="homeAwayPill">SPENTO</span>
+            <div class="home-header-right">
+              <span class="home-active-pill" id="homeAwayPill">SPENTO</span>
+              <button type="button" class="help-info-btn help-q-btn" data-help-key="home_mode_away" aria-label="Aiuto Casa Vuota">?</button>
+            </div>
           </div>
           <button type="button" class="home-cta-btn home-cta-away" id="btnHomeActivateAway">
             <span class="home-cta-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 3v9"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg></span>
-            <span id="homeAwayBtnLabel">ATTIVA CASA VUOTA (ANTIGELO)</span>
+            <span id="homeAwayBtnLabel">ATTIVA CASA VUOTA</span>
           </button>
         </div>
 
-        <!-- 3. SOLO ACQUA CALDA (ESTATE) - Opzione secondaria stagionale -->
-        <div class="home-seasonal-divider"><span>☀️ SOLO MESI ESTIVI</span></div>
+        <!-- 3. SOLO ACQUA CALDA (ESTATE) -->
+        <div class="home-seasonal-divider"><span>☀️ SOLO ESTATE</span></div>
         <div class="home-mode-card home-mode-card-summer" id="cardHomeSummer">
           <div class="home-mode-header">
             <div class="home-mode-btn-left">
               <span class="home-mode-icon">☀️</span>
               <div class="home-mode-texts">
-                <span class="home-mode-title">SOLO ACQUA CALDA (ESTATE)</span>
-                <span class="home-mode-desc" id="homeSummerSubtitle">Spegne il riscaldamento dei pavimenti. In inverno usa «Acqua Calda Sanitaria» qui sopra.</span>
+                <span class="home-mode-title">SOLO ACQUA CALDA</span>
                 <span class="home-summer-cold-warn" id="homeSummerColdWarn" style="display: none;"></span>
               </div>
             </div>
-            <span class="home-active-pill" id="homeSummerPill">SPENTO</span>
+            <div class="home-header-right">
+              <span class="home-active-pill" id="homeSummerPill">SPENTO</span>
+              <button type="button" class="help-info-btn help-q-btn" data-help-key="home_mode_summer" aria-label="Aiuto Solo Acqua Calda Estate">?</button>
+            </div>
           </div>
           <button type="button" class="home-cta-btn home-cta-summer" id="btnHomeActivateSummer">
             <span class="home-cta-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 3v9"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg></span>
             <span id="homeSummerBtnLabel">ATTIVA SOLO ACQUA CALDA</span>
           </button>
-        </div>
-      </div>
 
-      <!-- Warm-Up Time Estimate & Live Progress -->
-      <div class="home-warmup-card" id="homeWarmupCard">
-        <div class="home-warmup-header">
-          <span class="home-warmup-title" id="homeWarmupTitle">⏱️ Stima Tempo di Riscaldamento</span>
-          <span class="home-warmup-pct" id="homeWarmupPct" style="display: none;">0%</span>
+          <!-- Visible ONLY when Summer mode is ACTIVE -->
+          <div class="home-targets-panel" id="homeSummerActivePanel" style="display: none;">
+            <div class="home-stepper-row">
+              <div class="home-stepper-info">
+                <span class="home-stepper-label">Temperatura Acqua</span>
+                <div class="home-stepper-subactions">
+                  <span class="home-dirty-pill" id="homeSummerDhwDirtyTag" style="display: none;">Da inviare</span>
+                  <button type="button" class="home-mini-boost-btn" id="btnHomeSummerDhwBoost">⚡ Doccia Extra</button>
+                </div>
+              </div>
+              <div class="home-stepper-ctrl home-stepper-lg">
+                <button type="button" class="home-step-btn is-summer-step" id="btnHomeSummerDhwMinus" aria-label="Abbassa acqua estate">−</button>
+                <span class="home-step-value is-summer-val" id="homeSummerDhwTempVal">45 °C</span>
+                <button type="button" class="home-step-btn is-summer-step" id="btnHomeSummerDhwPlus" aria-label="Alza acqua estate">+</button>
+              </div>
+            </div>
+
+            <div class="home-dirty-bar" id="homeSummerDirtyBar" style="display: none;">
+              <button type="button" class="home-cancel-targets-btn" id="btnHomeCancelSummerDhw">↺ Annulla</button>
+              <button type="button" class="home-apply-targets-btn is-summer-apply" id="btnHomeApplySummerDhw">✅ Conferma e Invia</button>
+            </div>
+          </div>
+
+          <!-- Compact pre-start DHW drawer ONLY when Summer mode is OFF -->
+          <details class="home-preconfig-details" id="homeSummerPreconfigDrawer">
+            <summary class="home-preconfig-summary">
+              <span id="homeSummerPreconfigSummary">⚙️ Imposta temperatura acqua (45 °C)</span>
+              <span class="home-summary-arrow">▾</span>
+            </summary>
+            <div class="home-preconfig-body">
+              <div class="home-stepper-row">
+                <div class="home-stepper-info">
+                  <span class="home-stepper-label">Acqua all'accensione</span>
+                </div>
+                <div class="home-stepper-ctrl home-stepper-sm">
+                  <button type="button" class="home-step-btn-sm" id="btnHomePreSummerMinus" aria-label="Abbassa acqua estate">−</button>
+                  <span class="home-step-value-sm" id="homePreSummerTempVal">45 °C</span>
+                  <button type="button" class="home-step-btn-sm" id="btnHomePreSummerPlus" aria-label="Alza acqua estate">+</button>
+                </div>
+              </div>
+            </div>
+          </details>
         </div>
-        <div class="home-warmup-bar-bg" id="homeWarmupBarWrap" style="display: none;">
-          <div class="home-warmup-bar-fill" id="homeWarmupBarFill" style="width: 0%;"></div>
-        </div>
-        <p class="home-warmup-text" id="homeWarmupText">Calcolo stima sulla temperatura reale della casa...</p>
-        <div class="home-warmup-wx-meta" id="homeWarmupWeatherMeta" style="display: none;"></div>
-        <div class="home-warmup-daily-strip" id="homeWarmupDailyStrip" style="display: none;"></div>
       </div>
     </section>
 
@@ -1344,12 +1434,12 @@
   <div id="toast"></div>
 
   <!-- Scripts -->
-  <script src="js/synoptic.js?v=31"></script>
-  <script src="js/charts.js?v=31"></script>
-  <script src="js/analytics.js?v=31"></script>
-  <script src="js/commands.js?v=31"></script>
-  <script src="js/help.js?v=31"></script>
-  <script src="js/invite.js?v=31"></script>
-  <script src="js/app.js?v=31"></script>
+  <script src="js/synoptic.js?v=32"></script>
+  <script src="js/charts.js?v=32"></script>
+  <script src="js/analytics.js?v=32"></script>
+  <script src="js/commands.js?v=32"></script>
+  <script src="js/help.js?v=32"></script>
+  <script src="js/invite.js?v=32"></script>
+  <script src="js/app.js?v=32"></script>
 </body>
 </html>
