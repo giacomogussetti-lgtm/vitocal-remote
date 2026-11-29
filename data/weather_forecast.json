@@ -806,7 +806,7 @@
     "frost_penalty_scale": 1.08,
     "tin_proj_samples_matched": 42,
     "tin_projection_mae_c": 0.11,
-    "calibrated_utc": "2026-11-29T14:01:19.112089+00:00"
+    "calibrated_utc": "2026-11-29T14:01:39.179652+00:00"
   },
   "calibration_history": [
     {
@@ -2210,7 +2210,7 @@
       "tin_projection_mae_c": 0.11
     },
     {
-      "ts_utc": "2026-11-29T14:01:19.112077+00:00",
+      "ts_utc": "2026-11-29T14:01:39.179647+00:00",
       "oat_samples_matched": 88,
       "oat_bias_c": 0.44,
       "oat_raw_mae_c": 0.93,
