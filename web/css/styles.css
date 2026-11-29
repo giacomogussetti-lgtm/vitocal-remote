@@ -41,6 +41,98 @@ body {
   overflow-x: hidden;
 }
 
+/* Full-Screen Boot Splash Screen */
+.app-boot-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: #0c1322;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  opacity: 1;
+  transition: opacity 0.45s ease;
+  cursor: pointer;
+}
+.app-boot-splash.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+.app-boot-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+}
+.app-boot-vignette {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to bottom,
+    rgba(12, 19, 34, 0.12) 0%,
+    rgba(12, 19, 34, 0.04) 45%,
+    rgba(12, 19, 34, 0.72) 78%,
+    rgba(12, 19, 34, 0.94) 100%
+  );
+}
+.app-boot-overlay {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 440px;
+  padding: 20px calc(22px + var(--safe-right)) calc(30px + var(--safe-bottom)) calc(22px + var(--safe-left));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.app-boot-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.app-boot-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid rgba(56, 189, 248, 0.85);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+.app-boot-title {
+  font-size: 1.25rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #ffffff;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+}
+.app-boot-sub {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #7dd3fc;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
+}
+.app-boot-progress {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  overflow: hidden;
+}
+.app-boot-progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #f472b6, #fb923c);
+  animation: bootProgressFill 1.85s ease-out forwards;
+}
+@keyframes bootProgressFill {
+  from { width: 0%; }
+  to { width: 100%; }
+}
+
 /* Header */
 header {
   min-height: calc(var(--header-height) + var(--safe-top));
@@ -63,9 +155,11 @@ header {
 }
 
 .brand-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1.5px solid rgba(56, 189, 248, 0.55);
 }
 
 .brand-title {

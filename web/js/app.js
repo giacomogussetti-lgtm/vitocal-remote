@@ -23,6 +23,7 @@ const state = {
 
 // DOM Initialization
 document.addEventListener("DOMContentLoaded", () => {
+  initBootSplash();
   initPWA();
   initNavigation();
   initSettingsForm();
@@ -56,6 +57,29 @@ document.addEventListener("DOMContentLoaded", () => {
   startAutoPoll();
 });
 
+function initBootSplash() {
+  const splash = document.getElementById("appBootSplash");
+  if (!splash) return;
+  const skipTechnical = sessionStorage.getItem("vitocal_skip_boot") === "1";
+  if (skipTechnical) {
+    try { sessionStorage.removeItem("vitocal_skip_boot"); } catch (e) {}
+  }
+  const hasInvite = window.location.hash && window.location.hash.includes("invite=");
+  if (skipTechnical || hasInvite) {
+    splash.remove();
+    return;
+  }
+  let dismissed = false;
+  const dismiss = () => {
+    if (dismissed) return;
+    dismissed = true;
+    splash.classList.add("is-hidden");
+    setTimeout(() => splash.remove(), 480);
+  };
+  splash.addEventListener("click", dismiss);
+  setTimeout(dismiss, 1950);
+}
+
 // PWA Service Worker Registration
 function initPWA() {
   if ("serviceWorker" in navigator) {
@@ -66,6 +90,7 @@ function initPWA() {
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       if (!hadController || reloadedForSw) return;
       reloadedForSw = true;
+      try { sessionStorage.setItem("vitocal_skip_boot", "1"); } catch (e) {}
       window.location.reload();
     });
     navigator.serviceWorker.register("./sw.js")
