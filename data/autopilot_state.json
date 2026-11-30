@@ -6,9 +6,9 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-11-30T06:45:51.348314+00:00",
+  "last_eval_utc": "2026-11-30T07:01:37.765062+00:00",
   "last_action_utc": "2026-11-29T18:04:53.774416+00:00",
-  "last_action_reason": "Standby OK: T=7.6°C > 7.5°C (pendenza -0.07°C/h). 🕒 Fuori finestra (11:00–16:00): attesa ora migliore o emergenza ≤ 6.8°C",
+  "last_action_reason": "📡 Comunicazione impianto assente (offline/gateway fermo): mantengo stato hardware sicuro senza inviare comandi.",
   "indoor_slope_c_per_h": -0.073,
   "calculated_target_lwt_c": 24.1,
   "calculated_pdc_setpoint_c": 13,
@@ -253,26 +253,13 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-11-30",
-    "viessmann_reads": 56,
+    "viessmann_reads": 58,
     "viessmann_writes": 0,
     "bticino_reads": 56,
     "bticino_writes": 0,
     "cronjob_patches": 0,
-    "github_runs": 28,
+    "github_runs": 29,
     "recent_events": [
-      {
-        "ts": "2026-11-29T06:46:05.521140+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-29T07:01:34.590088+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-11-29T07:15:53.792531+00:00",
         "lbl": "telemetry_poll",
@@ -3214,6 +3201,12 @@
         "vr": 2,
         "br": 2,
         "gh": 1
+      },
+      {
+        "ts": "2026-11-30T07:01:37.761915+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "gh": 1
       }
     ]
   },
@@ -3228,5 +3221,5 @@
     "pred_autonomy_hours": 22.2,
     "updated_utc": "2026-11-29T15:26:45.659265+00:00"
   },
-  "comm_status": "partial_bticino"
+  "comm_status": "offline"
 }
