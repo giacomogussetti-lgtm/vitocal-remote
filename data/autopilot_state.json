@@ -6,7 +6,7 @@
   "cycle_started_utc": "2026-11-30T10:01:25.372505+00:00",
   "cycle_is_emergency": false,
   "drain_started_utc": "2026-11-30T15:02:09.174977+00:00",
-  "last_eval_utc": "2026-11-30T15:22:33.315830+00:00",
+  "last_eval_utc": "2026-11-30T15:23:32.410875+00:00",
   "last_action_utc": "2026-11-30T15:02:09.174977+00:00",
   "last_action_reason": "Stop PdC (Durata max raggiunta (300m)), avvio scarico puffer 25 min. Modalità PdC impostata e verificata: standby | Setpoint BTicino aggiornato con successo a 18.0 °C (modalità: manual)",
   "indoor_slope_c_per_h": 0.178,
@@ -27,7 +27,7 @@
   "heating_rod_delta_s": 0,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-11-30T15:22:33.315830+00:00",
+  "last_grundfos_run_utc": "2026-11-30T15:23:32.410875+00:00",
   "last_anti_seize_utc": null,
   "bticino_allow_on_until_utc": null,
   "error_counter_d6": 0,
@@ -77,7 +77,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "30/11 16:22",
+    "evaluated_local": "30/11 16:23",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": true,
@@ -133,8 +133,8 @@
       "end_tin_c": 7.01,
       "hours_simulated": 18.6,
       "target_local": "01/12 11:00",
-      "first_below_tmin_local": "01/12 05:22",
-      "first_below_safe_local": "01/12 08:22"
+      "first_below_tmin_local": "01/12 05:23",
+      "first_below_safe_local": "01/12 08:23"
     },
     "short_cycle_action": "normal",
     "extended_end_hhmm": null,
@@ -183,9 +183,9 @@
     "hours_min": 67.5,
     "hours_max": 80.0,
     "progress_pct": 0,
-    "ready_min_local": "03/12 11:52",
-    "ready_max_local": "04/12 00:22",
-    "summary": "Circa 68–80 ore (03/12 11:52 – 04/12 00:22)",
+    "ready_min_local": "03/12 11:53",
+    "ready_max_local": "04/12 00:23",
+    "summary": "Circa 68–80 ore (03/12 11:53 – 04/12 00:23)",
     "weather_used": true,
     "forecast_days_count": 7,
     "oat_min_c": -1.3,
@@ -254,27 +254,13 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-11-30",
-    "viessmann_reads": 732,
+    "viessmann_reads": 734,
     "viessmann_writes": 4,
-    "bticino_reads": 722,
+    "bticino_reads": 724,
     "bticino_writes": 2,
     "cronjob_patches": 2,
-    "github_runs": 363,
+    "github_runs": 364,
     "recent_events": [
-      {
-        "ts": "2026-11-29T15:22:43.975467+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-29T15:23:29.611116+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-11-29T15:24:39.343077+00:00",
         "lbl": "telemetry_poll",
@@ -3161,6 +3147,13 @@
       },
       {
         "ts": "2026-11-30T15:22:33.313434+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
+      },
+      {
+        "ts": "2026-11-30T15:23:32.406795+00:00",
         "lbl": "telemetry_poll",
         "vr": 2,
         "br": 2,
