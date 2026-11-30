@@ -6,10 +6,10 @@
   "cycle_started_utc": "2026-11-30T10:01:25.372505+00:00",
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-11-30T14:21:12.532315+00:00",
+  "last_eval_utc": "2026-11-30T14:21:55.868387+00:00",
   "last_action_utc": "2026-11-30T10:01:25.372505+00:00",
   "last_action_reason": "📡 Comunicazione impianto assente (offline/gateway fermo): mantengo stato hardware sicuro senza inviare comandi.",
-  "indoor_slope_c_per_h": 0.151,
+  "indoor_slope_c_per_h": 0.15,
   "calculated_target_lwt_c": 24.2,
   "calculated_pdc_setpoint_c": 13,
   "target_pdc_setpoint_c": 13,
@@ -22,12 +22,12 @@
   "prev_phase_was_defrost": false,
   "last_defrost_ended_utc": "2026-11-30T13:29:29.490104+00:00",
   "clean_finish_started_utc": null,
-  "cold_evap_minutes_since_defrost": 45.8,
-  "prev_heating_tick_utc": "2026-11-30T14:21:12.532315+00:00",
+  "cold_evap_minutes_since_defrost": 46.5,
+  "prev_heating_tick_utc": "2026-11-30T14:21:55.868387+00:00",
   "heating_rod_delta_s": 0,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-11-30T14:21:12.532315+00:00",
+  "last_grundfos_run_utc": "2026-11-30T14:21:55.868387+00:00",
   "last_anti_seize_utc": null,
   "bticino_allow_on_until_utc": null,
   "error_counter_d6": 0,
@@ -179,12 +179,12 @@
   "comfort_applied_shift_k": -2,
   "comfort_eta": {
     "at_target": false,
-    "hours_min": 69.2,
+    "hours_min": 69.5,
     "hours_max": 81.8,
     "progress_pct": 0,
-    "ready_min_local": "03/12 12:33",
+    "ready_min_local": "03/12 12:51",
     "ready_max_local": "04/12 01:09",
-    "summary": "Circa 69–82 ore (03/12 12:33 – 04/12 01:09)",
+    "summary": "Circa 70–82 ore (03/12 12:51 – 04/12 01:09)",
     "weather_used": true,
     "forecast_days_count": 7,
     "oat_min_c": -0.9,
@@ -260,13 +260,6 @@
     "cronjob_patches": 2,
     "github_runs": 304,
     "recent_events": [
-      {
-        "ts": "2026-11-29T14:21:30.446939+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-11-29T14:22:38.868778+00:00",
         "lbl": "telemetry_poll",
@@ -3166,7 +3159,7 @@
         "gh": 1
       },
       {
-        "ts": "2026-11-30T14:21:12.529212+00:00",
+        "ts": "2026-11-30T14:21:55.864685+00:00",
         "lbl": "telemetry_poll",
         "vr": 2,
         "br": 2,
@@ -3181,8 +3174,8 @@
     "inverter_min_mod_pct": 38.8,
     "defrost_lwt_drop_p90_k": 9.4,
     "ua_building_c_24h_per_k": 0.19,
-    "recommended_target_lwt_c": 24.5,
-    "pred_autonomy_hours": 37.3,
+    "recommended_target_lwt_c": 24.3,
+    "pred_autonomy_hours": 33.5,
     "updated_utc": "2026-11-29T15:26:45.659265+00:00"
   },
   "comm_status": "partial_bticino"
