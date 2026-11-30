@@ -6,7 +6,7 @@
   "cycle_started_utc": "2026-11-30T10:01:25.372505+00:00",
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-11-30T13:15:56.756043+00:00",
+  "last_eval_utc": "2026-11-30T13:17:07.133592+00:00",
   "last_action_utc": "2026-11-30T10:01:25.372505+00:00",
   "last_action_reason": "📡 Comunicazione impianto assente (offline/gateway fermo): mantengo stato hardware sicuro senza inviare comandi.",
   "indoor_slope_c_per_h": 0.208,
@@ -253,20 +253,13 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-11-30",
-    "viessmann_reads": 488,
+    "viessmann_reads": 490,
     "viessmann_writes": 3,
-    "bticino_reads": 479,
+    "bticino_reads": 481,
     "bticino_writes": 1,
     "cronjob_patches": 2,
-    "github_runs": 242,
+    "github_runs": 243,
     "recent_events": [
-      {
-        "ts": "2026-11-29T13:16:37.584042+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-11-29T13:17:38.941205+00:00",
         "lbl": "telemetry_poll",
@@ -3185,6 +3178,13 @@
         "vr": 2,
         "br": 2,
         "gh": 1
+      },
+      {
+        "ts": "2026-11-30T13:17:07.129835+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
       }
     ]
   },
@@ -3199,5 +3199,5 @@
     "pred_autonomy_hours": 39.1,
     "updated_utc": "2026-11-29T15:26:45.659265+00:00"
   },
-  "comm_status": "online"
+  "comm_status": "offline"
 }
