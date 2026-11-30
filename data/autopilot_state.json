@@ -6,7 +6,7 @@
   "cycle_started_utc": "2026-11-30T10:01:25.372505+00:00",
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-11-30T13:46:07.417716+00:00",
+  "last_eval_utc": "2026-11-30T13:46:42.336927+00:00",
   "last_action_utc": "2026-11-30T10:01:25.372505+00:00",
   "last_action_reason": "📡 Comunicazione impianto assente (offline/gateway fermo): mantengo stato hardware sicuro senza inviare comandi.",
   "indoor_slope_c_per_h": 0.166,
@@ -22,12 +22,12 @@
   "prev_phase_was_defrost": false,
   "last_defrost_ended_utc": "2026-11-30T13:29:29.490104+00:00",
   "clean_finish_started_utc": null,
-  "cold_evap_minutes_since_defrost": 10.6,
-  "prev_heating_tick_utc": "2026-11-30T13:46:07.417716+00:00",
+  "cold_evap_minutes_since_defrost": 11.2,
+  "prev_heating_tick_utc": "2026-11-30T13:46:42.336927+00:00",
   "heating_rod_delta_s": 0,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-11-30T13:46:07.417716+00:00",
+  "last_grundfos_run_utc": "2026-11-30T13:46:42.336927+00:00",
   "last_anti_seize_utc": null,
   "bticino_allow_on_until_utc": null,
   "error_counter_d6": 0,
@@ -129,8 +129,8 @@
     },
     "projection_to_tomorrow": {
       "start_tin_c": 8.0,
-      "min_tin_c": 6.76,
-      "end_tin_c": 6.76,
+      "min_tin_c": 6.77,
+      "end_tin_c": 6.77,
       "hours_simulated": 20.2,
       "target_local": "01/12 11:00",
       "first_below_tmin_local": "30/11 23:46",
@@ -253,20 +253,13 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-11-30",
-    "viessmann_reads": 544,
+    "viessmann_reads": 546,
     "viessmann_writes": 3,
-    "bticino_reads": 535,
+    "bticino_reads": 537,
     "bticino_writes": 1,
     "cronjob_patches": 2,
-    "github_runs": 270,
+    "github_runs": 271,
     "recent_events": [
-      {
-        "ts": "2026-11-29T13:46:30.291542+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-11-29T13:47:26.272284+00:00",
         "lbl": "telemetry_poll",
@@ -3167,6 +3160,13 @@
       },
       {
         "ts": "2026-11-30T13:46:07.414547+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
+      },
+      {
+        "ts": "2026-11-30T13:46:42.333830+00:00",
         "lbl": "telemetry_poll",
         "vr": 2,
         "br": 2,
