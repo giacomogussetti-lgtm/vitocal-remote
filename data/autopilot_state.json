@@ -6,7 +6,7 @@
   "cycle_started_utc": "2026-11-30T10:01:25.372505+00:00",
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-11-30T14:51:02.599417+00:00",
+  "last_eval_utc": "2026-11-30T14:51:28.848576+00:00",
   "last_action_utc": "2026-11-30T10:01:25.372505+00:00",
   "last_action_reason": "📡 Comunicazione impianto assente (offline/gateway fermo): mantengo stato hardware sicuro senza inviare comandi.",
   "indoor_slope_c_per_h": 0.158,
@@ -22,12 +22,12 @@
   "prev_phase_was_defrost": false,
   "last_defrost_ended_utc": "2026-11-30T13:29:29.490104+00:00",
   "clean_finish_started_utc": null,
-  "cold_evap_minutes_since_defrost": 75.8,
-  "prev_heating_tick_utc": "2026-11-30T14:51:02.599417+00:00",
+  "cold_evap_minutes_since_defrost": 76.2,
+  "prev_heating_tick_utc": "2026-11-30T14:51:28.848576+00:00",
   "heating_rod_delta_s": 0,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-11-30T14:51:02.599417+00:00",
+  "last_grundfos_run_utc": "2026-11-30T14:51:28.848576+00:00",
   "last_anti_seize_utc": null,
   "bticino_allow_on_until_utc": null,
   "error_counter_d6": 0,
@@ -253,20 +253,13 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-11-30",
-    "viessmann_reads": 668,
+    "viessmann_reads": 670,
     "viessmann_writes": 3,
-    "bticino_reads": 659,
+    "bticino_reads": 661,
     "bticino_writes": 1,
     "cronjob_patches": 2,
-    "github_runs": 332,
+    "github_runs": 333,
     "recent_events": [
-      {
-        "ts": "2026-11-29T14:51:27.761672+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-11-29T14:52:31.750389+00:00",
         "lbl": "telemetry_poll",
@@ -3153,6 +3146,13 @@
       },
       {
         "ts": "2026-11-30T14:51:02.596185+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
+      },
+      {
+        "ts": "2026-11-30T14:51:28.845032+00:00",
         "lbl": "telemetry_poll",
         "vr": 2,
         "br": 2,
