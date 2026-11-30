@@ -6,9 +6,9 @@
   "cycle_started_utc": "2026-11-30T10:01:25.372505+00:00",
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-11-30T11:27:30.361188+00:00",
+  "last_eval_utc": "2026-11-30T11:29:03.127449+00:00",
   "last_action_utc": "2026-11-30T10:01:25.372505+00:00",
-  "last_action_reason": "Avvio ciclo (Finestra Alto COP): Target Acqua 24.2°C (SP=13°C). Setpoint BTicino aggiornato con successo a 18.0 °C (modalità: manual) | Temperatura Ridotta impostata e verificata con successo: 13 °C | Modalità PdC impostata e verificata: dhwAndHeating",
+  "last_action_reason": "📡 Comunicazione impianto assente (offline/gateway fermo): mantengo stato hardware sicuro senza inviare comandi.",
   "indoor_slope_c_per_h": 0.071,
   "calculated_target_lwt_c": 24.2,
   "calculated_pdc_setpoint_c": 13,
@@ -253,27 +253,13 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-11-30",
-    "viessmann_reads": 278,
+    "viessmann_reads": 280,
     "viessmann_writes": 3,
-    "bticino_reads": 269,
+    "bticino_reads": 271,
     "bticino_writes": 1,
     "cronjob_patches": 2,
-    "github_runs": 137,
+    "github_runs": 138,
     "recent_events": [
-      {
-        "ts": "2026-11-29T11:27:31.228585+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-29T11:28:35.834045+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-11-29T11:29:31.780353+00:00",
         "lbl": "telemetry_poll",
@@ -3205,6 +3191,13 @@
         "vr": 2,
         "br": 2,
         "gh": 1
+      },
+      {
+        "ts": "2026-11-30T11:29:03.124824+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
       }
     ]
   },
@@ -3219,5 +3212,5 @@
     "pred_autonomy_hours": 37.3,
     "updated_utc": "2026-11-29T15:26:45.659265+00:00"
   },
-  "comm_status": "online"
+  "comm_status": "offline"
 }
