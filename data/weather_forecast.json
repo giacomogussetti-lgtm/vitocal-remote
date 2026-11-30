@@ -1862,7 +1862,7 @@
     "frost_penalty_scale": 1.05,
     "tin_proj_samples_matched": 44,
     "tin_projection_mae_c": 0.09,
-    "calibrated_utc": "2026-11-30T12:38:34.888654+00:00"
+    "calibrated_utc": "2026-11-30T12:39:30.295808+00:00"
   },
   "calibration_history": [
     {
@@ -4420,7 +4420,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "30/11 13:38",
+    "evaluated_local": "30/11 13:39",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": true,
@@ -4429,7 +4429,7 @@
     "committed_window_end": "16:00",
     "in_window_now": true,
     "next_target_day": "today",
-    "remaining_window_min": 142,
+    "remaining_window_min": 141,
     "next_hour_cop_net": 3.89,
     "next_hour_label": "Oggi 14:00",
     "today_window": {
@@ -4474,10 +4474,10 @@
       "start_tin_c": 7.8,
       "min_tin_c": 6.55,
       "end_tin_c": 6.55,
-      "hours_simulated": 21.4,
+      "hours_simulated": 21.3,
       "target_local": "01/12 11:00",
-      "first_below_tmin_local": "30/11 20:38",
-      "first_below_safe_local": "01/12 01:38"
+      "first_below_tmin_local": "30/11 20:39",
+      "first_below_safe_local": "01/12 01:39"
     },
     "short_cycle_action": "normal",
     "extended_end_hhmm": null,
@@ -4485,11 +4485,11 @@
     "prearm_reason": null,
     "defer_recommended": false,
     "defer_reason": null,
-    "decision_summary": "☀️ In finestra COP attiva (11:00–16:00, restano 142m)",
+    "decision_summary": "☀️ In finestra COP attiva (11:00–16:00, restano 141m)",
     "decision_trace": [
       "Finestra Oggi: 11:00–16:00 🔒 (COP netto stimato 3.82, OAT +2.5°C, RH 96%, Brina ALTO, allineata a statica).",
       "Finestra Domani: 11:00–16:00 (COP netto 3.64, OAT +1.4°C, RH 99%, Brina ALTO).",
-      "Proiezione prudenziale sicurezza fino a domani 11:00 (21.4h, UA×1.15=0.218): 7.8°C → 6.5°C (min 6.5°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.190)."
+      "Proiezione prudenziale sicurezza fino a domani 11:00 (21.3h, UA×1.15=0.218): 7.8°C → 6.5°C (min 6.5°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.190)."
     ],
     "assumptions": {
       "ua_raw_c_24h_k": 0.19,
