@@ -1862,7 +1862,7 @@
     "frost_penalty_scale": 1.07,
     "tin_proj_samples_matched": 44,
     "tin_projection_mae_c": 0.09,
-    "calibrated_utc": "2026-11-30T08:46:00.373281+00:00"
+    "calibrated_utc": "2026-11-30T08:50:59.732770+00:00"
   },
   "calibration_history": [
     {
@@ -4416,9 +4416,9 @@
   ],
   "plan": {
     "available": true,
-    "source": "open_meteo_live",
+    "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "30/11 09:46",
+    "evaluated_local": "30/11 09:50",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -4470,12 +4470,12 @@
     },
     "projection_to_tomorrow": {
       "start_tin_c": 7.5,
-      "min_tin_c": 6.04,
-      "end_tin_c": 6.04,
+      "min_tin_c": 6.05,
+      "end_tin_c": 6.05,
       "hours_simulated": 25.2,
       "target_local": "01/12 11:00",
-      "first_below_tmin_local": "30/11 10:46",
-      "first_below_safe_local": "30/11 15:46"
+      "first_below_tmin_local": "30/11 10:50",
+      "first_below_safe_local": "30/11 15:50"
     },
     "short_cycle_action": "normal",
     "extended_end_hhmm": null,
