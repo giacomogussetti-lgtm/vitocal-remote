@@ -6,7 +6,7 @@
   "cycle_started_utc": "2026-11-30T10:01:25.372505+00:00",
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-11-30T10:31:17.842369+00:00",
+  "last_eval_utc": "2026-11-30T10:31:38.257599+00:00",
   "last_action_utc": "2026-11-30T10:01:25.372505+00:00",
   "last_action_reason": "Avvio ciclo (Finestra Alto COP): Target Acqua 24.2°C (SP=13°C). Setpoint BTicino aggiornato con successo a 18.0 °C (modalità: manual) | Temperatura Ridotta impostata e verificata con successo: 13 °C | Modalità PdC impostata e verificata: dhwAndHeating",
   "indoor_slope_c_per_h": -0.07,
@@ -23,11 +23,11 @@
   "last_defrost_ended_utc": "2026-11-30T10:27:29.043528+00:00",
   "clean_finish_started_utc": null,
   "cold_evap_minutes_since_defrost": 0.0,
-  "prev_heating_tick_utc": "2026-11-30T10:31:17.842369+00:00",
+  "prev_heating_tick_utc": "2026-11-30T10:31:38.257599+00:00",
   "heating_rod_delta_s": 0,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-11-30T10:31:17.842369+00:00",
+  "last_grundfos_run_utc": "2026-11-30T10:31:38.257599+00:00",
   "last_anti_seize_utc": null,
   "bticino_allow_on_until_utc": null,
   "error_counter_d6": 0,
@@ -260,13 +260,6 @@
     "cronjob_patches": 2,
     "github_runs": 82,
     "recent_events": [
-      {
-        "ts": "2026-11-29T10:31:28.455905+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-11-29T10:32:35.765914+00:00",
         "lbl": "telemetry_poll",
@@ -3200,7 +3193,7 @@
         "gh": 1
       },
       {
-        "ts": "2026-11-30T10:31:17.838080+00:00",
+        "ts": "2026-11-30T10:31:38.252295+00:00",
         "lbl": "telemetry_poll",
         "vr": 2,
         "br": 2,
