@@ -6,7 +6,7 @@
   "cycle_started_utc": "2026-11-30T10:01:25.372505+00:00",
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-11-30T12:31:22.819008+00:00",
+  "last_eval_utc": "2026-11-30T12:31:44.641279+00:00",
   "last_action_utc": "2026-11-30T10:01:25.372505+00:00",
   "last_action_reason": "📡 Comunicazione impianto assente (offline/gateway fermo): mantengo stato hardware sicuro senza inviare comandi.",
   "indoor_slope_c_per_h": 0.215,
@@ -22,12 +22,12 @@
   "prev_phase_was_defrost": false,
   "last_defrost_ended_utc": "2026-11-30T12:24:34.762898+00:00",
   "clean_finish_started_utc": null,
-  "cold_evap_minutes_since_defrost": 0.0,
-  "prev_heating_tick_utc": "2026-11-30T12:31:22.819008+00:00",
+  "cold_evap_minutes_since_defrost": 2.2,
+  "prev_heating_tick_utc": "2026-11-30T12:31:44.641279+00:00",
   "heating_rod_delta_s": 0,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-11-30T12:31:22.819008+00:00",
+  "last_grundfos_run_utc": "2026-11-30T12:31:44.641279+00:00",
   "last_anti_seize_utc": null,
   "bticino_allow_on_until_utc": null,
   "error_counter_d6": 0,
@@ -260,13 +260,6 @@
     "cronjob_patches": 2,
     "github_runs": 199,
     "recent_events": [
-      {
-        "ts": "2026-11-29T12:31:30.661743+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-11-29T12:32:35.021872+00:00",
         "lbl": "telemetry_poll",
@@ -3187,7 +3180,7 @@
         "gh": 1
       },
       {
-        "ts": "2026-11-30T12:31:22.815577+00:00",
+        "ts": "2026-11-30T12:31:44.637420+00:00",
         "lbl": "telemetry_poll",
         "vr": 2,
         "br": 2,
@@ -3206,5 +3199,5 @@
     "pred_autonomy_hours": 35.7,
     "updated_utc": "2026-11-29T15:26:45.659265+00:00"
   },
-  "comm_status": "online"
+  "comm_status": "partial_bticino"
 }
