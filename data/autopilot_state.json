@@ -6,10 +6,10 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-12-01T15:35:47.247698+00:00",
+  "last_eval_utc": "2026-12-01T15:40:56.206639+00:00",
   "last_action_utc": "2026-12-01T14:55:42.744356+00:00",
-  "last_action_reason": "🔥 Comfort Casa H24 (9.1°C → 21.0°C, ACS OFF (10°C)): Rampa Veloce (Boost LWT 33.7°C)",
-  "indoor_slope_c_per_h": 0.228,
+  "last_action_reason": "🔥 Comfort Casa H24 (9.2°C → 21.0°C, ACS OFF (10°C)): Rampa Veloce (Boost LWT 33.7°C)",
+  "indoor_slope_c_per_h": 0.233,
   "calculated_target_lwt_c": 33.7,
   "calculated_pdc_setpoint_c": 21,
   "target_pdc_setpoint_c": 21,
@@ -24,10 +24,10 @@
   "clean_finish_started_utc": null,
   "cold_evap_minutes_since_defrost": 0.0,
   "prev_heating_tick_utc": null,
-  "heating_rod_delta_s": 52819,
+  "heating_rod_delta_s": 53467,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-12-01T15:35:47.247698+00:00",
+  "last_grundfos_run_utc": "2026-12-01T15:40:56.206639+00:00",
   "last_anti_seize_utc": null,
   "bticino_allow_on_until_utc": null,
   "error_counter_d6": 0,
@@ -77,7 +77,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "01/12 16:35",
+    "evaluated_local": "01/12 16:40",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -128,10 +128,10 @@
       "is_dynamic_shifted": false
     },
     "projection_to_tomorrow": {
-      "start_tin_c": 9.1,
-      "min_tin_c": 8.1,
-      "end_tin_c": 8.1,
-      "hours_simulated": 18.4,
+      "start_tin_c": 9.2,
+      "min_tin_c": 8.19,
+      "end_tin_c": 8.19,
+      "hours_simulated": 18.3,
       "target_local": "02/12 11:00",
       "first_below_tmin_local": null,
       "first_below_safe_local": null
@@ -146,7 +146,7 @@
     "decision_trace": [
       "Finestra Oggi: 11:00–16:00 (COP netto stimato 4.16, OAT +2.3°C, RH 81%, Brina MEDIO, allineata a statica).",
       "Finestra Domani: 11:00–16:00 (COP netto 5.17, OAT +5.2°C, RH 60%, Brina BASSO).",
-      "Proiezione prudenziale sicurezza fino a domani 11:00 (18.4h, UA×1.15=0.222): 9.1°C → 8.1°C (min 8.1°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.193)."
+      "Proiezione prudenziale sicurezza fino a domani 11:00 (18.3h, UA×1.15=0.222): 9.2°C → 8.2°C (min 8.2°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.193)."
     ],
     "assumptions": {
       "ua_raw_c_24h_k": 0.193,
@@ -179,12 +179,12 @@
   "comfort_applied_shift_k": -2,
   "comfort_eta": {
     "at_target": false,
-    "hours_min": 52.0,
-    "hours_max": 65.2,
-    "progress_pct": 12,
-    "ready_min_local": "03/12 20:35",
-    "ready_max_local": "04/12 09:47",
-    "summary": "Circa 52–65 ore (03/12 20:35 – 04/12 09:47)",
+    "hours_min": 51.8,
+    "hours_max": 64.8,
+    "progress_pct": 13,
+    "ready_min_local": "03/12 20:28",
+    "ready_max_local": "04/12 09:28",
+    "summary": "Circa 52–65 ore (03/12 20:28 – 04/12 09:28)",
     "weather_used": true,
     "forecast_days_count": 7,
     "oat_min_c": 0.1,
@@ -253,12 +253,12 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-12-01",
-    "viessmann_reads": 355,
+    "viessmann_reads": 357,
     "viessmann_writes": 8,
-    "bticino_reads": 344,
+    "bticino_reads": 346,
     "bticino_writes": 2,
     "cronjob_patches": 3,
-    "github_runs": 172,
+    "github_runs": 173,
     "recent_events": [
       {
         "ts": "2026-11-30T15:45:59.825021+00:00",
@@ -1725,6 +1725,13 @@
         "vr": 2,
         "br": 2,
         "gh": 1
+      },
+      {
+        "ts": "2026-12-01T15:40:56.204599+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
       }
     ]
   },
@@ -1736,7 +1743,7 @@
     "defrost_lwt_drop_p90_k": 9.3,
     "ua_building_c_24h_per_k": 0.193,
     "recommended_target_lwt_c": 24.0,
-    "pred_autonomy_hours": 21.6,
+    "pred_autonomy_hours": 21.3,
     "updated_utc": "2026-11-30T15:27:37.275542+00:00"
   },
   "comm_status": "online"
