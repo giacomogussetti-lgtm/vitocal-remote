@@ -6,9 +6,9 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-12-01T12:46:02.347665+00:00",
+  "last_eval_utc": "2026-12-01T12:51:23.707551+00:00",
   "last_action_utc": "2026-12-01T11:18:38.176795+00:00",
-  "last_action_reason": "🔥 Comfort Casa H24 (8.5°C → 21.0°C, ACS OFF (10°C)): Rampa Veloce (Boost LWT 34.3°C)",
+  "last_action_reason": "📡 Comunicazione impianto assente (offline/gateway fermo): mantengo stato hardware sicuro senza inviare comandi.",
   "indoor_slope_c_per_h": 0.217,
   "calculated_target_lwt_c": 34.3,
   "calculated_pdc_setpoint_c": 21,
@@ -253,55 +253,13 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-12-01",
-    "viessmann_reads": 285,
+    "viessmann_reads": 287,
     "viessmann_writes": 7,
-    "bticino_reads": 276,
+    "bticino_reads": 278,
     "bticino_writes": 2,
     "cronjob_patches": 3,
-    "github_runs": 138,
+    "github_runs": 139,
     "recent_events": [
-      {
-        "ts": "2026-11-30T12:46:05.584068+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-30T12:46:33.096397+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-30T12:47:27.035315+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-30T12:48:41.368935+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-30T12:49:30.659153+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-11-30T12:51:07.400681+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-11-30T12:51:27.828253+00:00",
         "lbl": "telemetry_poll",
@@ -2601,6 +2559,13 @@
         "vr": 2,
         "br": 2,
         "gh": 1
+      },
+      {
+        "ts": "2026-12-01T12:51:23.704762+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
       }
     ]
   },
@@ -2615,5 +2580,5 @@
     "pred_autonomy_hours": 27.4,
     "updated_utc": "2026-11-30T15:27:37.275542+00:00"
   },
-  "comm_status": "online"
+  "comm_status": "offline"
 }
