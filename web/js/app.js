@@ -816,7 +816,7 @@ function renderDetailedSondeList(s) {
     { label: "Avvii Totali Compressore", val: s.compressor_starts, unit: "avvii", color: "#e2e8f0" },
     { label: "Classi Carico Inverter (C1..C5)", val: lcStr, unit: "", color: "#a5f3fc" },
     { label: "COP Stagionale WO1C (Risc / Tot)", val: `${s.cop_heating ?? "--"} / ${s.cop_total ?? "--"}`, unit: "", color: "#10b981" },
-    { label: "Circolatore Primario PdC", val: s.primary_pump_rotation_percent, unit: "%", color: "#34d399" },
+    { label: "Ventola ODU (Circuito Primario)", val: s.primary_pump_rotation_percent, unit: "%", color: "#34d399" },
     { label: "Curva Climatica (Inclinazione / Livello)", val: `${s.heating_curve_slope || 0.6} / ${s.heating_curve_shift || 0}`, unit: "", color: "#60a5fa" },
     { label: "Programma Operativo PdC", val: (s.active_program || "standby").toUpperCase(), unit: "", color: "#a78bfa" },
     { label: "Fase Compressore / Defrost", val: (s.compressor_phase || "off").toUpperCase(), unit: "", color: String(s.compressor_phase || "").includes("defrost") ? "#38bdf8" : "#cbd5e1" },

@@ -11,6 +11,25 @@ from datetime import datetime, timezone, timedelta
 import math
 from typing import Any, Optional
 
+R410A_T_PTS = (-20.0, -15.0, -10.0, -5.0, 0.0, 5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 45.0)
+R410A_P_ABS = (3.996, 4.812, 5.750, 6.822, 8.040, 9.417, 10.966, 12.700, 14.634, 16.782, 19.160, 21.784, 24.671, 27.839)
+
+
+def r410a_cond_temp_c(p_bar_abs: Optional[float]) -> Optional[float]:
+    """Converts absolute R410A condensing pressure (bar_a) to NIST saturation temperature (°C)."""
+    if p_bar_abs is None:
+        return None
+    p = float(p_bar_abs)
+    if p <= R410A_P_ABS[0]:
+        return R410A_T_PTS[0]
+    if p >= R410A_P_ABS[-1]:
+        return R410A_T_PTS[-1]
+    for i in range(len(R410A_P_ABS) - 1):
+        if R410A_P_ABS[i] <= p <= R410A_P_ABS[i + 1]:
+            frac = (p - R410A_P_ABS[i]) / (R410A_P_ABS[i + 1] - R410A_P_ABS[i])
+            return R410A_T_PTS[i] + frac * 5.0
+    return None
+
 
 def mark_frozen_blackout_samples(chrono_samples: list[tuple[datetime, dict[str, Any]]]) -> list[bool]:
     """
@@ -28,6 +47,8 @@ def mark_frozen_blackout_samples(chrono_samples: list[tuple[datetime, dict[str, 
 
     def _sig(s: dict[str, Any]) -> tuple[Any, ...]:
         return (
+            s.get("compressor_active"),
+            s.get("compressor_phase"),
             s.get("pdc_supply_temp_c"),
             s.get("pdc_return_temp_c"),
             s.get("buffer_temp_c"),
@@ -289,19 +310,19 @@ def analyze_telemetry_period(
         mod = max(0.0, min(100.0, float(ref.get("compressor_modulation_percent") or 0)))
         p_cond = float(ref.get("hot_gas_pressure_bar") or 17.0)
         p_factor = max(0.72, min(1.25, 0.82 + 0.18 * ((p_cond - 14.0) / 6.0)))
-        p1_kw = 0.045 if (ref.get("primary_pump_rotation_percent") or 0) > 0 else 0.0
-        p_el = 0.28 + 2.95 * (mod / 100.0) * p_factor + p1_kw + gf_kw
+        fan_kw = 0.045 * (float(ref.get("primary_pump_rotation_percent") or 0) / 100.0)
+        p_el = 0.10 + 3.10 * (mod / 100.0) * p_factor + fan_kw + gf_kw
         lwt = float(ref.get("pdc_supply_temp_c") or 25.0)
         oat = float(ref.get("external_temp_c") if ref.get("external_temp_c") is not None else 5.0)
         t_suc_raw = ref.get("suction_gas_temp_c")
         p_raw = ref.get("hot_gas_pressure_bar")
-        t_cond = (22.86 * math.log(max(5.0, float(p_raw))) - 38.4) if p_raw is not None else (lwt + 3.0)
+        t_cond = (r410a_cond_temp_c(float(p_raw)) if p_raw is not None else None) or (lwt + 3.0)
         t_evap = min(oat - 3.5, float(t_suc_raw) + 1.5) if t_suc_raw is not None else (oat - 6.5)
         carnot = (t_cond + 273.15) / max(12.0, t_cond - t_evap)
-        eta = 0.48 if mod <= 55 else (0.44 if mod <= 75 else 0.39)
-        dyn_cop = max(1.7, min(5.3, carnot * eta))
+        eta = 0.42 if mod <= 55 else (0.41 if mod <= 75 else 0.39)
+        dyn_cop = max(1.7, min(5.0, carnot * eta))
         integ_elec_kwh += p_el * dt_h
-        integ_thermal_kwh += (p_el * dyn_cop) * dt_h
+        integ_thermal_kwh += ((p_el - gf_kw) * dyn_cop) * dt_h
 
     r1_vals = [int(s["heating_rod_level1_s"]) for s in window_samples if s.get("heating_rod_level1_s") is not None]
     r2_vals = [int(s["heating_rod_level2_s"]) for s in window_samples if s.get("heating_rod_level2_s") is not None]
@@ -389,6 +410,8 @@ def analyze_telemetry_period(
         },
         "consumption": {
             "total_elec_kwh": total_elec_kwh,
+            "comp_elec_kwh": round(integ_elec_kwh, 2),
+            "rod_elec_kwh": round(rod_kwh, 2),
             "total_thermal_net_kwh": total_thermal_net_kwh,
             "defrost_episodes": defrost_episodes,
             "avg_power_kw": avg_power_kw,

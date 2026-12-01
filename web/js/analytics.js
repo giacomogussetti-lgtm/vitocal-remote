@@ -15,7 +15,7 @@ function markFrozenBlackoutSamples(samples) {
       flags[i] = true;
     }
   }
-  const sig = (s) => `${s.pdc_supply_temp_c}|${s.pdc_return_temp_c}|${s.buffer_temp_c}|${s.compressor_hours}|${s.hot_gas_temp_c}|${s.compressor_modulation_percent}`;
+  const sig = (s) => `${s.compressor_active}|${s.compressor_phase}|${s.pdc_supply_temp_c}|${s.pdc_return_temp_c}|${s.buffer_temp_c}|${s.compressor_hours}|${s.hot_gas_temp_c}|${s.compressor_modulation_percent}`;
   let i = 0;
   while (i < n) {
     const s = samples[i];
@@ -189,14 +189,20 @@ function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25,
     const mod = Number(s.compressor_modulation_percent) || 0;
     const pCond = s.hot_gas_pressure_bar != null ? Number(s.hot_gas_pressure_bar) : 17.0;
     const pFac = Math.max(0.72, Math.min(1.25, 0.82 + 0.18 * ((pCond - 14.0) / 6.0)));
-    const p1Kw = (Number(s.primary_pump_rotation_percent) || 0) > 0 ? 0.045 : 0.0;
-    const pEl = 0.28 + 2.95 * (mod / 100.0) * pFac + p1Kw + gfKw;
-    const eta = mod <= 55 ? 0.48 : (mod <= 75 ? 0.44 : 0.39);
+    const fanKw = 0.045 * ((Number(s.primary_pump_rotation_percent) || 0) / 100.0);
+    const pEl = 0.10 + 3.10 * (mod / 100.0) * pFac + fanKw + gfKw;
+    const eta = mod <= 55 ? 0.42 : (mod <= 75 ? 0.41 : 0.39);
     const lwt = s.pdc_supply_temp_c != null ? Number(s.pdc_supply_temp_c) : 25.0;
+    const tCond = (typeof window !== "undefined" && typeof window.computeR410aCondTempC === "function" && s.hot_gas_pressure_bar != null)
+      ? (window.computeR410aCondTempC(pCond) ?? (lwt + 3.0))
+      : (lwt + 3.0);
     const oat = s.external_temp_c != null ? Number(s.external_temp_c) : 5.0;
-    const carnot = (lwt + 276.15) / Math.max(12.0, (lwt + 3.0) - (oat - 6.5));
-    const cop = Math.max(1.7, Math.min(5.3, carnot * eta));
-    return { pElecKw: pEl, pThermalKw: pEl * cop, isDefrost: false };
+    const tEvap = s.suction_gas_temp_c != null
+      ? Math.min(oat - 3.5, Number(s.suction_gas_temp_c) + 1.5)
+      : (oat - 6.5);
+    const carnot = (tCond + 273.15) / Math.max(12.0, tCond - tEvap);
+    const cop = Math.max(1.7, Math.min(5.0, carnot * eta));
+    return { pElecKw: pEl, pThermalKw: (pEl - gfKw) * cop, isDefrost: false };
   };
   const pwrFn = (typeof window !== "undefined" && typeof window.estimateSamplePower === "function")
     ? window.estimateSamplePower

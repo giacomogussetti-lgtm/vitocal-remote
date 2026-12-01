@@ -367,7 +367,7 @@ function renderSynopticPortrait(m) {
     </g>
     <g transform="translate(12, 344)">
       <rect x="0" y="0" width="96" height="36" rx="6" fill="#0f172a" stroke="${m.primPumpActive ? '#34d399' : '#475569'}" stroke-width="1.2" />
-      <text x="48" y="13" fill="#94a3b8" font-size="7.5" font-weight="700" text-anchor="middle">CIRCOLATORE P1</text>
+      <text x="48" y="13" fill="#94a3b8" font-size="7.5" font-weight="700" text-anchor="middle">VENTOLA ODU</text>
       <text x="48" y="29" fill="${m.primPumpActive ? '#34d399' : '#94a3b8'}" font-size="11.5" font-weight="800" text-anchor="middle">${m.primPumpText}</text>
     </g>
 
@@ -521,7 +521,7 @@ function renderSynopticLandscape(m) {
     </g>
 
     ${svgCirculator(485, 168, 22, m.primPumpActive, "spin-prim", m.primPumpActive ? "#10b981" : "#1e293b")}
-    <text x="485" y="206" fill="#94a3b8" font-size="9" font-weight="700" text-anchor="middle">Circolatore PdC P1</text>
+    <text x="485" y="206" fill="#94a3b8" font-size="9" font-weight="700" text-anchor="middle">Ventola ODU (Prim.)</text>
     <text x="485" y="221" fill="${m.primPumpActive ? '#34d399' : '#64748b'}" font-size="10.5" font-weight="800" text-anchor="middle">${m.primPumpText}</text>
 
     <g transform="translate(442, 258)">
@@ -549,7 +549,7 @@ function renderSynopticLandscape(m) {
     <text x="88" y="202" fill="${m.compColor}" font-size="11" font-weight="800" text-anchor="middle">${m.compStatusShort}</text>
 
     ${svgBadge(152, 106, 128, 50, "Pressione Gas Caldo", m.gasPress, "#ec4899")}
-    ${svgBadge(152, 162, 128, 50, "Circolatore Primario", m.primPumpText, "#34d399")}
+    ${svgBadge(152, 162, 128, 50, "Ventola ODU (Prim.)", m.primPumpText, "#34d399")}
 
     ${svgMiniBoiler(290, 106, 96, 106, m.dhw)}
 
@@ -1051,7 +1051,7 @@ function computeWo1cCutoffMargin(d, samplesList) {
         {
           lbl: "Fase & Ritorno",
           val: `Mod ${modNum.toFixed(0)}% · Defrost`,
-          sub: ewt != null ? `EWT ${ewt.toFixed(1)}°C · P1 ${d.primary_pump_rotation_percent ?? 0}%` : "Inversione 4-vie",
+          sub: ewt != null ? `EWT ${ewt.toFixed(1)}°C · Vent. ODU ${d.primary_pump_rotation_percent ?? 0}%` : "Inversione 4-vie",
         },
       ],
     };

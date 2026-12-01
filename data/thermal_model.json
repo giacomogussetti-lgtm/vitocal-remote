@@ -1,49 +1,49 @@
 {
-  "updated_utc": "2026-11-30T15:27:37.275542+00:00",
-  "cycles_observed": 14,
-  "defrost_episodes_observed": 30,
+  "updated_utc": "2026-12-01T23:09:48.798689+00:00",
+  "cycles_observed": 15,
+  "defrost_episodes_observed": 47,
   "defrost_steady_observed": 27,
-  "standby_segments_observed": 8,
+  "standby_segments_observed": 9,
   "oat_range_observed_c": [
     1.5,
     8.9
   ],
   "confidence_pct": 92,
-  "k_rad_kw_per_k": 0.466,
-  "k_rad_end_kw_per_k": 0.444,
+  "k_rad_kw_per_k": 0.41,
+  "k_rad_end_kw_per_k": 0.391,
   "inverter_min_mod_pct": 38.9,
-  "p_min_continuous_kw_ref": 6.0,
+  "p_min_continuous_kw_ref": 5.33,
   "defrost_lwt_drop_p90_k": 9.3,
   "defrost_buf_drop_p90_k": 5.5,
-  "ua_building_c_24h_per_k": 0.193,
+  "ua_building_c_24h_per_k": 0.191,
   "alpha_heat_c_h_per_k": 0.014,
   "bphe_safe_outlet_min_c": 12.0,
   "diagnostics": {
     "k_rad_kw_per_k": {
       "prior": 0.344,
-      "raw_observed": 0.493,
-      "value": 0.466,
-      "n_obs": 14,
+      "raw_observed": 0.423,
+      "value": 0.41,
+      "n_obs": 15,
       "prior_weight": 3.0,
-      "data_weight_pct": 82,
-      "spread_iqr": 0.083,
+      "data_weight_pct": 83,
+      "spread_iqr": 0.063,
       "status": "Convergente"
     },
     "k_rad_end_kw_per_k": {
       "prior": 0.32,
-      "raw_observed": 0.47,
-      "value": 0.444,
-      "n_obs": 14,
+      "raw_observed": 0.405,
+      "value": 0.391,
+      "n_obs": 15,
       "prior_weight": 3.0,
-      "data_weight_pct": 82,
-      "spread_iqr": 0.053,
+      "data_weight_pct": 83,
+      "spread_iqr": 0.034,
       "status": "Convergente"
     },
     "inverter_min_mod_pct": {
       "prior": 38.0,
       "raw_observed": 39.0,
       "value": 38.9,
-      "n_obs": 14,
+      "n_obs": 15,
       "prior_weight": 2.0,
       "data_weight_pct": 88,
       "spread_iqr": 37.0,
@@ -51,12 +51,12 @@
     },
     "p_min_continuous_kw_ref": {
       "prior": 3.8,
-      "raw_observed": 6.57,
-      "value": 6.0,
-      "n_obs": 14,
+      "raw_observed": 5.63,
+      "value": 5.33,
+      "n_obs": 15,
       "prior_weight": 3.0,
-      "data_weight_pct": 82,
-      "spread_iqr": 0.33,
+      "data_weight_pct": 83,
+      "spread_iqr": 0.26,
       "status": "Convergente"
     },
     "defrost_lwt_drop_p90_k": {
@@ -66,7 +66,7 @@
       "n_obs": 27,
       "prior_weight": 4.0,
       "data_weight_pct": 87,
-      "spread_iqr": 0.6,
+      "spread_iqr": 0.7,
       "status": "Convergente"
     },
     "defrost_buf_drop_p90_k": {
@@ -81,32 +81,32 @@
     },
     "ua_building_c_24h_per_k": {
       "prior": 0.17,
-      "raw_observed": 0.201,
-      "value": 0.193,
-      "n_obs": 8,
+      "raw_observed": 0.199,
+      "value": 0.191,
+      "n_obs": 9,
       "prior_weight": 3.0,
-      "data_weight_pct": 73,
-      "spread_iqr": 0.055,
+      "data_weight_pct": 75,
+      "spread_iqr": 0.046,
       "status": "Convergente"
     },
     "alpha_heat_c_h_per_k": {
       "prior": 0.0171,
       "raw_observed": 0.0135,
       "value": 0.014,
-      "n_obs": 14,
+      "n_obs": 15,
       "prior_weight": 2.0,
       "data_weight_pct": 88,
-      "spread_iqr": 0.0029,
+      "spread_iqr": 0.0043,
       "status": "Convergente"
     }
   },
   "last_deltas": {
-    "k_rad_kw_per_k": 0.009,
-    "inverter_min_mod_pct": 0.1,
-    "p_min_continuous_kw_ref": 0.02,
-    "defrost_lwt_drop_p90_k": -0.1,
-    "ua_building_c_24h_per_k": 0.003,
-    "alpha_heat_c_h_per_k": -0.0008
+    "k_rad_kw_per_k": 0.0,
+    "inverter_min_mod_pct": 0.0,
+    "p_min_continuous_kw_ref": 0.0,
+    "defrost_lwt_drop_p90_k": 0.0,
+    "ua_building_c_24h_per_k": 0.0,
+    "alpha_heat_c_h_per_k": 0.0
   },
   "history": [
     {
@@ -314,6 +314,31 @@
         "ΔBPHE_def: 9.4 → 9.3 (-0.1)",
         "UA: 0.190 → 0.193 (+0.003)",
         "Resa_α: 0.0148 → 0.0140 (-0.0008)"
+      ]
+    },
+    {
+      "ts_utc": "2026-12-01T23:02:57.079236+00:00",
+      "cycles_observed": 15,
+      "defrost_steady_observed": 27,
+      "standby_segments_observed": 9,
+      "confidence_pct": 92,
+      "k_rad_kw_per_k": 0.41,
+      "inverter_min_mod_pct": 38.9,
+      "defrost_lwt_drop_p90_k": 9.3,
+      "ua_building_c_24h_per_k": 0.191,
+      "alpha_heat_c_h_per_k": 0.014,
+      "deltas": {
+        "k_rad_kw_per_k": -0.056,
+        "inverter_min_mod_pct": 0.0,
+        "p_min_continuous_kw_ref": -0.67,
+        "defrost_lwt_drop_p90_k": 0.0,
+        "ua_building_c_24h_per_k": -0.002,
+        "alpha_heat_c_h_per_k": 0.0
+      },
+      "changes": [
+        "k_rad: 0.466 → 0.410 (-0.056)",
+        "P_min: 6.00 → 5.33 (-0.67)",
+        "UA: 0.193 → 0.191 (-0.002)"
       ]
     }
   ]

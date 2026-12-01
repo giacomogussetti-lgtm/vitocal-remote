@@ -76,7 +76,7 @@ AVAILABLE_CHANNELS = [
     ("hot_gas_pressure_bar", "Pressione Gas Caldo (bar)", "bar", "right", "#ec4899", True, Qt.PenStyle.SolidLine),
     ("cop_heating", "COP Istantaneo Riscaldamento", "COP", "right", "#34d399", False, Qt.PenStyle.SolidLine),
     ("cop_total", "COP Totale Macchina", "COP", "right", "#4ade80", False, Qt.PenStyle.SolidLine),
-    ("primary_pump_rotation_percent", "Velocità Pompa Primaria PdC (%)", "%", "right", "#818cf8", False, Qt.PenStyle.SolidLine),
+    ("primary_pump_rotation_percent", "Velocità Ventola ODU (%)", "%", "right", "#818cf8", False, Qt.PenStyle.SolidLine),
     ("humidity_percent", "Umidità Ambiente Corridoio (%)", "%", "right", "#60a5fa", False, Qt.PenStyle.DashLine),
 ]
 

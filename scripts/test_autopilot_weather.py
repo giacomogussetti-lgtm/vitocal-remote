@@ -1747,6 +1747,158 @@ def test_38_bticino_idle_armed_summer_hg_reassert(cfg_file: Path, st_file: Path,
     assert bt_modes == [], f"Must NOT reset when bticino_ok=False, got {bt_modes}"
 
 
+def test_39_thermal_model_excludes_comfort_and_blackouts(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    from scripts import thermal_model as tm
+    tz = _rome_tz()
+    t0 = datetime(2026, 11, 29, 11, 0, tzinfo=tz).astimezone(timezone.utc)
+    samples = []
+    # 1) Away cycle (120 min, 25 x 5m): mod 40% steady, buf 23.5..24.7 -> SP=13, reduced
+    for i in range(25):
+        ts = t0 + timedelta(minutes=i * 5)
+        samples.append({
+            **_sample(ts, t_in=7.5 + i * 0.02, oat=3.0, buf=23.5 + i * 0.05),
+            "grundfos_pump_active": 1,
+            "compressor_active": 1,
+            "compressor_modulation_percent": 40.0,
+            "compressor_phase": "heating",
+            "pdc_supply_temp_c": 24.5 + i * 0.05,
+            "pdc_return_temp_c": 22.3 + i * 0.05,
+            "hot_gas_pressure_bar": 16.5,
+            "suction_gas_temp_c": -2.0,
+            "primary_pump_rotation_percent": 95,
+            "normal_setpoint_c": 13.0,
+            "reduced_setpoint_c": 13.0,
+            "active_program": "reduced",
+        })
+    # 2) Comfort H24 cycle (120 min): high mod 86%, high buf 31 C, SP=21 -> MUST NOT contaminate FloorInv or ΔBuf!
+    t1 = t0 + timedelta(hours=12)
+    for i in range(25):
+        ts = t1 + timedelta(minutes=i * 5)
+        is_def = (i == 12)
+        samples.append({
+            **_sample(ts, t_in=8.0 + i * 0.02, oat=1.0, buf=24.0 if is_def else 30.5 + i * 0.05),
+            "grundfos_pump_active": 1,
+            "compressor_active": 1,
+            "compressor_modulation_percent": 50.0 if is_def else 86.0,
+            "compressor_phase": "defrost" if is_def else "heating",
+            "pdc_supply_temp_c": 20.0 if is_def else 33.0,
+            "pdc_return_temp_c": 22.0 if is_def else 29.0,
+            "hot_gas_pressure_bar": 9.5 if is_def else 20.0,
+            "suction_gas_temp_c": 30.0 if is_def else -10.0,
+            "primary_pump_rotation_percent": 0 if is_def else 97,
+            "normal_setpoint_c": 21.0,
+            "reduced_setpoint_c": 21.0,
+            "active_program": "normal",
+        })
+    # 3) Explicit blackout clone in the middle must be ignored
+    for i in range(6):
+        ts = t0 + timedelta(minutes=130 + i)
+        samples.append({
+            **_sample(ts, t_in=8.0, oat=3.0, buf=24.0),
+            "viessmann_ok": False,
+            "compressor_phase": "unreachable",
+        })
+    model = tm.fit_thermal_model(samples)
+    assert model["cycles_observed"] == 1, f"Comfort cycle must be excluded, got {model['cycles_observed']}"
+    assert model["defrost_steady_observed"] == 0, f"Comfort defrost must be excluded, got {model['defrost_steady_observed']}"
+    assert model["diagnostics"]["inverter_min_mod_pct"]["raw_observed"] == 40.0
+
+
+def test_40_heating_sync_clears_offline_reason_on_recovery(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    tz = _rome_tz()
+    t0_utc = datetime(2026, 11, 30, 12, 29, tzinfo=tz).astimezone(timezone.utc)
+    autopilot.save_config(dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="away_antifrost"))
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE,
+        "state": "HEATING_SYNC",
+        "cycle_started_utc": (t0_utc - timedelta(minutes=80)).isoformat(),
+        "active_window_start_local": "11:00",
+        "active_window_end_local": "16:00",
+        "base_window_end_local": "16:00",
+        "calculated_pdc_setpoint_c": 13,
+        "target_pdc_setpoint_c": 13,
+        "calculated_target_lwt_c": 24.5,
+        "last_action_reason": "📡 Comunicazione impianto assente (offline/gateway fermo): mantengo stato hardware sicuro senza inviare comandi.",
+    })
+    s_ok = {
+        **_sample(t0_utc + timedelta(minutes=2), t_in=7.7, oat=3.2, buf=23.5),
+        "compressor_active": 1,
+        "compressor_modulation_percent": 80,
+        "compressor_phase": "heating",
+    }
+    res = autopilot.run_autopilot_tick(s_ok, dry_run=True, now_utc_override=t0_utc + timedelta(minutes=2), weather_cache_file=wx_file)
+    assert res["comm_status"] == "online"
+    assert not str(res["last_action_reason"]).startswith("📡 Comunicazione impianto assente"), res["last_action_reason"]
+
+
+def test_41_comfort_startup_grace_and_no_shift_pingpong(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    tz = _rome_tz()
+    t_start = datetime(2026, 12, 1, 8, 31, tzinfo=tz).astimezone(timezone.utc)
+    autopilot.save_config(dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_target_temp_c=21.0))
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE,
+        "state": "COMFORT_ACTIVE",
+        "active_mode_profile": "comfort_home",
+        "comfort_started_utc": t_start.isoformat(),
+        "comfort_phase": "PREHEAT_BOOST",
+        "comfort_last_bticino_refresh_utc": t_start.isoformat(),
+        "comfort_last_curve_write_utc": t_start.isoformat(),
+    })
+
+    bt_calls: list[float] = []
+    curve_calls: list[int] = []
+
+    class DummyBT:
+        def set_thermostat_setpoint(self, temp, mode="manual", duration_minutes=1440):
+            bt_calls.append(float(temp))
+            return True, "OK"
+
+    class DummyVi:
+        def connect(self): return None
+        def set_heating_curve(self, slope, shift): curve_calls.append(int(shift)); return True, "OK"
+        def set_normal_temperature(self, v): return True, "OK"
+        def set_reduced_temperature(self, v): return True, "OK"
+        def set_dhw_temperature(self, v): return True, "OK"
+        def set_mode(self, m): return True, "OK"
+
+    # 1) 2 minutes after Comfort activation, BTicino still reports old 7.0C / GF=0 due to cloud lag -> MUST NOT reassert
+    t_lag = t_start + timedelta(minutes=2)
+    s_lag = {
+        **_sample(t_lag, t_in=7.5, oat=0.6, buf=14.0),
+        "indoor_setpoint_bticino_c": 7.0,
+        "grundfos_pump_active": 0,
+        "active_mode": "dhwAndHeating",
+        "normal_setpoint_c": 21,
+        "reduced_setpoint_c": 21,
+        "dhw_setpoint_c": 10,
+        "heating_curve_shift": -2,
+    }
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        r1 = autopilot.run_autopilot_tick(s_lag, dry_run=False, now_utc_override=t_lag, weather_cache_file=wx_file)
+    assert bt_calls == [], f"Should not false-reassert within 5 min startup grace, got {bt_calls}"
+
+    # 2) 30 min later in PREHEAT_BOOST with cold puffer (22 C vs ~34 C) -> Shift -2 -> -1 (+/-1 K) must be suppressed
+    t_mid = t_start + timedelta(minutes=30)
+    s_mid = {
+        **_sample(t_mid, t_in=8.2, oat=2.5, buf=22.0),
+        "indoor_setpoint_bticino_c": 26.0,
+        "grundfos_pump_active": 1,
+        "active_mode": "dhwAndHeating",
+        "normal_setpoint_c": 21,
+        "reduced_setpoint_c": 21,
+        "dhw_setpoint_c": 10,
+        "heating_curve_shift": -2,
+    }
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        autopilot.run_autopilot_tick(s_mid, dry_run=False, now_utc_override=t_mid, weather_cache_file=wx_file)
+    assert curve_calls == [], f"Should not ping-pong +/-1 Shift while buffer is far below target, got {curve_calls}"
+    assert r1["state"] == "COMFORT_ACTIVE"
+
+
 def main() -> int:
     print("=" * 72)
     print("  VITOCAL REMOTE - TEST SUITE METEO & CASI LIMITE AUTOPILOTA")
@@ -1790,6 +1942,9 @@ def main() -> int:
         ("36. Comando autopilot_update_summer_dhw (salvataggio, invio live & validazione)", test_36_summer_dhw_update_command),
         ("37. Timer automatico Acqua Calda in Comfort (scatta all'ora & reset in Casa Vuota)", test_37_comfort_dhw_auto_on_timer),
         ("38. Auto-reset BTicino in hg su manomissione in IDLE, ARMED e SUMMER_DHW", test_38_bticino_idle_armed_summer_hg_reassert),
+        ("39. thermal_model esclude comfort_home e blackout da k_rad/FloorInv/ΔBuf", test_39_thermal_model_excludes_comfort_and_blackouts),
+        ("40. HEATING_SYNC ripulisce messaggio offline al ripristino", test_40_heating_sync_clears_offline_reason_on_recovery),
+        ("41. Comfort: grazia 5m anti-lag BTicino & stop ping-pong Shift in boost", test_41_comfort_startup_grace_and_no_shift_pingpong),
     ]
     for title, fn in cases:
         _run_case(title, fn)

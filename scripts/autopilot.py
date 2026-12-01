@@ -41,11 +41,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "debounce_minutes": 20,
     "cop_window_start": "11:00",
     "cop_window_end": "16:00",
-    "target_lwt_delta_k": 16.5,
-    "min_target_lwt_c": 24.0,
+    "target_lwt_delta_k": 17.0,
+    "min_target_lwt_c": 24.5,
     "max_target_lwt_c": 26.5,
     "max_cycle_minutes": 300,
-    "puffer_drain_minutes": 25,
+    "puffer_drain_minutes": 35,
     "puffer_drain_stop_temp_c": 13.8,
     "bticino_force_on_temp_c": 18.0,
     "bticino_idle_temp_c": 7.0,
@@ -1123,10 +1123,13 @@ def _run_comfort_home_tick(
     st["bticino_allow_on_until_utc"] = None
 
     # 1. BTicino pure ON/OFF relay guard (wall-tamper re-assert every tick + 12h fail-safe renewal of 24h manual timer)
+    # Grace period 300s after Comfort start absorbs Netatmo cloud propagation lag (60-120s).
+    started_dt = _parse_iso(st.get("comfort_started_utc")) or now_utc
+    comfort_uptime_s = (now_utc - started_dt).total_seconds()
     bt_sp_live = sample.get("indoor_setpoint_bticino_c")
     last_bt_dt = _parse_iso(st.get("comfort_last_bticino_refresh_utc"))
     bt_due_renew = (last_bt_dt is None) or ((now_utc - last_bt_dt).total_seconds() >= 12 * 3600)
-    bt_tampered = (bt_sp_live is None) or (float(bt_sp_live) < force_temp - 0.5) or (gf_active == 0)
+    bt_tampered = (comfort_uptime_s >= 300.0) and ((bt_sp_live is None) or (float(bt_sp_live) < force_temp - 0.5) or (gf_active == 0))
     bt_note = ""
     if bt_tampered or bt_due_renew:
         if not dry_run:
@@ -1146,8 +1149,7 @@ def _run_comfort_home_tick(
 
     # 2. Slow self-tuning Shift auto-trim (+/-1 K) once in steady MAINTAIN
     trim_k = int(st.get("comfort_trim_k") or 0)
-    started_dt = _parse_iso(st.get("comfort_started_utc")) or now_utc
-    hours_running = (now_utc - started_dt).total_seconds() / 3600.0
+    hours_running = comfort_uptime_s / 3600.0
     last_trim_dt = _parse_iso(st.get("comfort_last_trim_utc"))
     cooldown_min = float(cfg.get("comfort_trim_cooldown_minutes") or 180)
     trim_cd_ok = (last_trim_dt is None) or ((now_utc - last_trim_dt).total_seconds() / 60.0 >= cooldown_min)
@@ -1173,7 +1175,8 @@ def _run_comfort_home_tick(
 
     prev_phase = st.get("comfort_phase")
     last_curve_dt = _parse_iso(st.get("comfort_last_curve_write_utc"))
-    curve_cd_ok = (last_curve_dt is None) or ((now_utc - last_curve_dt).total_seconds() / 60.0 >= 20.0) or (prev_phase != phase)
+    curve_elapsed_min = ((now_utc - last_curve_dt).total_seconds() / 60.0) if last_curve_dt else 9999.0
+    curve_cd_ok = (last_curve_dt is None) or (curve_elapsed_min >= 20.0) or (prev_phase != phase)
 
     active_mode = str(sample.get("active_mode") or "")
     live_norm = sample.get("normal_setpoint_c")
@@ -1212,6 +1215,10 @@ def _run_comfort_home_tick(
         need_sp = (live_norm is None or int(round(float(live_norm))) != sp_int) or (live_red is None or int(round(float(live_red))) != sp_int)
         need_dhw = (live_dhw is not None and int(round(float(live_dhw))) != effective_dhw_target)
         need_curve = (live_shift != desired_shift) and curve_cd_ok
+        if need_curve and phase == "PREHEAT_BOOST" and prev_phase == "PREHEAT_BOOST" and abs(desired_shift - live_shift) <= 1:
+            buf_live = sample.get("buffer_temp_c")
+            if curve_elapsed_min < 90.0 or (buf_live is not None and float(buf_live) < desired_lwt - 2.5):
+                need_curve = False
 
         if (need_mode or need_sp or need_dhw or need_curve) and not dry_run:
             v_conn = ViessmannConnector()
@@ -1446,6 +1453,14 @@ def run_autopilot_tick(
         st["last_action_reason"] = "📡 Comunicazione impianto assente (offline/gateway fermo): mantengo stato hardware sicuro senza inviare comandi."
         return save_state(st)
     st["comm_status"] = "partial_bticino" if sample.get("bticino_ok") is False else "online"
+    if str(st.get("last_action_reason") or "").startswith("📡 Comunicazione impianto assente"):
+        cur_st_lbl = str(st.get("state") or "")
+        if cur_st_lbl == "HEATING_SYNC":
+            st["last_action_reason"] = "🔥 Ciclo sincronizzato attivo (comunicazione ripristinata)."
+        elif cur_st_lbl == "PUFFER_DRAIN":
+            st["last_action_reason"] = "💧 Scarico puffer in corso (comunicazione ripristinata)."
+        else:
+            st["last_action_reason"] = "✅ Comunicazione impianto ripristinata."
     st["indoor_slope_c_per_h"] = slope_c_h
     st["defrost_detected_today"] = defrost_cnt
     st["heating_rod_delta_s"] = rod_delta_s
@@ -1944,11 +1959,11 @@ def run_autopilot_tick(
                 st["cold_evap_minutes_since_defrost"] = 0.0
             st["prev_phase_was_defrost"] = is_defrost_now
 
-            # Evaporator icing accumulator: integrates ONLY compressor minutes with a genuinely frosting
-            # evaporator (T_suction <= -1.5 C, or OAT <= 2.5 C when suction sensor is missing). This is the
-            # physical proxy for WO1C's ~46 min cumulative defrost trigger: mild/dry air never arms it.
+            # Evaporator icing accumulator: integrates ONLY compressor minutes with genuine rapid frosting
+            # (T_suction <= -5.5 C, or OAT <= 2.5 C when suction sensor is missing). Nov 30 logs proved that
+            # at T_suc = -2..-4 C the WO1C runs >85m without triggering defrost, so waiting at -1.5 C was ineffective.
             evap_icing_now = (
-                (suction_temp is not None and float(suction_temp) <= -1.5)
+                (suction_temp is not None and float(suction_temp) <= -5.5)
                 or (suction_temp is None and float(oat) <= 2.5)
             )
             prev_tick_dt = _parse_iso(st.get("prev_heating_tick_utc"))

@@ -30,6 +30,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE_DIR))
 
 from config import Config
+from storage.analytics import mark_frozen_blackout_samples, r410a_cond_temp_c
 
 MODEL_FILE = Config.DATA_DIR / "thermal_model.json"
 
@@ -93,19 +94,26 @@ def _estimate_sample_thermal_kw(sample: dict[str, Any]) -> float:
     p_raw = sample.get("hot_gas_pressure_bar")
     p_cond = float(p_raw) if p_raw is not None else 17.0
     p_factor = max(0.72, min(1.25, 0.82 + 0.18 * ((p_cond - 14.0) / 6.0)))
-    p1_kw = 0.045 if (sample.get("primary_pump_rotation_percent") or 0) > 0 else 0.0
-    p_el = 0.28 + 2.95 * (m / 100.0) * p_factor + p1_kw
+    fan_kw = 0.045 * (float(sample.get("primary_pump_rotation_percent") or 0) / 100.0)
+    p_el = 0.10 + 3.10 * (m / 100.0) * p_factor + fan_kw
 
     lwt = float(sample.get("pdc_supply_temp_c") if sample.get("pdc_supply_temp_c") is not None else 25.0)
     oat = float(sample.get("external_temp_c") if sample.get("external_temp_c") is not None else 5.0)
     t_suc_raw = sample.get("suction_gas_temp_c")
-    t_cond = (22.86 * math.log(max(5.0, float(p_raw))) - 38.4) if p_raw is not None else (lwt + 3.0)
+    t_cond = (r410a_cond_temp_c(float(p_raw)) if p_raw is not None else None) or (lwt + 3.0)
     t_evap = min(oat - 3.5, float(t_suc_raw) + 1.5) if t_suc_raw is not None else (oat - 6.5)
 
     carnot = (t_cond + 273.15) / max(12.0, t_cond - t_evap)
-    eta = 0.48 if m <= 55.0 else (0.44 if m <= 75.0 else 0.39)
-    cop_dyn = max(1.7, min(5.3, carnot * eta))
+    eta = 0.42 if m <= 55.0 else (0.41 if m <= 75.0 else 0.39)
+    cop_dyn = max(1.7, min(5.0, carnot * eta))
     return round(p_el * cop_dyn, 3)
+
+
+def _is_comfort_sample(sample: dict[str, Any]) -> bool:
+    """True when sample belongs to H24 Comfort Home mode rather than Away Antifrost."""
+    sp = sample.get("normal_setpoint_c")
+    prog = str(sample.get("active_program") or "").lower()
+    return (sp is not None and float(sp) >= 18.0) or (prog == "normal")
 
 
 def fit_thermal_model(samples: list[dict[str, Any]]) -> dict[str, Any]:
@@ -119,11 +127,13 @@ def fit_thermal_model(samples: list[dict[str, Any]]) -> dict[str, Any]:
         if dt is not None:
             chrono.append((dt, s))
     chrono.sort(key=lambda x: x[0])
+    blackout_flags = mark_frozen_blackout_samples(chrono)
+    clean_chrono = [(dt, s) for idx_c, (dt, s) in enumerate(chrono) if not blackout_flags[idx_c]]
 
-    # 1. Split real compressor heating cycles (filtering single corrupted Viessmann polls)
+    # 1. Split real compressor heating cycles (filtering single corrupted Viessmann polls & frozen blackouts)
     cycles: list[list[tuple[datetime, dict[str, Any]]]] = []
     cur: list[tuple[datetime, dict[str, Any]]] = []
-    for dt, s in chrono:
+    for dt, s in clean_chrono:
         v_empty = (
             s.get("pdc_supply_temp_c") is None
             and s.get("buffer_temp_c") is None
@@ -145,12 +155,14 @@ def fit_thermal_model(samples: list[dict[str, Any]]) -> dict[str, Any]:
     if cur:
         cycles.append(cur)
 
-    # Filter to meaningful heating cycles (>= 30 min with Grundfos mostly ON)
+    # Filter to meaningful away-antifrost heating cycles (>= 30 min with Grundfos mostly ON,
+    # excluding H24 Comfort Home sessions so high-load boost does not contaminate FloorInv/k_rad/alpha).
     valid_cycles = []
     for cyc in cycles:
         dur_m = (cyc[-1][0] - cyc[0][0]).total_seconds() / 60.0
         gf_ratio = sum(1 for _, s in cyc if s.get("grundfos_pump_active") == 1) / max(1, len(cyc))
-        if dur_m >= 30.0 and gf_ratio >= 0.5:
+        comfort_ratio = sum(1 for _, s in cyc if _is_comfort_sample(s)) / max(1, len(cyc))
+        if dur_m >= 30.0 and gf_ratio >= 0.5 and comfort_ratio < 0.3:
             valid_cycles.append(cyc)
 
     # 2. Identify k_rad (overall & late-cycle asymptotic after slab warm-up), inverter floor %, p_min_kw, heating gain
@@ -181,9 +193,10 @@ def fit_thermal_model(samples: list[dict[str, Any]]) -> dict[str, Any]:
             if elapsed_m >= 25.0 and "defrost" not in phase and mod is not None and float(mod) > 10.0 and gf == 1:
                 steady_mods.append(float(mod))
                 if buf is not None and tin is not None and (float(buf) - float(tin)) >= 8.0 and p_th > 1.5:
-                    # Only use quasi-steady points where buffer isn't rapidly ramping
+                    # Only use quasi-steady points normalized per minute (<= 0.06 K/min = 3.6 K/h)
                     prev_buf = cyc[i - 1][1].get("buffer_temp_c") if i > 0 else buf
-                    if prev_buf is not None and abs(float(buf) - float(prev_buf)) <= 0.4:
+                    dt_min = ((dt - cyc[i - 1][0]).total_seconds() / 60.0) if i > 0 else 0.0
+                    if prev_buf is not None and dt_min > 0.0 and (abs(float(buf) - float(prev_buf)) / dt_min) <= 0.06:
                         kr_val = p_th / (float(buf) - float(tin))
                         krad_samples.append(kr_val)
                         # Asymptotic late-cycle k_rad (>= 90 min, once radiant screed C_slab is thermally charged)
@@ -204,10 +217,10 @@ def fit_thermal_model(samples: list[dict[str, Any]]) -> dict[str, Any]:
                 if 0.005 <= alpha_obs <= 0.050:
                     gain_obs_list.append(alpha_obs)
 
-    # 3. Identify defrost thermal drops (LWT and Buffer) across distinct episodes
+    # 3. Identify defrost thermal drops (LWT and Buffer) across distinct away-antifrost episodes
     defrost_episodes: list[list[tuple[datetime, dict[str, Any]]]] = []
     cur_def: list[tuple[datetime, dict[str, Any]]] = []
-    for idx, (dt, s) in enumerate(chrono):
+    for idx, (dt, s) in enumerate(clean_chrono):
         ph = str(s.get("compressor_phase") or "").lower()
         if "defrost" in ph:
             if cur_def and (dt - cur_def[-1][0]).total_seconds() > 600:
@@ -222,14 +235,16 @@ def fit_thermal_model(samples: list[dict[str, Any]]) -> dict[str, Any]:
         defrost_episodes.append(cur_def)
 
     # Map timestamps to index for pre/post lookup
-    ts_to_idx = {dt: i for i, (dt, _) in enumerate(chrono)}
+    ts_to_idx = {dt: i for i, (dt, _) in enumerate(clean_chrono)}
     lwt_drops: list[float] = []
     buf_drops: list[float] = []
     for ep in defrost_episodes:
+        if any(_is_comfort_sample(x) for _, x in ep):
+            continue
         first_idx = ts_to_idx.get(ep[0][0], 0)
         last_idx = ts_to_idx.get(ep[-1][0], first_idx)
-        pre_slice = chrono[max(0, first_idx - 3):first_idx + 1]
-        in_post_slice = chrono[first_idx:min(len(chrono), last_idx + 3)]
+        pre_slice = clean_chrono[max(0, first_idx - 3):first_idx + 1]
+        in_post_slice = clean_chrono[first_idx:min(len(clean_chrono), last_idx + 3)]
         pre_bufs = [float(x["buffer_temp_c"]) for _, x in pre_slice if x.get("buffer_temp_c") is not None]
         pre_lwts = [float(x["pdc_supply_temp_c"]) for _, x in pre_slice if x.get("pdc_supply_temp_c") is not None]
         in_lwts = [float(x["pdc_supply_temp_c"]) for _, x in in_post_slice if x.get("pdc_supply_temp_c") is not None]
@@ -247,7 +262,7 @@ def fit_thermal_model(samples: list[dict[str, Any]]) -> dict[str, Any]:
     # 4. Identify building standby cooling coefficient UA ((C/24h) per K of T_in - OAT)
     ua_obs_list: list[float] = []
     standby_seg: list[tuple[datetime, dict[str, Any]]] = []
-    for dt, s in chrono:
+    for dt, s in clean_chrono:
         active = (s.get("compressor_active") == 1) or (s.get("grundfos_pump_active") == 1)
         if not active:
             if standby_seg and (dt - standby_seg[-1][0]).total_seconds() > 7200:

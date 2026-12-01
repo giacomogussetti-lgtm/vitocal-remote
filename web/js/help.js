@@ -276,9 +276,9 @@ const HELP_CATALOG = {
     tip: "Controlla i consumi elettrici stimati e lo storico reale dopo aver attivato l'Autopilota per verificare il risparmio."
   },
   sonde_rod: {
-    title: "🔧 Diagnostica Defrost, Antigelo & Resistenza",
-    what: "Mostra le sonde frigorifere Viessmann (gas caldo, liquido, aspirazione), la fase compressore (incluso sbrinamento 'defrost'), lo stato antigelo WO1C e le ore cumulative dei 2 stadi di resistenza elettrica.",
-    impact: "Un aumento delle ore della resistenza (S1/S2) segnala uso del backup elettrico ad alto consumo (sotto i 0 °C o durante emergenze/sbrinamenti).",
+    title: "🔧 Diagnostica Defrost, Antigelo, Ventola ODU & Resistenza",
+    what: "Mostra le sonde frigorifere Viessmann (gas caldo, liquido, aspirazione), la fase compressore (incluso sbrinamento 'defrost'), la Ventola ODU (in terminologia Viessmann 'primaryCircuit' = lato aria esterna; la pompa acqua interna IDU→Puffer lavora a portata fissa e non espone RPM via cloud), lo stato antigelo WO1C e le ore cumulative dei 2 stadi di resistenza elettrica.",
+    impact: "Un aumento delle ore della resistenza (S1/S2) segnala attivazione software/relè del backup elettrico ad alto consumo (sotto i 2.5 °C o su grandi salti di setpoint); verifica sempre sul quadro in box se il magnetotermico resistenza è armato.",
     tip: "Se noti cicli con S1/S2 in crescita, controlla i dettagli nella scheda Grafici ed esegui un audit dei log."
   },
   wo1c_cutoff_margin: {

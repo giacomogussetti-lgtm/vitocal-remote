@@ -326,10 +326,21 @@ def main() -> int:
     try:
         an = analyze_telemetry_period([s for _, s in window], hours_requested=args.hours)
         co = an.get("consumption", {})
-        print(
-            f"Consumi Stimati : {co.get('total_elec_kwh', 0):.2f} kWh_e (~{co.get('estimated_cost_eur', 0):.2f} EUR) "
-            f"| Resa netta={co.get('total_thermal_net_kwh', 0):.1f} kWh_t | COP netto={co.get('avg_cop', '--')}"
-        )
+        rod_e = float(co.get("rod_elec_kwh") or 0.0)
+        comp_e = float(co.get("comp_elec_kwh") or co.get("total_elec_kwh") or 0.0)
+        th_tot = float(co.get("total_thermal_net_kwh") or 0.0)
+        if rod_e > 0.1:
+            comp_th = max(0.0, th_tot - rod_e)
+            comp_cop = (comp_th / comp_e) if comp_e > 0.2 else 0.0
+            print(
+                f"Consumi Stimati : {co.get('total_elec_kwh', 0):.2f} kWh_e (~{co.get('estimated_cost_eur', 0):.2f} EUR) "
+                f"[Comp={comp_e:.2f} + Resistenza={rod_e:.2f} kWh_e] | Resa netta={th_tot:.1f} kWh_t | COP={co.get('avg_cop', '--')} (solo Comp={comp_cop:.2f})"
+            )
+        else:
+            print(
+                f"Consumi Stimati : {co.get('total_elec_kwh', 0):.2f} kWh_e (~{co.get('estimated_cost_eur', 0):.2f} EUR) "
+                f"| Resa netta={th_tot:.1f} kWh_t | COP netto={co.get('avg_cop', '--')}"
+            )
     except Exception as e:
         print(f"[!] Errore analytics: {e}")
 
@@ -429,7 +440,7 @@ def main() -> int:
             "min_me": min_me,
             "cutoff_7209": ended_in_active_sched and max_sat >= 85,
         })
-        p1_str = f"P1={avg_p1:3.0f}%" if avg_p1 is not None else "P1=--"
+        p1_str = f"VentODU={avg_p1:3.0f}%" if avg_p1 is not None else "VentODU=--"
         dtp_str = f"ΔTp={avg_dt_p:4.1f}K" if avg_dt_p is not None else "ΔTp=--"
         print(
             f"  #{idx:2d} {c_start.strftime('%d/%m %H:%M')}->{c_end.strftime('%H:%M')} (~{dur_min:3.0f}m)"
@@ -472,7 +483,22 @@ def main() -> int:
     if short_with_gf > 0:
         print(f"  [!] {short_with_gf} cicli brevi (<35m) nonostante Grundfos accesa: valutare aumento target_lwt_delta_k (+1..+2K) o verificare portata/velocità circolatore in box.")
     if dr1 > 0 or dr2 > 0 or rod_on_cnt > 0:
-        print(f"  [!] Rilevata attività resistenza backup (S1 +{dr1}s, S2 +{dr2}s, ON={rod_on_cnt}): correlare con defrost, OAT e cicli ACS.")
+        rod_dts = [
+            float(s["pdc_supply_temp_c"]) - float(s["pdc_return_temp_c"])
+            for wi, (_, s) in enumerate(window)
+            if not blackout_flags[wi]
+            and s.get("compressor_phase") == "heating"
+            and s.get("pdc_supply_temp_c") is not None
+            and s.get("pdc_return_temp_c") is not None
+        ]
+        avg_rod_dt = (sum(rod_dts) / len(rod_dts)) if rod_dts else None
+        if avg_rod_dt is not None and avg_rod_dt < 5.0 and (dr1 > 600 or dr2 > 600):
+            print(
+                f"  [!] Rilevata chiamata resistenza backup WO1C (S1 +{dr1}s, S2 +{dr2}s, ON={rod_on_cnt}), "
+                f"ma ΔT medio={avg_rod_dt:.2f}K (< 5.0K): possibile magnetotermico resistenza staccato o limite potenza in box!"
+            )
+        else:
+            print(f"  [!] Rilevata attività resistenza backup (S1 +{dr1}s, S2 +{dr2}s, ON={rod_on_cnt}): correlare con defrost, OAT e cicli ACS.")
     if low_dt_prim_cycles > 0:
         print(f"  [i] {low_dt_prim_cycles} cicli con ΔT Primario medio < 2.8K: verificare se dovuto a modulazione minima vicina a saturazione Target LWT.")
     if high_dt_sup_buf_cycles > 0:

@@ -184,7 +184,7 @@ class SynopticCanvas(QWidget):
         prim_pump_rot = self.data.get("primary_pump_rotation_percent", "--")
         prim_pump_txt = f"{prim_pump_rot} %" if prim_pump_rot != "--" else "Attivo"
         self._draw_badge(painter, col1_x, start_y + y_step * 3, b_w, b_h, "T Gas Aspirazione", f"{t_suc_gas} °C", "#93c5fd")
-        self._draw_badge(painter, col2_x, start_y + y_step * 3, b_w, b_h, "Circolatore Primario", prim_pump_txt, "#34d399")
+        self._draw_badge(painter, col2_x, start_y + y_step * 3, b_w, b_h, "Ventola ODU (Prim.)", prim_pump_txt, "#34d399")
 
         # Row 4: COP Riscaldamento & COP Totale Macchina
         cop_h = self.data.get("cop_heating", "--")
