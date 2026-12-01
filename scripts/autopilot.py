@@ -406,7 +406,8 @@ def _decode_wo1c_logbook(entries: Any) -> list[dict[str, Any]]:
         return []
     actor_map = {
         "VERDICHTER1": "Compressore",
-        "SEK_PUMPE1": "Circolatore P1",
+        "SEK_PUMPE1": "Circolatore IDU (Acqua)",
+        "PRIMAERQUELLE1": "Ventola ODU (Evaporatore)",
         "KAELTEKR_UMKEHR": "Valvola 4-Vie Defrost",
         "HEIZSTAB1": "Resistenza S1",
         "HEIZSTAB2": "Resistenza S2",
@@ -421,7 +422,9 @@ def _decode_wo1c_logbook(entries: Any) -> list[dict[str, Any]]:
         if actor_raw == "KAELTEKR_UMKEHR":
             desc = "Inversione Defrost ON" if status_val else "Fine Defrost -> Riscald."
         elif actor_raw == "SEK_PUMPE1":
-            desc = f"Pompa P1 -> {status_val}%" if status_val is not None else "Cambio stato P1"
+            desc = f"Pompa IDU -> {status_val}%" if status_val is not None else "Cambio stato Pompa IDU"
+        elif actor_raw == "PRIMAERQUELLE1":
+            desc = f"Ventola ODU -> {status_val}%" if status_val is not None else "Cambio stato Ventola ODU"
         elif actor_raw == "VERDICHTER1":
             desc = "Compressore ON" if status_val else "Arresto / Pausa Compressore"
         else:

@@ -277,9 +277,9 @@ const HELP_CATALOG = {
   },
   sonde_rod: {
     title: "🔧 Diagnostica Defrost, Antigelo, Ventola ODU & Resistenza",
-    what: "Mostra le sonde frigorifere Viessmann (gas caldo, liquido, aspirazione), la fase compressore (incluso sbrinamento 'defrost'), la Ventola ODU (in terminologia Viessmann 'primaryCircuit' = lato aria esterna; la pompa acqua interna IDU→Puffer lavora a portata fissa e non espone RPM via cloud), lo stato antigelo WO1C e le ore cumulative dei 2 stadi di resistenza elettrica.",
-    impact: "Un aumento delle ore della resistenza (S1/S2) segnala attivazione software/relè del backup elettrico ad alto consumo (sotto i 2.5 °C o su grandi salti di setpoint); verifica sempre sul quadro in box se il magnetotermico resistenza è armato.",
-    tip: "Se noti cicli con S1/S2 in crescita, controlla i dettagli nella scheda Grafici ed esegui un audit dei log."
+    what: "Mostra le sonde frigorifere Viessmann (gas caldo, liquido, aspirazione), la fase compressore (incluso sbrinamento 'defrost'), la Ventola ODU (in terminologia ufficiale Viessmann WO1C 'Primary Circuit' = circuito aria esterna evaporatore, mentre 'Secondary Circuit' = acqua IDU↔Puffer con circolatore interno SEK_PUMPE1), lo stato antigelo WO1C (attivo con OAT ≤ 1 °C o mandata < 5 °C, stop > 15 °C) e le ore cumulative S1/S2.",
+    impact: "Un incremento dei secondi S1/S2 indica la chiamata software della resistenza WO1C (richiede insieme 7900=1/3, 7902=1, fascia oraria attiva, OAT < 790B, LWT < Target−2K, integrale > 7312 e ritardo 7905 scaduto). Se i secondi salgono ma ΔT acqua e crollo defrost restano invariati, il magnetotermico in box è spento o limitato (7907). Per sicurezza condensatore, il blocco hardware 'AA Cancel defrost' scatta solo se il flusso scende sotto soglia antigelo (riavvio a mandata ≥ 15 °C).",
+    tip: "Venerdì in box verifica su menu servizio WO1C (OK + ≡ per 4 s) i parametri 7900/7902/7907/790B/7312 e se i magnetotermici S1/S2 nel quadro sono armati."
   },
   wo1c_cutoff_margin: {
     title: "🛡️ Indicatore Live Anti-Stacco WO1C (7209 / 7203)",

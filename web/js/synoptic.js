@@ -84,17 +84,23 @@ function extractSynopticMetrics(d) {
 
   const compActive = (d.compressor_active === 1) || ((Number(d.compressor_modulation_percent) || 0) > 0);
   const compModNum = d.compressor_modulation_percent != null ? Number(d.compressor_modulation_percent) : 0;
-  const primRotNum = d.primary_pump_rotation_percent != null ? Number(d.primary_pump_rotation_percent) : 0;
-  const primPumpActive = primRotNum > 0 || compActive;
+  const isDefrostNow = String(d.compressor_phase || "").toLowerCase().includes("defrost");
+  const oduFanPct = d.primary_pump_rotation_percent != null ? Number(d.primary_pump_rotation_percent) : null;
+  const oduFanActive = (oduFanPct || 0) > 0;
+  const oduFanText = oduFanPct != null ? `${oduFanPct.toFixed(0)} %` : (compActive ? "ON" : "0 %");
+  const oduFanSpinDur = (oduFanPct || 0) >= 70 ? "0.9s" : ((oduFanPct || 0) >= 30 ? "1.3s" : "1.8s");
+  const iduWaterPumpActive = compActive || isDefrostNow;
+  const iduWaterPumpText = iduWaterPumpActive ? "ATTIVA" : "FERMA";
   const pumpActive = d.grundfos_pump_active === 1;
 
   const deltaPrim = (supNum != null && retNum != null) ? (supNum - retNum) : null;
   const deltaAir = (inNum != null && oatNum != null) ? (inNum - oatNum) : null;
 
-  // Real target water (Puffer/LWT WO1C) and real room target (Autopilot band vs manual)
+  // Real target water (Puffer/LWT WO1C) and real room target (Comfort / Summer / Away / Manual)
   const apCfg = (typeof cmdState !== "undefined" && cmdState.lastAutopilotConfig) ? cmdState.lastAutopilotConfig : null;
   const apSt = (typeof cmdState !== "undefined" && cmdState.lastAutopilotState) ? cmdState.lastAutopilotState : null;
   const apEnabled = Boolean(apCfg && apCfg.enabled);
+  const cfgMode = apCfg ? String(apCfg.mode || (apSt && apSt.active_mode_profile) || "away_antifrost") : "away_antifrost";
   const apStateCode = apEnabled ? String((apSt && apSt.state) || "IDLE") : "MANUAL";
 
   const progLower = (d.active_program || "standby").toLowerCase();
@@ -118,17 +124,38 @@ function extractSynopticMetrics(d) {
   let targetRoomReal = fmt(spNum, "°C");
   let targetRoomSub = "Manuale BTicino";
   let deltaTarget = (inNum != null && spNum != null) ? (inNum - spNum) : null;
+  let apStateBadge = "MANUALE";
   if (apEnabled && apCfg) {
-    const tMin = Number(apCfg.t_min_c != null ? apCfg.t_min_c : 7.5);
-    const tMax = Number(apCfg.t_max_c != null ? apCfg.t_max_c : 8.8);
-    if (apStateCode === "HEATING_SYNC") {
-      targetRoomReal = `→ ${tMax.toFixed(1)} °C`;
-      targetRoomSub = `Full-Auto (Avvio ${tMin.toFixed(1)}°)`;
-      deltaTarget = inNum != null ? (inNum - tMax) : null;
+    if (cfgMode === "comfort_home") {
+      const cTarget = Number(apCfg.comfort_target_temp_c != null ? apCfg.comfort_target_temp_c : 21.0);
+      const cPhaseRaw = String((apSt && apSt.comfort_phase) || "ACTIVE").toUpperCase();
+      const cPhaseLbl = cPhaseRaw === "PREHEAT_BOOST"
+        ? "RAMPA"
+        : (cPhaseRaw === "APPROACH" ? "AVVICIN." : (cPhaseRaw === "STEADY" ? "REGIME" : cPhaseRaw));
+      targetRoomReal = (inNum != null && inNum >= cTarget - 0.2)
+        ? `${cTarget.toFixed(1)} °C`
+        : `→ ${cTarget.toFixed(1)} °C`;
+      targetRoomSub = `Comfort H24 (${cPhaseLbl})`;
+      deltaTarget = inNum != null ? (inNum - cTarget) : null;
+      apStateBadge = `COMFORT (${cPhaseLbl})`;
+    } else if (cfgMode === "summer_dhw") {
+      targetRoomReal = "OFF (Estate)";
+      targetRoomSub = "Solo Acqua Calda";
+      deltaTarget = null;
+      apStateBadge = "ESTATE (ACS)";
     } else {
-      targetRoomReal = `${tMin.toFixed(1)}–${tMax.toFixed(1)} °C`;
-      targetRoomSub = `Full-Auto (${apStateCode})`;
-      deltaTarget = inNum != null ? (inNum - tMin) : null;
+      const tMin = Number(apCfg.t_min_c != null ? apCfg.t_min_c : 7.5);
+      const tMax = Number(apCfg.t_max_c != null ? apCfg.t_max_c : 8.8);
+      if (apStateCode === "HEATING_SYNC") {
+        targetRoomReal = `→ ${tMax.toFixed(1)} °C`;
+        targetRoomSub = `Full-Auto (Avvio ${tMin.toFixed(1)}°)`;
+        deltaTarget = inNum != null ? (inNum - tMax) : null;
+      } else {
+        targetRoomReal = `${tMin.toFixed(1)}–${tMax.toFixed(1)} °C`;
+        targetRoomSub = `Full-Auto (${apStateCode})`;
+        deltaTarget = inNum != null ? (inNum - tMin) : null;
+      }
+      apStateBadge = `ASSENZA (${apStateCode})`;
     }
   }
 
@@ -171,15 +198,20 @@ function extractSynopticMetrics(d) {
     targetWaterSub,
     targetRoomReal,
     targetRoomSub,
-    apStateBadge: apEnabled ? `AUTO (${apStateCode})` : "MANUALE",
+    apStateBadge,
     humidity: fmt(d.humidity_percent, "%", 0),
     compActive,
     compMod: `${compModNum.toFixed(0)} %`,
     compColor: compActive ? "#10b981" : "#64748b",
     compStatusShort: compActive ? `ON (${compModNum.toFixed(0)}%)` : "SPENTO",
-    primPumpActive,
-    primPumpText: d.primary_pump_rotation_percent != null ? `${primRotNum.toFixed(0)} %` : (compActive ? "ON" : "0 %"),
-    primSpinDur: primRotNum >= 70 ? "0.9s" : (primRotNum >= 30 ? "1.3s" : "1.8s"),
+    oduFanActive,
+    oduFanText,
+    oduFanSpinDur,
+    iduWaterPumpActive,
+    iduWaterPumpText,
+    primPumpActive: iduWaterPumpActive,
+    primPumpText: iduWaterPumpText,
+    primSpinDur: "1.1s",
     pumpActive,
     pumpColor: pumpActive ? "#10b981" : "#1e293b",
     pumpBorder: pumpActive ? "#ffffff" : "#64748b",
@@ -281,7 +313,7 @@ function buildSharedSvgDefs(m) {
         }
         .spin-prim {
           transform-origin: 0px 0px;
-          ${m.primPumpActive ? `animation: spinImpeller ${m.primSpinDur} linear infinite;` : ""}
+          ${m.iduWaterPumpActive ? "animation: spinImpeller 1.1s linear infinite;" : ""}
         }
         .spin-gf {
           transform-origin: 0px 0px;
@@ -289,7 +321,7 @@ function buildSharedSvgDefs(m) {
         }
         .spin-fan {
           transform-origin: 0px 0px;
-          ${m.compActive ? "animation: spinImpeller 1.4s linear infinite;" : ""}
+          ${m.oduFanActive ? `animation: spinImpeller ${m.oduFanSpinDur} linear infinite;` : ""}
         }
         @keyframes spinImpeller {
           from { transform: rotate(0deg); }
@@ -327,9 +359,10 @@ function renderSynopticPortrait(m) {
 
     <!-- Evaporator Fan + Compressor Status (Left) -->
     <rect x="24" y="114" width="84" height="96" rx="8" fill="#0f172a" stroke="${m.compColor}" stroke-width="1.3" />
-    ${svgEvaporatorFan(66, 148, 22, m.compActive)}
-    <text x="66" y="185" fill="#94a3b8" font-size="7.5" font-weight="700" text-anchor="middle">COMPRESSORE</text>
-    <text x="66" y="201" fill="${m.compColor}" font-size="10.5" font-weight="800" text-anchor="middle">${m.compStatusShort}</text>
+    ${svgEvaporatorFan(66, 144, 20, m.oduFanActive)}
+    <text x="66" y="177" fill="${m.oduFanActive ? '#34d399' : '#94a3b8'}" font-size="7.4" font-weight="800" text-anchor="middle">VENT. ODU ${m.oduFanText}</text>
+    <text x="66" y="191" fill="#94a3b8" font-size="6.8" font-weight="700" text-anchor="middle">COMPRESSORE</text>
+    <text x="66" y="204" fill="${m.compColor}" font-size="9.6" font-weight="800" text-anchor="middle">${m.compStatusShort}</text>
 
     <!-- Refrigerant & COP Badges (Center 2x2 grid) -->
     ${svgBadge(116, 114, 88, 45, "P Gas Caldo", m.gasPress, "#ec4899")}
@@ -356,8 +389,8 @@ function renderSynopticPortrait(m) {
     ${svgArrow(295, 386, 0, -1, m.primPumpActive ? "#38bdf8" : "#1e40af")}
     ${svgArrow(295, 302, 0, -1, m.primPumpActive ? "#38bdf8" : "#1e40af")}
 
-    <!-- Primary Circulator P1 on Supply Pipe -->
-    ${svgCirculator(125, 344, 19, m.primPumpActive, "spin-prim", m.primPumpActive ? "#10b981" : "#1e293b")}
+    <!-- IDU Water Circulator (Sekundärpumpe) on Supply Pipe -->
+    ${svgCirculator(125, 344, 19, m.iduWaterPumpActive, "spin-prim", m.iduWaterPumpActive ? "#10b981" : "#1e293b")}
 
     <!-- Pipe Tags (Zero Overlap) -->
     <g transform="translate(12, 298)">
@@ -366,14 +399,14 @@ function renderSynopticPortrait(m) {
       <text x="48" y="29" fill="#ef4444" font-size="12" font-weight="800" text-anchor="middle">${m.supply}</text>
     </g>
     <g transform="translate(12, 344)">
-      <rect x="0" y="0" width="96" height="36" rx="6" fill="#0f172a" stroke="${m.primPumpActive ? '#34d399' : '#475569'}" stroke-width="1.2" />
-      <text x="48" y="13" fill="#94a3b8" font-size="7.5" font-weight="700" text-anchor="middle">VENTOLA ODU</text>
-      <text x="48" y="29" fill="${m.primPumpActive ? '#34d399' : '#94a3b8'}" font-size="11.5" font-weight="800" text-anchor="middle">${m.primPumpText}</text>
+      <rect x="0" y="0" width="96" height="36" rx="6" fill="#0f172a" stroke="${m.iduWaterPumpActive ? '#34d399' : '#475569'}" stroke-width="1.2" />
+      <text x="48" y="13" fill="#94a3b8" font-size="7.5" font-weight="700" text-anchor="middle">POMPA IDU</text>
+      <text x="48" y="29" fill="${m.iduWaterPumpActive ? '#34d399' : '#94a3b8'}" font-size="11.5" font-weight="800" text-anchor="middle">${m.iduWaterPumpText}</text>
     </g>
 
     <g transform="translate(174, 304)">
       <rect x="0" y="0" width="72" height="34" rx="6" fill="#0f172a" stroke="#334155" stroke-width="1" />
-      <text x="36" y="12" fill="#94a3b8" font-size="7.2" font-weight="700" text-anchor="middle">ΔT PRIM.</text>
+      <text x="36" y="12" fill="#94a3b8" font-size="7.2" font-weight="700" text-anchor="middle">ΔT PDC</text>
       <text x="36" y="27" fill="#f8fafc" font-size="10.8" font-weight="700" text-anchor="middle">${m.deltaPrimStr}</text>
     </g>
 
@@ -520,13 +553,13 @@ function renderSynopticLandscape(m) {
       <text x="60" y="29" fill="#ef4444" font-size="12.5" font-weight="800" text-anchor="middle">${m.supply}</text>
     </g>
 
-    ${svgCirculator(485, 168, 22, m.primPumpActive, "spin-prim", m.primPumpActive ? "#10b981" : "#1e293b")}
-    <text x="485" y="206" fill="#94a3b8" font-size="9" font-weight="700" text-anchor="middle">Ventola ODU (Prim.)</text>
-    <text x="485" y="221" fill="${m.primPumpActive ? '#34d399' : '#64748b'}" font-size="10.5" font-weight="800" text-anchor="middle">${m.primPumpText}</text>
+    ${svgCirculator(485, 168, 22, m.iduWaterPumpActive, "spin-prim", m.iduWaterPumpActive ? "#10b981" : "#1e293b")}
+    <text x="485" y="206" fill="#94a3b8" font-size="9" font-weight="700" text-anchor="middle">Circolatore IDU</text>
+    <text x="485" y="221" fill="${m.iduWaterPumpActive ? '#34d399' : '#64748b'}" font-size="10.5" font-weight="800" text-anchor="middle">${m.iduWaterPumpText}</text>
 
     <g transform="translate(442, 258)">
       <rect x="0" y="0" width="86" height="36" rx="6" fill="#0f172a" stroke="#334155" stroke-width="1" />
-      <text x="43" y="13" fill="#94a3b8" font-size="7.8" font-weight="700" text-anchor="middle">ΔT PRIMARIO</text>
+      <text x="43" y="13" fill="#94a3b8" font-size="7.8" font-weight="700" text-anchor="middle">ΔT ACQUA PDC</text>
       <text x="43" y="29" fill="#f8fafc" font-size="11.2" font-weight="700" text-anchor="middle">${m.deltaPrimStr}</text>
     </g>
 
@@ -544,12 +577,12 @@ function renderSynopticLandscape(m) {
 
     <!-- Evaporator fan + Compressor + Mini ACS -->
     <rect x="34" y="106" width="108" height="106" rx="8" fill="#0f172a" stroke="${m.compColor}" stroke-width="1.3" />
-    ${svgEvaporatorFan(88, 144, 24, m.compActive)}
+    ${svgEvaporatorFan(88, 144, 24, m.oduFanActive)}
     <text x="88" y="185" fill="#94a3b8" font-size="8" font-weight="700" text-anchor="middle">COMPRESSORE</text>
     <text x="88" y="202" fill="${m.compColor}" font-size="11" font-weight="800" text-anchor="middle">${m.compStatusShort}</text>
 
     ${svgBadge(152, 106, 128, 50, "Pressione Gas Caldo", m.gasPress, "#ec4899")}
-    ${svgBadge(152, 162, 128, 50, "Ventola ODU (Prim.)", m.primPumpText, "#34d399")}
+    ${svgBadge(152, 162, 128, 50, "Ventola ODU (Evap.)", m.oduFanText, m.oduFanActive ? "#34d399" : "#94a3b8")}
 
     ${svgMiniBoiler(290, 106, 96, 106, m.dhw)}
 
@@ -1017,7 +1050,7 @@ function computeWo1cCutoffMargin(d, samplesList) {
     if ((lwtMarg != null && lwtMarg < 0.5) || (bufMarg != null && bufMarg < -1.0)) {
       tone = "danger";
       badge = "🔴 DEFROST · BPHE CRITICO";
-      summary = "Acqua BPHE vicina/sotto soglia 12 °C: possibile intervento resistenza o stress termico.";
+      summary = "Acqua BPHE sotto margine prudenziale 12 °C (blocco hardware WO1C AA solo sotto soglia antigelo condensatore, riavvio ≥ 15 °C).";
     } else if ((lwtMarg != null && lwtMarg < 2.0) || (bufMarg != null && bufMarg < 0.5)) {
       tone = "warn";
       badge = "⚠️ DEFROST · BPHE IN CALO";

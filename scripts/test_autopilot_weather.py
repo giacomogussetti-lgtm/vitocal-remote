@@ -1899,6 +1899,19 @@ def test_41_comfort_startup_grace_and_no_shift_pingpong(cfg_file: Path, st_file:
     assert r1["state"] == "COMFORT_ACTIVE"
 
 
+def test_42_wo1c_logbook_actor_translation(_cfg: str, _st: str, _wx: str):
+    entries = [
+        {"timestamp": "2026-12-02T00:00:01Z", "actor": "SEK_PUMPE1", "status": 100, "additionalInfo": 120},
+        {"timestamp": "2026-12-02T00:00:02Z", "actor": "PRIMAERQUELLE1", "status": 76, "additionalInfo": 120},
+    ]
+    out = autopilot._decode_wo1c_logbook(entries)
+    assert len(out) == 2
+    assert out[0]["actor"] == "Circolatore IDU (Acqua)"
+    assert out[0]["desc"] == "Pompa IDU -> 100%"
+    assert out[1]["actor"] == "Ventola ODU (Evaporatore)"
+    assert out[1]["desc"] == "Ventola ODU -> 76%"
+
+
 def main() -> int:
     print("=" * 72)
     print("  VITOCAL REMOTE - TEST SUITE METEO & CASI LIMITE AUTOPILOTA")
@@ -1945,6 +1958,7 @@ def main() -> int:
         ("39. thermal_model esclude comfort_home e blackout da k_rad/FloorInv/ΔBuf", test_39_thermal_model_excludes_comfort_and_blackouts),
         ("40. HEATING_SYNC ripulisce messaggio offline al ripristino", test_40_heating_sync_clears_offline_reason_on_recovery),
         ("41. Comfort: grazia 5m anti-lag BTicino & stop ping-pong Shift in boost", test_41_comfort_startup_grace_and_no_shift_pingpong),
+        ("42. Traduzione logbook WO1C distingue SEK_PUMPE1 (acqua) e PRIMAERQUELLE1 (ventola)", test_42_wo1c_logbook_actor_translation),
     ]
     for title, fn in cases:
         _run_case(title, fn)

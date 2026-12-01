@@ -685,7 +685,7 @@ function updateConnectionHealthUI(s) {
 
   const apSt = (typeof cmdState !== "undefined" && cmdState.lastAutopilotState) ? cmdState.lastAutopilotState : null;
   const apMode = String((apSt && apSt.state) || "IDLE").toUpperCase();
-  const isHeatingMode = apMode === "HEATING_SYNC" || apMode === "PUFFER_DRAIN";
+  const isHeatingMode = apMode === "HEATING_SYNC" || apMode === "PUFFER_DRAIN" || apMode === "COMFORT_ACTIVE";
   const cronMin = (apSt && apSt.current_cron_interval_min) ? Number(apSt.current_cron_interval_min) : 15;
   const staleThresholdMin = isHeatingMode ? Math.max(10, cronMin * 3) : (apMode === "ARMED" ? 20 : Math.max(25, cronMin * 2));
 
@@ -789,12 +789,12 @@ function renderDetailedSondeList(s) {
       }).join(" · ")
     : "Nessun evento recente";
   const compIsRunning = s.compressor_active === 1 || (Number(s.compressor_modulation_percent) || 0) > 0;
-  const p1Running = (Number(s.primary_pump_rotation_percent) || 0) > 0;
+  const oduFanRunning = (Number(s.primary_pump_rotation_percent) || 0) > 0;
   const frostRaw = String(s.frost_protection_status || "off").toLowerCase();
   const frostLabel = frostRaw === "on"
-    ? ((compIsRunning || p1Running) ? "ATTIVO (POMPA/PDC)" : "SORVEGLIANZA (<2°C)")
+    ? ((compIsRunning || oduFanRunning) ? "ATTIVO (POMPA/PDC)" : "SORVEGLIANZA (<2°C)")
     : frostRaw.toUpperCase();
-  const frostColor = (frostRaw === "on" && (compIsRunning || p1Running)) ? "#f59e0b" : "#94a3b8";
+  const frostColor = (frostRaw === "on" && (compIsRunning || oduFanRunning)) ? "#f59e0b" : "#94a3b8";
 
   const items = [
     { label: "Temperatura Esterna (Sonda PdC)", val: s.external_temp_c, unit: "°C", color: "#38bdf8" },
@@ -816,7 +816,7 @@ function renderDetailedSondeList(s) {
     { label: "Avvii Totali Compressore", val: s.compressor_starts, unit: "avvii", color: "#e2e8f0" },
     { label: "Classi Carico Inverter (C1..C5)", val: lcStr, unit: "", color: "#a5f3fc" },
     { label: "COP Stagionale WO1C (Risc / Tot)", val: `${s.cop_heating ?? "--"} / ${s.cop_total ?? "--"}`, unit: "", color: "#10b981" },
-    { label: "Ventola ODU (Circuito Primario)", val: s.primary_pump_rotation_percent, unit: "%", color: "#34d399" },
+    { label: "Ventola ODU (Evaporatore · ViCare Primary)", val: s.primary_pump_rotation_percent, unit: "%", color: "#34d399" },
     { label: "Curva Climatica (Inclinazione / Livello)", val: `${s.heating_curve_slope || 0.6} / ${s.heating_curve_shift || 0}`, unit: "", color: "#60a5fa" },
     { label: "Programma Operativo PdC", val: (s.active_program || "standby").toUpperCase(), unit: "", color: "#a78bfa" },
     { label: "Fase Compressore / Defrost", val: (s.compressor_phase || "off").toUpperCase(), unit: "", color: String(s.compressor_phase || "").includes("defrost") ? "#38bdf8" : "#cbd5e1" },

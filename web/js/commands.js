@@ -1358,6 +1358,7 @@ function renderAutopilotUI(cfg, st) {
   }
 
   const enabled = Boolean(cfg.enabled);
+  const cfgMode = String(cfg.mode || (st && st.active_mode_profile) || "away_antifrost");
   const stateCode = enabled ? (st.state || "IDLE") : "DISABLED";
   cmdState.autopilotEnabled = enabled;
   cmdState.autopilotState = stateCode;
@@ -1368,7 +1369,7 @@ function renderAutopilotUI(cfg, st) {
   if (badge) {
     badge.textContent = stateCode;
     badge.classList.remove("synced", "pending", "state-heating", "state-drain");
-    if (stateCode === "HEATING_SYNC") badge.classList.add("state-heating");
+    if (stateCode === "HEATING_SYNC" || stateCode === "COMFORT_ACTIVE") badge.classList.add("state-heating");
     else if (stateCode === "PUFFER_DRAIN") badge.classList.add("state-drain");
     else if (stateCode === "ARMED") badge.classList.add("pending");
     else if (enabled) badge.classList.add("synced");
@@ -1376,9 +1377,14 @@ function renderAutopilotUI(cfg, st) {
 
   const btnAway = document.getElementById("btnActivateFullAutoAway");
   if (btnAway) {
-    btnAway.classList.toggle("is-active", enabled);
+    const isAwayActive = enabled && cfgMode === "away_antifrost";
+    btnAway.classList.toggle("is-active", isAwayActive);
     if (!enabled) {
       btnAway.textContent = `🛡️ ATTIVA ASSENZA MONTAGNA (Full-Auto ${tMin} °C)`;
+    } else if (cfgMode === "comfort_home") {
+      btnAway.textContent = "🛡️ PASSA A ASSENZA MONTAGNA (ora: Comfort H24)";
+    } else if (cfgMode === "summer_dhw") {
+      btnAway.textContent = "🛡️ PASSA A ASSENZA MONTAGNA (ora: Estate ACS)";
     } else if (stateCode === "ARMED") {
       btnAway.textContent = "🟠 ASSENZA ATTIVA — ARMATO (Attesa COP)";
     } else if (stateCode === "HEATING_SYNC") {
@@ -1418,10 +1424,16 @@ function renderAutopilotUI(cfg, st) {
       : "Target LWT Auto: -- °C";
   }
   if (winEl) {
-    const wp = st.weather_plan || (cmdState.lastWeatherForecast && cmdState.lastWeatherForecast.plan) || null;
-    const wStart = st.active_window_start_local || (wp && wp.effective_window_start) || cfg.cop_window_start || "11:00";
-    const wEnd = st.active_window_end_local || (wp && wp.effective_window_end) || cfg.cop_window_end || "16:00";
-    winEl.textContent = `Finestra: ${wStart}–${wEnd}`;
+    if (enabled && cfgMode === "comfort_home") {
+      winEl.textContent = "Regime: H24 Continuo";
+    } else if (enabled && cfgMode === "summer_dhw") {
+      winEl.textContent = "Regime: Solo ACS Estate";
+    } else {
+      const wp = st.weather_plan || (cmdState.lastWeatherForecast && cmdState.lastWeatherForecast.plan) || null;
+      const wStart = st.active_window_start_local || (wp && wp.effective_window_start) || cfg.cop_window_start || "11:00";
+      const wEnd = st.active_window_end_local || (wp && wp.effective_window_end) || cfg.cop_window_end || "16:00";
+      winEl.textContent = `Finestra: ${wStart}–${wEnd}`;
+    }
   }
   if (cronEl) {
     cronEl.textContent = st.current_cron_interval_min != null
@@ -1431,7 +1443,6 @@ function renderAutopilotUI(cfg, st) {
 
   const synBanner = document.getElementById("autopilotSynopticBanner");
   const synText = document.getElementById("autopilotSynopticText");
-  const cfgMode = String(cfg.mode || "away_antifrost");
   if (synBanner && synText) {
     synBanner.classList.toggle("active", enabled);
     synBanner.classList.toggle("inactive", !enabled);
@@ -1797,10 +1808,50 @@ function renderSynopticWeatherDrawer(cfg, st, wf) {
   if (!sumEl || !verdictEl || !pairEl || !stripEl) return;
 
   const isAutoEnabled = Boolean(cfg && cfg.enabled);
+  const cfgMode = String((cfg && cfg.mode) || (st && st.active_mode_profile) || "away_antifrost");
   if (drawerEl) {
-    drawerEl.style.display = isAutoEnabled ? "" : "none";
+    drawerEl.style.display = (isAutoEnabled && cfgMode !== "summer_dhw") ? "" : "none";
   }
-  if (!isAutoEnabled) return;
+  if (!isAutoEnabled || cfgMode === "summer_dhw") return;
+
+  const hourly = (wf && Array.isArray(wf.hourly_preview)) ? wf.hourly_preview.slice(0, 14) : [];
+
+  if (cfgMode === "comfort_home") {
+    const cT = (cfg && cfg.comfort_target_temp_c != null) ? Number(cfg.comfort_target_temp_c).toFixed(1) : "21.0";
+    const cPhase = String((st && st.comfort_phase) || "ACTIVE");
+    const lwtTxt = (st && st.calculated_target_lwt_c != null) ? `${Number(st.calculated_target_lwt_c).toFixed(1)}°C` : "--";
+    const cronTxt = (st && st.current_cron_interval_min != null) ? `${st.current_cron_interval_min}m` : "--";
+    let oatRangeStr = "";
+    let wxChipSub = "Previsioni orarie non disponibili";
+    if (hourly.length) {
+      const oats = hourly.map(h => Number(h.temp_c)).filter(v => !isNaN(v));
+      const frostHrs = hourly.filter(h => Number(h.temp_c) <= 2.5).length;
+      if (oats.length) {
+        const minOat = Math.min(...oats);
+        const maxOat = Math.max(...oats);
+        oatRangeStr = ` · OAT ${minOat >= 0 ? "+" : ""}${minOat.toFixed(1)}..${maxOat >= 0 ? "+" : ""}${maxOat.toFixed(1)}°C`;
+        wxChipSub = `OAT ${minOat >= 0 ? "+" : ""}${minOat.toFixed(1)}..${maxOat >= 0 ? "+" : ""}${maxOat.toFixed(1)}°C · Ore ≤2.5°C: ${frostHrs}/${hourly.length}h`;
+      }
+    }
+    sumEl.textContent = `🔥 Comfort H24 → ${cT}°C (${cPhase})${oatRangeStr}`;
+    verdictEl.textContent = (st && st.last_action_reason) || `Riscaldamento continuo H24 verso ${cT} °C.`;
+    pairEl.innerHTML = [
+      `<div class="syn-wx-chip"><strong>Regime Attivo</strong><span>Fase ${escapeHtmlSafe(cPhase)} · Target LWT ${escapeHtmlSafe(lwtTxt)} · Polling ${escapeHtmlSafe(cronTxt)}</span></div>`,
+      `<div class="syn-wx-chip"><strong>Meteo Prossime ${hourly.length || 14}h</strong><span>${escapeHtmlSafe(wxChipSub)}</span></div>`,
+    ].join("");
+    if (hourly.length) {
+      stripEl.innerHTML = hourly.map(h => `
+        <div class="ap-hour-pill">
+          <span class="ap-hour-time">${escapeHtmlSafe(h.day_tag)} ${escapeHtmlSafe(h.hh)}</span>
+          <span>${escapeHtmlSafe(h.icon || "🌤️")} ${Number(h.temp_c) >= 0 ? "+" : ""}${Number(h.temp_c).toFixed(1)}°</span>
+          <span>RH ${h.rh_pct}%</span>
+          <span class="ap-hour-cop">COP ${Number(h.cop_net).toFixed(2)}</span>
+        </div>`).join("");
+    } else {
+      stripEl.innerHTML = "";
+    }
+    return;
+  }
 
   const wp = (st && st.weather_plan) || (wf && wf.plan) || null;
   const effStart = (st && st.active_window_start_local) || (wp && wp.effective_window_start) || (cfg && cfg.cop_window_start) || "11:00";
@@ -1830,9 +1881,9 @@ function renderSynopticWeatherDrawer(cfg, st, wf) {
   }
   pairEl.innerHTML = chips.join("") || '<span class="cmd-muted-note">Previsioni orarie in caricamento...</span>';
 
-  const hourly = (wf && Array.isArray(wf.hourly_preview)) ? wf.hourly_preview.slice(0, 14) : [];
-  if (hourly.length) {
-    stripEl.innerHTML = hourly.map(h => {
+  const awayHourly = (wf && Array.isArray(wf.hourly_preview)) ? wf.hourly_preview.slice(0, 14) : [];
+  if (awayHourly.length) {
+    stripEl.innerHTML = awayHourly.map(h => {
       const tMode = String(h.tin_mode || "cool");
       const isHeat = (tMode === "heat" || tMode === "heat_est");
       const tinTxt = h.tin_proj_c != null
