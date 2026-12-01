@@ -1,6 +1,6 @@
 {
   "enabled": true,
-  "mode": "away_antifrost",
+  "mode": "comfort_home",
   "t_min_c": 7.5,
   "t_max_c": 8.8,
   "t_emergency_c": 6.8,
