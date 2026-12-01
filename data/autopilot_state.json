@@ -6,10 +6,10 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-12-01T22:15:53.778167+00:00",
+  "last_eval_utc": "2026-12-01T22:20:50.560249+00:00",
   "last_action_utc": "2026-12-01T14:55:42.744356+00:00",
   "last_action_reason": "🔥 Comfort Casa H24 (10.5°C → 21.0°C, ACS OFF (10°C)): Rampa Veloce (Boost LWT 34.1°C)",
-  "indoor_slope_c_per_h": 0.211,
+  "indoor_slope_c_per_h": 0.206,
   "calculated_target_lwt_c": 34.1,
   "calculated_pdc_setpoint_c": 21,
   "target_pdc_setpoint_c": 21,
@@ -24,10 +24,10 @@
   "clean_finish_started_utc": null,
   "cold_evap_minutes_since_defrost": 0.0,
   "prev_heating_tick_utc": null,
-  "heating_rod_delta_s": 101263,
+  "heating_rod_delta_s": 101907,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-12-01T22:15:53.778167+00:00",
+  "last_grundfos_run_utc": "2026-12-01T22:20:50.560249+00:00",
   "last_anti_seize_utc": null,
   "bticino_allow_on_until_utc": null,
   "error_counter_d6": 0,
@@ -77,7 +77,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "01/12 23:15",
+    "evaluated_local": "01/12 23:20",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -182,9 +182,9 @@
     "hours_min": 46.5,
     "hours_max": 58.5,
     "progress_pct": 23,
-    "ready_min_local": "03/12 21:45",
-    "ready_max_local": "04/12 09:45",
-    "summary": "Circa 46–58 ore (03/12 21:45 – 04/12 09:45)",
+    "ready_min_local": "03/12 21:50",
+    "ready_max_local": "04/12 09:50",
+    "summary": "Circa 46–58 ore (03/12 21:50 – 04/12 09:50)",
     "weather_used": true,
     "forecast_days_count": 7,
     "oat_min_c": 0.6,
@@ -253,20 +253,13 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-12-01",
-    "viessmann_reads": 515,
+    "viessmann_reads": 517,
     "viessmann_writes": 8,
-    "bticino_reads": 505,
+    "bticino_reads": 507,
     "bticino_writes": 3,
     "cronjob_patches": 3,
-    "github_runs": 252,
+    "github_runs": 253,
     "recent_events": [
-      {
-        "ts": "2026-11-30T22:15:58.897541+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-11-30T22:31:19.337799+00:00",
         "lbl": "telemetry_poll",
@@ -2109,6 +2102,13 @@
         "vr": 2,
         "br": 2,
         "gh": 1
+      },
+      {
+        "ts": "2026-12-01T22:20:50.558220+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
       }
     ]
   },
@@ -2123,5 +2123,5 @@
     "pred_autonomy_hours": 16.3,
     "updated_utc": "2026-11-30T15:27:37.275542+00:00"
   },
-  "comm_status": "online"
+  "comm_status": "partial_bticino"
 }
