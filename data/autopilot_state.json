@@ -7,8 +7,8 @@
   "cycle_is_emergency": false,
   "drain_started_utc": null,
   "last_eval_utc": "2026-12-02T20:04:33.136053+00:00",
-  "last_action_utc": "2026-12-02T19:56:12.470061+00:00",
-  "last_action_reason": "🔥 Comfort Casa H24 (14.7°C → 21.0°C, ACS OFF (10°C)): Rampa Efficiente — No Resistenza (LWT 37.7°C)",
+  "last_action_utc": "2026-12-02T20:05:45.989961+00:00",
+  "last_action_reason": "Parametri autopilota aggiornati (T_min=7.5°C, T_max=8.8°C, poll=15/5/1m).",
   "indoor_slope_c_per_h": 0.176,
   "calculated_target_lwt_c": 37.7,
   "calculated_pdc_setpoint_c": 21,
@@ -16,7 +16,7 @@
   "calculated_curve_shift": 2,
   "base_window_end_local": null,
   "soft_start_last_step_utc": null,
-  "current_cron_interval_min": 2,
+  "current_cron_interval_min": 3,
   "defrost_detected_today": 15,
   "cycle_defrost_episodes": 0,
   "prev_phase_was_defrost": false,
@@ -255,20 +255,13 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-12-02",
-    "viessmann_reads": 532,
+    "viessmann_reads": 534,
     "viessmann_writes": 16,
-    "bticino_reads": 502,
+    "bticino_reads": 504,
     "bticino_writes": 2,
-    "cronjob_patches": 2,
-    "github_runs": 251,
+    "cronjob_patches": 3,
+    "github_runs": 253,
     "recent_events": [
-      {
-        "ts": "2026-12-01T20:05:42.938649+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-12-01T20:10:53.322010+00:00",
         "lbl": "telemetry_poll",
@@ -2461,6 +2454,19 @@
       },
       {
         "ts": "2026-12-02T20:04:33.134050+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
+      },
+      {
+        "ts": "2026-12-02T20:05:46.605956+00:00",
+        "lbl": "cmd:autopilot_configure",
+        "cp": 1,
+        "gh": 1
+      },
+      {
+        "ts": "2026-12-02T20:05:53.599678+00:00",
         "lbl": "telemetry_poll",
         "vr": 2,
         "br": 2,

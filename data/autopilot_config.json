@@ -68,7 +68,7 @@
   "comfort_bticino_force_on_temp_c": 26.0,
   "cron_comfort_startup_minutes": 3,
   "comfort_startup_hours": 5,
-  "cron_comfort_steady_minutes": 2,
+  "cron_comfort_steady_minutes": 5,
   "cron_summer_minutes": 15,
   "summer_dhw_temp_c": 45,
   "defrost_clean_finish_enabled": true,

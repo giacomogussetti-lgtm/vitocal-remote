@@ -1,5 +1,5 @@
 {
-  "timestamp_utc": "2026-12-02T19:56:19.500881+00:00",
+  "timestamp_utc": "2026-12-02T20:05:53.601795+00:00",
   "command": "autopilot_configure",
   "params": {
     "t_min_c": 7.5,
@@ -37,7 +37,7 @@
     "comfort_bticino_force_on_temp_c": 26.0,
     "cron_comfort_startup_minutes": 3,
     "comfort_startup_hours": 5,
-    "cron_comfort_steady_minutes": 2,
+    "cron_comfort_steady_minutes": 5,
     "cron_summer_minutes": 15,
     "defrost_clean_finish_max_wait_min": 20,
     "dynamic_cron_enabled": true,
