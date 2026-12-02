@@ -841,6 +841,12 @@ def compute_comfort_desired_shift(
         phase = "APPROACH"
         frac = max(0.0, min(1.0, (gap - 0.3) / 1.2))
         desired_lwt = lwt_maint + frac * max(0.0, boost_max - lwt_maint)
+        if not bool(cfg.get("comfort_boost_enabled", False)) and live_lwt_c is not None:
+            lead_k = max(0.8, min(3.5, float(cfg.get("comfort_normal_lead_k", 1.8))))
+            normal_cap = max(lwt_maint, float(live_lwt_c) + lead_k)
+            if live_buf_c is not None:
+                normal_cap = max(normal_cap, float(live_buf_c) + lead_k + 1.5)
+            desired_lwt = min(desired_lwt, normal_cap)
 
     best_shift = maint_shift
     best_lwt = lwt_maint

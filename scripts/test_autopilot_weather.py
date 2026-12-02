@@ -2155,6 +2155,33 @@ def test_46_audit_strategy_shows_comfort_ramp_and_pingpong(cfg_file: Path, st_fi
         assert "PingPong=" in out and "SpintaRampa=" in out
 
 
+def test_47_comfort_approach_no_jump_when_boost_disabled(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    cfg_norm = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_boost_enabled=False, comfort_normal_lead_k=1.8)
+    cfg_boost = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_boost_enabled=True)
+
+    # 1) At 19.6 -> 21.0 C (gap=1.4 C): Normale must NOT jump up to ~38 C
+    ph_n, _, lwt_n, _ = autopilot.compute_comfort_desired_shift(
+        t_in_c=19.6, target_temp_c=21.0, oat_c=0.0, cfg=cfg_norm, live_lwt_c=32.0, live_buf_c=30.2
+    )
+    ph_b, _, lwt_b, _ = autopilot.compute_comfort_desired_shift(
+        t_in_c=19.6, target_temp_c=21.0, oat_c=0.0, cfg=cfg_boost, live_lwt_c=32.0, live_buf_c=30.2
+    )
+    assert ph_n == "APPROACH" and lwt_n <= 34.5, f"Expected no upward jump in APPROACH Normale, got {lwt_n}"
+    assert ph_b == "APPROACH" and lwt_b >= 37.0, f"Expected full boost curve in APPROACH Boost, got {lwt_b}"
+
+    # 2) At 13.6 -> 15.0 C (gap=1.4 C): Normale must NOT jump to ~37 C
+    ph_15, _, lwt_15, _ = autopilot.compute_comfort_desired_shift(
+        t_in_c=13.6, target_temp_c=15.0, oat_c=0.0, cfg=cfg_norm, live_lwt_c=26.0, live_buf_c=24.5
+    )
+    assert ph_15 == "APPROACH" and lwt_15 <= 28.5, f"Expected capped APPROACH for 15C target, got {lwt_15}"
+
+    # 3) Near arrival (20.6 -> 21.0 C, gap=0.4 C): still tapers smoothly down toward lwt_maint (~31.3 C)
+    ph_arr, _, lwt_arr, _ = autopilot.compute_comfort_desired_shift(
+        t_in_c=20.6, target_temp_c=21.0, oat_c=0.0, cfg=cfg_norm, live_lwt_c=35.0, live_buf_c=33.2
+    )
+    assert ph_arr == "APPROACH" and lwt_arr <= 33.5, f"Expected smooth taper near target, got {lwt_arr}"
+
+
 def main() -> int:
     print("=" * 72)
     print("  VITOCAL REMOTE - TEST SUITE METEO & CASI LIMITE AUTOPILOTA")
@@ -2206,6 +2233,7 @@ def main() -> int:
         ("44. Rampa Normale PREHEAT_NORMAL: anti-ping-pong, freeze defrost/+15m & discesa Silent", test_44_comfort_normal_ramp_anti_pingpong_and_defrost_freeze),
         ("45. Flag Boost Comfort: default OFF, toggle live & reset su Casa Vuota/Estate", test_45_comfort_boost_flag_default_off_toggle_and_resets),
         ("46. Audit strategy stampa Rampa, PingPong Shift & SpintaRampa", test_46_audit_strategy_shows_comfort_ramp_and_pingpong),
+        ("47. APPROACH in Normale evita salto verso 38C (target 21C & 15C)", test_47_comfort_approach_no_jump_when_boost_disabled),
     ]
     for title, fn in cases:
         _run_case(title, fn)
