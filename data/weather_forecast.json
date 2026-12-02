@@ -1859,10 +1859,10 @@
     "oat_mae_c": 0.8,
     "oat_max_abs_err_c": 2.86,
     "frost_active_hours_matched": 39,
-    "frost_penalty_scale": 1.27,
+    "frost_penalty_scale": 1.29,
     "tin_proj_samples_matched": 44,
     "tin_projection_mae_c": 0.1,
-    "calibrated_utc": "2026-12-02T00:15:50.986310+00:00"
+    "calibrated_utc": "2026-12-02T00:20:57.759746+00:00"
   },
   "calibration_history": [
     {
@@ -3044,16 +3044,6 @@
   ],
   "calibration_log": [
     {
-      "ts_utc": "2026-11-30T10:24:35.956268+00:00",
-      "oat_samples_matched": 108,
-      "oat_bias_c": 0.59,
-      "oat_raw_mae_c": 0.95,
-      "oat_mae_c": 0.77,
-      "oat_max_abs_err_c": 2.89,
-      "frost_penalty_scale": 1.06,
-      "tin_projection_mae_c": 0.09
-    },
-    {
       "ts_utc": "2026-11-30T11:01:46.989386+00:00",
       "oat_samples_matched": 109,
       "oat_bias_c": 0.63,
@@ -3441,6 +3431,16 @@
       "oat_mae_c": 0.8,
       "oat_max_abs_err_c": 2.86,
       "frost_penalty_scale": 1.27,
+      "tin_projection_mae_c": 0.1
+    },
+    {
+      "ts_utc": "2026-12-02T00:20:57.759734+00:00",
+      "oat_samples_matched": 122,
+      "oat_bias_c": 0.36,
+      "oat_raw_mae_c": 0.87,
+      "oat_mae_c": 0.8,
+      "oat_max_abs_err_c": 2.86,
+      "frost_penalty_scale": 1.29,
       "tin_projection_mae_c": 0.1
     }
   ],
@@ -4197,7 +4197,7 @@
       "icon": "☀️",
       "temp_c": 4.4,
       "rh_pct": 77,
-      "cop_net": 4.56,
+      "cop_net": 4.55,
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 112.0,
@@ -4212,7 +4212,7 @@
       "icon": "🌙",
       "temp_c": 3.0,
       "rh_pct": 81,
-      "cop_net": 4.07,
+      "cop_net": 4.06,
       "frost_risk": "MEDIO",
       "precip_mm": 0.0,
       "solar_wm2": 12.0,
@@ -4420,7 +4420,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "02/12 01:15",
+    "evaluated_local": "02/12 01:20",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -4506,7 +4506,7 @@
       "oat_mae_c": 0.8,
       "oat_max_abs_err_c": 2.86,
       "oat_samples_matched": 122,
-      "frost_penalty_scale": 1.27,
+      "frost_penalty_scale": 1.29,
       "tin_projection_mae_c": 0.1
     }
   }
