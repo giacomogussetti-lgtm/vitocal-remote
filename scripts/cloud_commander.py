@@ -786,6 +786,7 @@ def execute_command(
             st["comfort_phase"] = None
             st["comfort_trim_k"] = 0
             st["comfort_last_trim_utc"] = None
+            st["comfort_schedule_24h_applied"] = False
             st["last_defrost_ended_utc"] = None
             st["clean_finish_started_utc"] = None
             st["last_action_utc"] = now_iso
@@ -868,7 +869,7 @@ def execute_command(
             ok_s, msg_s = v_conn.set_heating_schedule_simple(
                 days=["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
                 start="00:00",
-                end="23:50",
+                end="24:00",
                 mode="normal",
                 clear=False,
             )
@@ -896,9 +897,11 @@ def execute_command(
             st["comfort_phase"] = phase
             st["comfort_trim_k"] = 0
             st["comfort_last_trim_utc"] = None
+            st["comfort_schedule_24h_applied"] = False
             st["comfort_last_curve_write_utc"] = now_iso
             st["comfort_last_bticino_refresh_utc"] = now_iso
             st["comfort_target_lwt_c"] = desired_lwt
+            st["comfort_schedule_24h_applied"] = bool(ok_s)
             st["comfort_applied_sp_c"] = sp_int
             st["comfort_applied_shift_k"] = desired_shift
             st["calculated_target_lwt_c"] = desired_lwt

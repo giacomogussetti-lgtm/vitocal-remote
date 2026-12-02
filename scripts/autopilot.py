@@ -657,7 +657,7 @@ def _apply_start_heating(
         v_conn.set_heating_schedule_simple(
             days=[today_code],
             start="00:00",
-            end="23:50",
+            end="24:00",
             mode="reduced",
             clear=False,
         )
@@ -1217,16 +1217,31 @@ def _run_comfort_home_tick(
         need_mode = (active_mode != "dhwAndHeating") and (prev_phase != "OVERHEAT_PAUSE" or t_in_f <= target_t + 0.8)
         need_sp = (live_norm is None or int(round(float(live_norm))) != sp_int) or (live_red is None or int(round(float(live_red))) != sp_int)
         need_dhw = (live_dhw is not None and int(round(float(live_dhw))) != effective_dhw_target)
+        need_h24_sched = (not bool(st.get("comfort_schedule_24h_applied"))) and (prev_phase != "OVERHEAT_PAUSE")
         need_curve = (live_shift != desired_shift) and curve_cd_ok
         if need_curve and phase == "PREHEAT_BOOST" and prev_phase == "PREHEAT_BOOST" and abs(desired_shift - live_shift) <= 1:
             buf_live = sample.get("buffer_temp_c")
             if curve_elapsed_min < 90.0 or (buf_live is not None and float(buf_live) < desired_lwt - 2.5):
                 need_curve = False
 
-        if (need_mode or need_sp or need_dhw or need_curve) and not dry_run:
+        if (need_mode or need_sp or need_dhw or need_curve or need_h24_sched) and not dry_run:
             v_conn = ViessmannConnector()
             v_conn.connect()
             v_reads += 1
+            if need_h24_sched:
+                if hasattr(v_conn, "set_heating_schedule_simple"):
+                    ok_s, _ = v_conn.set_heating_schedule_simple(
+                        days=["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+                        start="00:00",
+                        end="24:00",
+                        mode="normal",
+                        clear=False,
+                    )
+                    v_reads += 1
+                    v_writes += 1
+                    if ok_s:
+                        v_ops.append("Fascia H24 (00:00–24:00)")
+                st["comfort_schedule_24h_applied"] = True
             if need_curve:
                 ok_c, _ = v_conn.set_heating_curve(slope=0.6, shift=desired_shift)
                 v_reads += 1
@@ -1250,7 +1265,10 @@ def _run_comfort_home_tick(
                 v_reads += 1
                 v_writes += 1
                 v_ops.append("Modo dhwAndHeating")
-        elif (need_mode or need_sp or need_dhw or need_curve) and dry_run:
+        elif (need_mode or need_sp or need_dhw or need_curve or need_h24_sched) and dry_run:
+            if need_h24_sched:
+                st["comfort_schedule_24h_applied"] = True
+                v_ops.append("Fascia H24")
             if need_curve:
                 st["comfort_last_curve_write_utc"] = now_iso
                 v_ops.append(f"Shift={desired_shift:+d}")

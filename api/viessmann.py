@@ -479,7 +479,8 @@ class ViessmannConnector:
                 if len(parts) != 2 or not parts[0].isdigit() or not parts[1].isdigit():
                     return False, f"Formato orario {label} non valido: {hhmm}"
                 hh, mm = int(parts[0]), int(parts[1])
-                if not (0 <= hh <= 23 and 0 <= mm <= 59 and mm % 10 == 0):
+                is_end_24 = (label == "end" and hh == 24 and mm == 0)
+                if not is_end_24 and not (0 <= hh <= 23 and 0 <= mm <= 59 and mm % 10 == 0):
                     return False, f"Orario {label} deve essere multiplo di 10 min: {hhmm}"
             if start >= end:
                 return False, f"L'orario di fine ({end}) deve essere successivo all'inizio ({start})."
@@ -492,12 +493,23 @@ class ViessmannConnector:
                     {"start": start, "end": end, "mode": mode, "position": 0}
                 ]
 
+            applied_end = end
             logger.info("Invio programmazione settimanale PdC per %s (clear=%s)", norm_days, clear)
-            self.circuit.setHeatingSchedule(new_schedule)
+            try:
+                self.circuit.setHeatingSchedule(new_schedule)
+            except Exception as exc_sched:
+                if not clear and end == "24:00":
+                    logger.warning("ViCare ha rifiutato end='24:00' (%s); fallback automatico a '23:50'.", exc_sched)
+                    applied_end = "23:50"
+                    for d in norm_days:
+                        new_schedule[d] = [{"start": start, "end": applied_end, "mode": mode, "position": 0}]
+                    self.circuit.setHeatingSchedule(new_schedule)
+                else:
+                    raise
             self.clear_cache()
             time.sleep(0.8)
             read_back = self.get_heating_schedule()
-            action_desc = "svuotata (solo standby)" if clear else f"{start}–{end} ({mode})"
+            action_desc = "svuotata (solo standby)" if clear else f"{start}–{applied_end} ({mode})"
             if all((not read_back.get(d)) if clear else bool(read_back.get(d)) for d in norm_days):
                 return True, f"Programmazione PdC aggiornata ({', '.join(norm_days)}: {action_desc})."
             return True, f"Programmazione PdC inviata ({', '.join(norm_days)}: {action_desc}). Sync cloud in corso."

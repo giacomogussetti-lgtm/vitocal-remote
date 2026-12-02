@@ -1912,6 +1912,89 @@ def test_42_wo1c_logbook_actor_translation(_cfg: str, _st: str, _wx: str):
     assert out[1]["desc"] == "Ventola ODU -> 76%"
 
 
+def test_43_schedule_24h_with_fallback_and_comfort_upgrade(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    from api.viessmann import ViessmannConnector
+
+    class DummyCircuit:
+        def __init__(self, fail_24=False):
+            self.fail_24 = fail_24
+            self.calls = []
+            self.cur = {"mon": [], "tue": [], "wed": [], "thu": [], "fri": [], "sat": [], "sun": []}
+
+        def getHeatingSchedule(self):
+            return self.cur
+
+        def setHeatingSchedule(self, new_sched):
+            self.calls.append(new_sched)
+            if self.fail_24 and any(e.get("end") == "24:00" for day in new_sched.values() for e in day):
+                raise RuntimeError("24:00 not accepted")
+            self.cur = new_sched
+
+    vc = ViessmannConnector.__new__(ViessmannConnector)
+    vc.is_connected = True
+    vc.circuit = DummyCircuit(fail_24=False)
+    vc.clear_cache = lambda: None
+    ok_bad, _ = vc.set_heating_schedule_simple(days=["mon"], start="24:00", end="24:00", mode="normal")
+    assert ok_bad is False
+    ok_24, msg_24 = vc.set_heating_schedule_simple(days=["mon", "tue"], start="00:00", end="24:00", mode="normal")
+    assert ok_24 is True and "24:00" in msg_24
+    assert vc.circuit.calls[0]["mon"][0]["end"] == "24:00"
+
+    vc.circuit = DummyCircuit(fail_24=True)
+    ok_fb, msg_fb = vc.set_heating_schedule_simple(days=["mon"], start="00:00", end="24:00", mode="normal")
+    assert ok_fb is True and "23:50" in msg_fb
+    assert len(vc.circuit.calls) == 2 and vc.circuit.calls[1]["mon"][0]["end"] == "23:50"
+
+    # Comfort one-shot H24 schedule upgrade
+    tz = _rome_tz()
+    now_utc = datetime(2026, 12, 2, 1, 5, tzinfo=tz).astimezone(timezone.utc)
+    autopilot.save_config(dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_target_temp_c=21.0))
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE,
+        "state": "COMFORT_ACTIVE",
+        "active_mode_profile": "comfort_home",
+        "comfort_started_utc": (now_utc - timedelta(hours=10)).isoformat(),
+        "comfort_phase": "PREHEAT_BOOST",
+        "comfort_last_bticino_refresh_utc": now_utc.isoformat(),
+        "comfort_last_curve_write_utc": now_utc.isoformat(),
+        "comfort_schedule_24h_applied": False,
+    })
+    sched_calls = []
+
+    class DummyBT:
+        def set_thermostat_setpoint(self, **kw): return True, "OK"
+
+    class DummyVi:
+        def connect(self): return None
+        def set_heating_curve(self, **kw): return True, "OK"
+        def set_normal_temperature(self, v): return True, "OK"
+        def set_reduced_temperature(self, v): return True, "OK"
+        def set_dhw_temperature(self, v): return True, "OK"
+        def set_mode(self, m): return True, "OK"
+        def set_heating_schedule_simple(self, **kw):
+            sched_calls.append(kw)
+            return True, "OK"
+
+    s = {
+        **_sample(now_utc, t_in=10.7, oat=0.1, buf=27.5),
+        "indoor_setpoint_bticino_c": 26.0,
+        "grundfos_pump_active": 1,
+        "active_mode": "dhwAndHeating",
+        "normal_setpoint_c": 21,
+        "reduced_setpoint_c": 21,
+        "dhw_setpoint_c": 10,
+        "heating_curve_shift": -1,
+    }
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        r1 = autopilot.run_autopilot_tick(s, dry_run=False, now_utc_override=now_utc, weather_cache_file=wx_file)
+        assert len(sched_calls) == 1 and sched_calls[0]["end"] == "24:00" and len(sched_calls[0]["days"]) == 7
+        assert r1["comfort_schedule_24h_applied"] is True
+        r2 = autopilot.run_autopilot_tick(s, dry_run=False, now_utc_override=now_utc + timedelta(minutes=5), weather_cache_file=wx_file)
+        assert len(sched_calls) == 1, f"Expected one-shot upgrade, got {sched_calls}"
+
+
 def main() -> int:
     print("=" * 72)
     print("  VITOCAL REMOTE - TEST SUITE METEO & CASI LIMITE AUTOPILOTA")
@@ -1959,6 +2042,7 @@ def main() -> int:
         ("40. HEATING_SYNC ripulisce messaggio offline al ripristino", test_40_heating_sync_clears_offline_reason_on_recovery),
         ("41. Comfort: grazia 5m anti-lag BTicino & stop ping-pong Shift in boost", test_41_comfort_startup_grace_and_no_shift_pingpong),
         ("42. Traduzione logbook WO1C distingue SEK_PUMPE1 (acqua) e PRIMAERQUELLE1 (ventola)", test_42_wo1c_logbook_actor_translation),
+        ("43. Fascia H24 continua 00:00-24:00 (con fallback 23:50) e auto-upgrade one-shot Comfort", test_43_schedule_24h_with_fallback_and_comfort_upgrade),
     ]
     for title, fn in cases:
         _run_case(title, fn)
