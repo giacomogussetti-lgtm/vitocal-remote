@@ -130,8 +130,10 @@ function extractSynopticMetrics(d) {
       const cTarget = Number(apCfg.comfort_target_temp_c != null ? apCfg.comfort_target_temp_c : 21.0);
       const cPhaseRaw = String((apSt && apSt.comfort_phase) || "ACTIVE").toUpperCase();
       const cPhaseLbl = cPhaseRaw === "PREHEAT_BOOST"
-        ? "RAMPA"
-        : (cPhaseRaw === "APPROACH" ? "AVVICIN." : (cPhaseRaw === "STEADY" ? "REGIME" : cPhaseRaw));
+        ? "BOOST ⚡"
+        : (cPhaseRaw === "PREHEAT_NORMAL"
+          ? "RAMPA ECO"
+          : (cPhaseRaw === "APPROACH" ? "AVVICIN." : (cPhaseRaw === "MAINTAIN" || cPhaseRaw === "STEADY" ? "REGIME" : cPhaseRaw)));
       targetRoomReal = (inNum != null && inNum >= cTarget - 0.2)
         ? `${cTarget.toFixed(1)} °C`
         : `→ ${cTarget.toFixed(1)} °C`;

@@ -10,13 +10,13 @@
   <title>Vitocal Remote - SCADA Mobile</title>
   
   <!-- PWA Manifest & Icons -->
-  <link rel="manifest" href="manifest.json?v=37">
-  <link rel="icon" type="image/png" sizes="192x192" href="icons/logo-app-192.png?v=37">
-  <link rel="apple-touch-icon" sizes="180x180" href="icons/logo-app-180.png?v=37">
-  <link rel="apple-touch-icon" sizes="192x192" href="icons/logo-app-192.png?v=37">
+  <link rel="manifest" href="manifest.json?v=38">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/logo-app-192.png?v=38">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/logo-app-180.png?v=38">
+  <link rel="apple-touch-icon" sizes="192x192" href="icons/logo-app-192.png?v=38">
 
   <!-- CSS Stylesheet -->
-  <link rel="stylesheet" href="css/styles.css?v=37">
+  <link rel="stylesheet" href="css/styles.css?v=38">
 
   <!-- Chart.js & Continuous Time Date Adapter (Offline First & PWA Ready) -->
   <script src="js/chart.min.js"></script>
@@ -26,11 +26,11 @@
 
   <!-- Full-Screen Boot Splash Screen -->
   <div id="appBootSplash" class="app-boot-splash" role="presentation" aria-hidden="true">
-    <img src="icons/splash-boot.jpg?v=37" alt="" class="app-boot-bg">
+    <img src="icons/splash-boot.jpg?v=38" alt="" class="app-boot-bg">
     <div class="app-boot-vignette"></div>
     <div class="app-boot-overlay">
       <div class="app-boot-brand-row">
-        <img src="icons/logo-app-192.png?v=37" alt="Vitocal" class="app-boot-avatar">
+        <img src="icons/logo-app-192.png?v=38" alt="Vitocal" class="app-boot-avatar">
         <div>
           <div class="app-boot-title">VITOCAL REMOTE</div>
           <div class="app-boot-sub">Casa in Montagna</div>
@@ -43,7 +43,7 @@
   <!-- Top Navigation Header -->
   <header>
     <div class="brand">
-      <img src="icons/logo-app-192.png?v=37" alt="Logo" class="brand-icon">
+      <img src="icons/logo-app-192.png?v=38" alt="Logo" class="brand-icon">
       <div>
         <div class="brand-title">VITOCAL REMOTE</div>
       </div>
@@ -213,6 +213,23 @@
                   <span class="home-step-value-sm" id="homeDhwTempVal">45 °C</span>
                   <button type="button" class="home-step-btn-sm" id="btnHomeDhwPlus" aria-label="Alza acqua calda">+</button>
                 </div>
+              </div>
+            </div>
+
+            <div class="home-boost-subblock">
+              <div class="home-dhw-row-top">
+                <label class="home-dhw-check-card home-boost-check-card" id="homeBoostCheckCard" for="chkHomeComfortBoost">
+                  <input type="checkbox" id="chkHomeComfortBoost" class="home-dhw-checkbox">
+                  <div class="home-dhw-subbtn-left">
+                    <span class="home-dhw-subbtn-title">⚡ Boost Rapido (Resistenza)</span>
+                    <span class="home-dhw-subbtn-hint" id="homeBoostSubHint">Spento — solo pompa di calore (consigliato)</span>
+                  </div>
+                  <span class="home-dirty-pill" id="homeComfortBoostDirtyTag" style="display: none;">Da inviare</span>
+                </label>
+                <button type="button" class="help-info-btn help-q-btn" data-help-key="home_comfort_boost" aria-label="Aiuto Boost Rapido">?</button>
+              </div>
+              <div class="home-boost-warn-strip" id="homeBoostCopWarning" style="display: none;">
+                ⚠️ <strong>Consumi molto più alti (COP 1):</strong> la resistenza elettrica rende 1:1 contro ~3:1 della pompa di calore. Attiva solo se hai fretta.
               </div>
             </div>
 
@@ -1279,6 +1296,16 @@
         </label>
       </div>
 
+      <div class="comfort-boost-modal-box">
+        <label class="comfort-boost-opt" id="comfortModalBoostCard" for="chkComfortModalBoost">
+          <input type="checkbox" id="chkComfortModalBoost">
+          <span>⚡ <strong>Boost Rapido</strong> (può usare resistenza elettrica)</span>
+        </label>
+        <div class="home-boost-warn-strip" id="comfortModalBoostWarn" style="display: none;">
+          ⚠️ <strong>Consumi molto più alti (COP 1):</strong> resistenza 1:1 invece di ~3:1 della PdC. Lascia spento per scaldare in modo efficiente.
+        </div>
+      </div>
+
       <p id="comfortActRouteHint" class="modal-hint" style="margin-top: 10px; margin-bottom: 12px;"></p>
       <div class="modal-actions">
         <button type="button" class="btn-action btn-secondary" id="btnCancelComfortModal" style="margin-top: 0;">Annulla</button>
@@ -1501,12 +1528,12 @@
   <div id="toast"></div>
 
   <!-- Scripts -->
-  <script src="js/synoptic.js?v=37"></script>
-  <script src="js/charts.js?v=37"></script>
-  <script src="js/analytics.js?v=37"></script>
-  <script src="js/commands.js?v=37"></script>
-  <script src="js/help.js?v=37"></script>
-  <script src="js/invite.js?v=37"></script>
-  <script src="js/app.js?v=37"></script>
+  <script src="js/synoptic.js?v=38"></script>
+  <script src="js/charts.js?v=38"></script>
+  <script src="js/analytics.js?v=38"></script>
+  <script src="js/commands.js?v=38"></script>
+  <script src="js/help.js?v=38"></script>
+  <script src="js/invite.js?v=38"></script>
+  <script src="js/app.js?v=38"></script>
 </body>
 </html>

@@ -91,6 +91,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "comfort_dhw_enabled": False,
     "comfort_dhw_temp_c": 45,
     "comfort_dhw_auto_on_utc": None,
+    "comfort_boost_enabled": False,
+    "comfort_normal_lead_k": 1.8,
+    "comfort_normal_min_lwt_c": 24.5,
     "comfort_boost_lwt_c": 39.0,
     "comfort_base_shift_k": -5,
     "comfort_trim_cooldown_minutes": 180,
@@ -161,6 +164,8 @@ DEFAULT_STATE: dict[str, Any] = {
     "comfort_target_lwt_c": None,
     "comfort_applied_sp_c": None,
     "comfort_applied_shift_k": None,
+    "comfort_last_defrost_utc": None,
+    "comfort_last_shift_dir": 0,
     "comfort_eta": None,
     "quota_guard_active": False,
     "api_usage": {
@@ -784,10 +789,18 @@ def compute_comfort_desired_shift(
     cfg: dict[str, Any],
     trim_k: int = 0,
     slope: float = 0.6,
+    live_lwt_c: Optional[float] = None,
+    live_buf_c: Optional[float] = None,
+    current_shift: Optional[int] = None,
 ) -> tuple[str, int, float, int]:
     """
     Computes the 3-phase Comfort H24 curve target:
-      - PREHEAT_BOOST (gap > 1.5 C): ramps LWT up to comfort_boost_lwt_c (<= 40.0 C)
+      - PREHEAT_NORMAL (gap > 1.5 C, comfort_boost_enabled=False): tracked LWT ramp
+        (keeps Target - LWT <= lead_k so WO1C 7312 integral never triggers electric rod,
+         while keeping Target - BUF >= ~3.3 K so compressor pushes hard without premature modulation)
+        with asymmetric deadband hysteresis on integer Shift to prevent ping-pong.
+      - PREHEAT_BOOST (gap > 1.5 C, comfort_boost_enabled=True): ramps LWT straight up to
+        comfort_boost_lwt_c (<= 40.0 C), allowing electric backup rod if enabled in box.
       - APPROACH (0.3 < gap <= 1.5 C): smooth linear taper down to maintenance curve
       - MAINTAIN (gap <= 0.3 C): base_shift (-5) + auto-trim_k (gentle +/-1 K)
       - OVERHEAT_PAUSE (T_in >= target + 1.8 C): temporary compressor standby
@@ -800,6 +813,7 @@ def compute_comfort_desired_shift(
         maint_shift -= 1
     lwt_maint = compute_wo1c_lwt(oat_c, float(sp_int), slope, float(maint_shift))
     boost_max = min(40.0, max(32.0, float(cfg.get("comfort_boost_lwt_c", 39.0))))
+    ramp_ceiling_lwt = max(lwt_maint + 2.0, min(boost_max, max(34.0, float(t_in_c) + 24.0)))
 
     gap = float(target_temp_c) - float(t_in_c)
     if float(t_in_c) >= float(target_temp_c) + 1.8:
@@ -809,8 +823,20 @@ def compute_comfort_desired_shift(
         return "MAINTAIN", sp_int, round(lwt_maint, 1), maint_shift
 
     if gap > 1.5:
-        phase = "PREHEAT_BOOST"
-        desired_lwt = max(lwt_maint + 2.0, min(boost_max, max(34.0, float(t_in_c) + 24.0)))
+        if bool(cfg.get("comfort_boost_enabled", False)):
+            phase = "PREHEAT_BOOST"
+            desired_lwt = ramp_ceiling_lwt
+        else:
+            phase = "PREHEAT_NORMAL"
+            min_floor = max(22.0, min(ramp_ceiling_lwt, float(cfg.get("comfort_normal_min_lwt_c", 24.5))))
+            lead_k = max(0.8, min(3.5, float(cfg.get("comfort_normal_lead_k", 1.8))))
+            if live_lwt_c is not None:
+                tracked_lwt = float(live_lwt_c) + lead_k
+                if live_buf_c is not None:
+                    tracked_lwt = max(tracked_lwt, float(live_buf_c) + lead_k + 1.5)
+                desired_lwt = max(min_floor, min(ramp_ceiling_lwt, tracked_lwt))
+            else:
+                desired_lwt = max(min_floor, min(ramp_ceiling_lwt, float(t_in_c) + 18.0))
     else:
         phase = "APPROACH"
         frac = max(0.0, min(1.0, (gap - 0.3) / 1.2))
@@ -819,15 +845,32 @@ def compute_comfort_desired_shift(
     best_shift = maint_shift
     best_lwt = lwt_maint
     best_err = float("inf")
-    for sh in range(-10, 10):
+    for sh in range(-12, 10):
         cand_lwt = compute_wo1c_lwt(oat_c, float(sp_int), slope, float(sh))
         if cand_lwt > 40.05:
             continue
         err = abs(cand_lwt - desired_lwt)
+        if phase == "PREHEAT_NORMAL" and current_shift is not None and sh > current_shift and cand_lwt >= desired_lwt - 0.3:
+            err -= 0.05
         if err < best_err:
             best_err = err
             best_shift = sh
             best_lwt = cand_lwt
+
+    if phase == "PREHEAT_NORMAL" and current_shift is not None and live_lwt_c is not None:
+        cur_sh = int(current_shift)
+        cur_lwt_target = compute_wo1c_lwt(oat_c, float(sp_int), slope, float(cur_sh))
+        lead_k = max(0.8, min(3.5, float(cfg.get("comfort_normal_lead_k", 1.8))))
+        if cur_lwt_target <= 40.05:
+            if best_shift > cur_sh:
+                if desired_lwt < cur_lwt_target + 0.6:
+                    best_shift = cur_sh
+                    best_lwt = cur_lwt_target
+            elif best_shift < cur_sh:
+                gap_above_live = cur_lwt_target - float(live_lwt_c)
+                if not (gap_above_live >= lead_k + 1.2 and desired_lwt <= cur_lwt_target - 0.8):
+                    best_shift = cur_sh
+                    best_lwt = cur_lwt_target
 
     return phase, sp_int, round(best_lwt, 1), int(best_shift)
 
@@ -1167,6 +1210,19 @@ def _run_comfort_home_tick(
             st["comfort_trim_k"] = trim_k
             st["comfort_last_trim_utc"] = now_iso
 
+    lwt_live = sample.get("pdc_supply_temp_c")
+    buf_live = sample.get("buffer_temp_c")
+    comp_active = sample.get("compressor_active")
+    comp_phase_low = str(sample.get("compressor_phase") or "").lower()
+    if "defrost" in comp_phase_low:
+        st["comfort_last_defrost_utc"] = now_iso
+    last_def_dt = _parse_iso(st.get("comfort_last_defrost_utc"))
+    in_defrost_or_recovery = ("defrost" in comp_phase_low) or (
+        last_def_dt is not None and (now_utc - last_def_dt).total_seconds() < 15 * 60
+    )
+
+    prev_phase = st.get("comfort_phase")
+    live_shift = int(round(float(curve_shift)))
     phase, sp_int, desired_lwt, desired_shift = compute_comfort_desired_shift(
         t_in_c=t_in_f,
         target_temp_c=target_t,
@@ -1174,18 +1230,32 @@ def _run_comfort_home_tick(
         cfg=cfg,
         trim_k=trim_k,
         slope=float(curve_slope),
+        live_lwt_c=float(lwt_live) if lwt_live is not None else None,
+        live_buf_c=float(buf_live) if buf_live is not None else None,
+        current_shift=live_shift if prev_phase == "PREHEAT_NORMAL" else None,
     )
 
-    prev_phase = st.get("comfort_phase")
     last_curve_dt = _parse_iso(st.get("comfort_last_curve_write_utc"))
     curve_elapsed_min = ((now_utc - last_curve_dt).total_seconds() / 60.0) if last_curve_dt else 9999.0
-    curve_cd_ok = (last_curve_dt is None) or (curve_elapsed_min >= 20.0) or (prev_phase != phase)
+    is_mode_switch = (prev_phase != phase)
+    if phase == "PREHEAT_NORMAL" and not is_mode_switch:
+        if desired_shift > live_shift:
+            curve_cd_ok = (last_curve_dt is None) or (curve_elapsed_min >= 10.0)
+        elif desired_shift < live_shift:
+            if in_defrost_or_recovery or comp_active != 1:
+                curve_cd_ok = False
+            else:
+                min_down_cd = 35.0 if int(st.get("comfort_last_shift_dir") or 0) > 0 else 25.0
+                curve_cd_ok = (last_curve_dt is None) or (curve_elapsed_min >= min_down_cd)
+        else:
+            curve_cd_ok = False
+    else:
+        curve_cd_ok = (last_curve_dt is None) or (curve_elapsed_min >= 20.0) or is_mode_switch
 
     active_mode = str(sample.get("active_mode") or "")
     live_norm = sample.get("normal_setpoint_c")
     live_red = sample.get("reduced_setpoint_c")
     live_dhw = sample.get("dhw_setpoint_c")
-    live_shift = int(round(float(curve_shift)))
 
     v_reads = 0
     v_writes = 0
@@ -1220,7 +1290,6 @@ def _run_comfort_home_tick(
         need_h24_sched = (not bool(st.get("comfort_schedule_24h_applied"))) and (prev_phase != "OVERHEAT_PAUSE")
         need_curve = (live_shift != desired_shift) and curve_cd_ok
         if need_curve and phase == "PREHEAT_BOOST" and prev_phase == "PREHEAT_BOOST" and abs(desired_shift - live_shift) <= 1:
-            buf_live = sample.get("buffer_temp_c")
             if curve_elapsed_min < 90.0 or (buf_live is not None and float(buf_live) < desired_lwt - 2.5):
                 need_curve = False
 
@@ -1248,6 +1317,7 @@ def _run_comfort_home_tick(
                 v_writes += 1
                 if ok_c:
                     st["comfort_last_curve_write_utc"] = now_iso
+                    st["comfort_last_shift_dir"] = 1 if desired_shift > live_shift else (-1 if desired_shift < live_shift else 0)
                     v_ops.append(f"Curva Shift={desired_shift:+d}")
             if need_sp:
                 v_conn.set_normal_temperature(float(sp_int))
@@ -1271,6 +1341,7 @@ def _run_comfort_home_tick(
                 v_ops.append("Fascia H24")
             if need_curve:
                 st["comfort_last_curve_write_utc"] = now_iso
+                st["comfort_last_shift_dir"] = 1 if desired_shift > live_shift else (-1 if desired_shift < live_shift else 0)
                 v_ops.append(f"Shift={desired_shift:+d}")
             if need_sp:
                 v_ops.append(f"SP={sp_int}°C")
@@ -1294,7 +1365,8 @@ def _run_comfort_home_tick(
     st["calculated_curve_shift"] = desired_shift
 
     phase_labels = {
-        "PREHEAT_BOOST": f"Rampa Veloce (Boost LWT {desired_lwt:.1f}°C)",
+        "PREHEAT_NORMAL": f"Rampa Efficiente — No Resistenza (LWT {desired_lwt:.1f}°C)",
+        "PREHEAT_BOOST": f"Rampa BOOST — Resistenza Ammessa (LWT {desired_lwt:.1f}°C)",
         "APPROACH": f"Avvicinamento Dolce (LWT {desired_lwt:.1f}°C)",
         "MAINTAIN": f"Mantenimento Efficiente (LWT {desired_lwt:.1f}°C, Trim {trim_k:+d}K)",
         "OVERHEAT_PAUSE": "Pausa Sovratemperatura",

@@ -1057,7 +1057,7 @@ def test_24_cold_drop_lift_no_false_trigger_and_prefers_shift(cfg_file: Path, st
 
 
 def test_25_comfort_home_three_phases_autotrim_and_overheat(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
-    cfg = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_target_temp_c=21.0, comfort_boost_lwt_c=39.0, comfort_base_shift_k=-5)
+    cfg = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_boost_enabled=True, comfort_target_temp_c=21.0, comfort_boost_lwt_c=39.0, comfort_base_shift_k=-5)
     autopilot.save_config(cfg)
 
     ph1, sp1, lwt1, sh1 = autopilot.compute_comfort_desired_shift(t_in_c=8.0, target_temp_c=21.0, oat_c=2.0, cfg=cfg, trim_k=0)
@@ -1834,7 +1834,7 @@ def test_40_heating_sync_clears_offline_reason_on_recovery(cfg_file: Path, st_fi
 def test_41_comfort_startup_grace_and_no_shift_pingpong(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
     tz = _rome_tz()
     t_start = datetime(2026, 12, 1, 8, 31, tzinfo=tz).astimezone(timezone.utc)
-    autopilot.save_config(dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_target_temp_c=21.0))
+    autopilot.save_config(dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_boost_enabled=True, comfort_target_temp_c=21.0))
     autopilot.save_state({
         **autopilot.DEFAULT_STATE,
         "state": "COMFORT_ACTIVE",
@@ -1995,6 +1995,166 @@ def test_43_schedule_24h_with_fallback_and_comfort_upgrade(cfg_file: Path, st_fi
         assert len(sched_calls) == 1, f"Expected one-shot upgrade, got {sched_calls}"
 
 
+def test_44_comfort_normal_ramp_anti_pingpong_and_defrost_freeze(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    tz = _rome_tz()
+    t0 = datetime(2026, 12, 2, 8, 30, tzinfo=tz).astimezone(timezone.utc)
+    autopilot.save_config(dict(
+        autopilot.DEFAULT_CONFIG,
+        enabled=True,
+        mode="comfort_home",
+        comfort_boost_enabled=False,
+        comfort_normal_lead_k=1.8,
+        comfort_normal_min_lwt_c=24.5,
+        comfort_target_temp_c=21.0,
+    ))
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE,
+        "state": "COMFORT_ACTIVE",
+        "active_mode_profile": "comfort_home",
+        "comfort_started_utc": (t0 - timedelta(hours=4)).isoformat(),
+        "comfort_phase": "PREHEAT_NORMAL",
+        "comfort_schedule_24h_applied": True,
+        "comfort_last_bticino_refresh_utc": t0.isoformat(),
+        "comfort_last_curve_write_utc": (t0 - timedelta(minutes=12)).isoformat(),
+        "comfort_last_shift_dir": 0,
+    })
+
+    curve_writes: list[int] = []
+
+    class DummyBT:
+        def set_thermostat_setpoint(self, **kw): return True, "OK"
+
+    class DummyVi:
+        def connect(self): return None
+        def set_heating_curve(self, slope, shift): curve_writes.append(int(shift)); return True, "OK"
+        def set_normal_temperature(self, v): return True, "OK"
+        def set_reduced_temperature(self, v): return True, "OK"
+        def set_dhw_temperature(self, v): return True, "OK"
+        def set_mode(self, m): return True, "OK"
+
+    # 1) LWT=28.0, BUF=26.5 -> desired_lwt ~ 29.8 C (at OAT=0.1, SP=21 -> shift=-6 is 30.3 C; shift=-8 is 28.3 C)
+    # Current shift=-8 (target 28.3 C) -> must step UP quickly (cooldown >= 10m) to avoid premature modulation
+    s_up = {
+        **_sample(t0, t_in=11.0, oat=0.1, buf=26.5),
+        "pdc_supply_temp_c": 28.0,
+        "indoor_setpoint_bticino_c": 26.0,
+        "grundfos_pump_active": 1,
+        "compressor_active": 1,
+        "compressor_phase": "heating",
+        "active_mode": "dhwAndHeating",
+        "normal_setpoint_c": 21,
+        "reduced_setpoint_c": 21,
+        "dhw_setpoint_c": 10,
+        "heating_curve_shift": -8,
+    }
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        r1 = autopilot.run_autopilot_tick(s_up, dry_run=False, now_utc_override=t0, weather_cache_file=wx_file)
+    assert r1["comfort_phase"] == "PREHEAT_NORMAL"
+    assert len(curve_writes) == 1 and curve_writes[0] > -8, f"Expected step-up on warm LWT, got {curve_writes}"
+    new_sh = curve_writes[0]
+    assert r1["comfort_last_shift_dir"] == 1
+
+    # 2) Anti-ping-pong: 5 min later LWT dips 0.5 C -> MUST NOT step down (hysteresis + 35m post-up lock)
+    curve_writes.clear()
+    t_dip = t0 + timedelta(minutes=5)
+    s_dip = {**s_up, "timestamp_utc": t_dip.isoformat(), "pdc_supply_temp_c": 27.5, "buffer_temp_c": 26.0, "heating_curve_shift": new_sh}
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        autopilot.run_autopilot_tick(s_dip, dry_run=False, now_utc_override=t_dip, weather_cache_file=wx_file)
+    assert curve_writes == [], f"Expected zero ping-pong on small dip, got {curve_writes}"
+
+    # 3) Defrost + 15m recovery freeze: even with large negative gap after 40m, MUST NOT step down during defrost or 10m post-defrost
+    t_def = t0 + timedelta(minutes=40)
+    s_def = {**s_up, "timestamp_utc": t_def.isoformat(), "pdc_supply_temp_c": 19.0, "buffer_temp_c": 21.0, "compressor_phase": "defrost", "heating_curve_shift": new_sh}
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        autopilot.run_autopilot_tick(s_def, dry_run=False, now_utc_override=t_def, weather_cache_file=wx_file)
+    assert curve_writes == [], f"Must freeze curve during defrost, got {curve_writes}"
+
+    t_rec = t_def + timedelta(minutes=10)
+    s_rec = {**s_def, "timestamp_utc": t_rec.isoformat(), "pdc_supply_temp_c": 24.0, "buffer_temp_c": 22.0, "compressor_phase": "heating"}
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        autopilot.run_autopilot_tick(s_rec, dry_run=False, now_utc_override=t_rec, weather_cache_file=wx_file)
+    assert curve_writes == [], f"Must freeze step-down for 15m post-defrost, got {curve_writes}"
+
+    # 4) Silent Mode cap after recovery (> 15m post-defrost, > 35m post-up): LWT stalled 3.5 K below Target -> MUST step down cleanly
+    t_silent = t_def + timedelta(minutes=25)
+    # Shift=-2 at OAT=0.1, SP=21 -> target ~34.3 C; LWT stalled at 30.2 C (gap 4.1 K >= 3.0 K)
+    autopilot.save_state({**autopilot.load_state(), "comfort_last_curve_write_utc": t0.isoformat(), "comfort_last_shift_dir": 1})
+    s_silent = {**s_up, "timestamp_utc": t_silent.isoformat(), "pdc_supply_temp_c": 30.2, "buffer_temp_c": 28.5, "heating_curve_shift": -2}
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        r_sil = autopilot.run_autopilot_tick(s_silent, dry_run=False, now_utc_override=t_silent, weather_cache_file=wx_file)
+    assert len(curve_writes) == 1 and curve_writes[0] < -2, f"Expected Silent Mode step-down when gap >= 3.0K, got {curve_writes}"
+    assert r_sil["comfort_last_shift_dir"] == -1
+
+
+def test_45_comfort_boost_flag_default_off_toggle_and_resets(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    from scripts import cloud_commander
+    shifts_written: list[int] = []
+
+    class DummyVi:
+        def connect(self): return None
+        def get_telemetry(self): return {"outside_temp_c": 1.0, "pdc_supply_temp_c": 26.0, "buffer_temp_c": 24.5, "dhw_storage_temp_c": 11.0}
+        def set_heating_schedule_simple(self, **kw): return True, "OK"
+        def set_heating_curve(self, slope, shift): shifts_written.append(int(shift)); return True, "OK"
+        def set_normal_temperature(self, v): return True, "OK"
+        def set_reduced_temperature(self, v): return True, "OK"
+        def set_dhw_temperature(self, v): return True, "OK"
+        def set_mode(self, m): return True, "OK"
+
+    class DummyBT:
+        def get_status(self): return {"indoor_temp_c": 10.0}
+        def set_thermostat_setpoint(self, **kw): return True, "OK"
+        def set_thermostat_mode(self, m): return True, "OK"
+
+    with patch.object(cloud_commander, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(cloud_commander, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(cloud_commander, "log_sample", return_value=True), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")), \
+         patch.object(cloud_commander.time, "sleep", return_value=None):
+        # 1) Activate Comfort without comfort_boost_enabled -> defaults to False (PREHEAT_NORMAL)
+        r1 = cloud_commander.execute_command("autopilot_activate_comfort", {"comfort_target_temp_c": 21.0, "comfort_dhw_temp_c": 45}, write_receipt_file=False)
+        assert r1["success"] is True
+        assert autopilot.load_config()["comfort_boost_enabled"] is False
+        assert autopilot.load_state()["comfort_phase"] == "PREHEAT_NORMAL"
+        shift_norm = shifts_written[-1]
+
+        # 2) Toggle Boost ON live -> immediate jump to PREHEAT_BOOST with higher shift
+        r2 = cloud_commander.execute_command("autopilot_update_comfort_targets", {"comfort_boost_enabled": True}, write_receipt_file=False)
+        assert r2["success"] is True
+        assert autopilot.load_config()["comfort_boost_enabled"] is True
+        assert autopilot.load_state()["comfort_phase"] == "PREHEAT_BOOST"
+        assert shifts_written[-1] > shift_norm, f"Expected higher shift in BOOST vs NORMAL: {shifts_written}"
+
+        # 3) Switching to Casa Vuota resets comfort_boost_enabled to False
+        r3 = cloud_commander.execute_command("autopilot_activate_away", {"t_min_c": 7.5, "t_max_c": 8.8}, write_receipt_file=False)
+        assert r3["success"] is True
+        assert autopilot.load_config()["comfort_boost_enabled"] is False
+
+        # 4) Re-enable Boost then switch to Estate -> also resets comfort_boost_enabled to False
+        cloud_commander.execute_command("autopilot_activate_comfort", {"comfort_target_temp_c": 21.0, "comfort_boost_enabled": True}, write_receipt_file=False)
+        assert autopilot.load_config()["comfort_boost_enabled"] is True
+        r4 = cloud_commander.execute_command("autopilot_activate_summer", {"summer_dhw_temp_c": 45}, write_receipt_file=False)
+        assert r4["success"] is True
+        assert autopilot.load_config()["comfort_boost_enabled"] is False
+
+
+def test_46_audit_strategy_shows_comfort_ramp_and_pingpong(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    import subprocess
+    out = subprocess.check_output([sys.executable, "scripts/audit_strategy.py", "--local-only", "--hours", "36"], cwd=str(BASE_DIR)).decode("utf-8", errors="replace")
+    assert "Rampa=" in out
+    if "Sessioni Comfort: 0" not in out and "Nessuna sessione" not in out:
+        assert "PingPong=" in out and "SpintaRampa=" in out
+
+
 def main() -> int:
     print("=" * 72)
     print("  VITOCAL REMOTE - TEST SUITE METEO & CASI LIMITE AUTOPILOTA")
@@ -2043,6 +2203,9 @@ def main() -> int:
         ("41. Comfort: grazia 5m anti-lag BTicino & stop ping-pong Shift in boost", test_41_comfort_startup_grace_and_no_shift_pingpong),
         ("42. Traduzione logbook WO1C distingue SEK_PUMPE1 (acqua) e PRIMAERQUELLE1 (ventola)", test_42_wo1c_logbook_actor_translation),
         ("43. Fascia H24 continua 00:00-24:00 (con fallback 23:50) e auto-upgrade one-shot Comfort", test_43_schedule_24h_with_fallback_and_comfort_upgrade),
+        ("44. Rampa Normale PREHEAT_NORMAL: anti-ping-pong, freeze defrost/+15m & discesa Silent", test_44_comfort_normal_ramp_anti_pingpong_and_defrost_freeze),
+        ("45. Flag Boost Comfort: default OFF, toggle live & reset su Casa Vuota/Estate", test_45_comfort_boost_flag_default_off_toggle_and_resets),
+        ("46. Audit strategy stampa Rampa, PingPong Shift & SpintaRampa", test_46_audit_strategy_shows_comfort_ramp_and_pingpong),
     ]
     for title, fn in cases:
         _run_case(title, fn)

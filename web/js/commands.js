@@ -1023,6 +1023,7 @@ function setHomePendingState(isPending, text) {
     "btnHomeApplyTargets",
     "btnHomeCancelComfortTargets",
     "chkHomeComfortDhw",
+    "chkHomeComfortBoost",
     "btnHomeEditDhwTimer",
     "btnHomeClearDhwTimer",
     "btnHomeDhwBoost",
@@ -1452,7 +1453,10 @@ function renderAutopilotUI(cfg, st) {
       const cT = cfg.comfort_target_temp_c != null ? Number(cfg.comfort_target_temp_c).toFixed(1) : "21.0";
       const cD = cfg.comfort_dhw_temp_c != null ? Math.round(Number(cfg.comfort_dhw_temp_c)) : 45;
       const dTag = cfg.comfort_dhw_enabled ? `ACS ${cD}°C` : "ACS OFF";
-      synText.textContent = `🔥 COMFORT CASA H24 ATTIVO (Target ${cT}°C · ${dTag} · ${st.comfort_phase || stateCode})`;
+      const phRaw = String(st.comfort_phase || stateCode);
+      const phMap = { PREHEAT_NORMAL: "Rampa No-Res", PREHEAT_BOOST: "BOOST ⚡", APPROACH: "Avvicin.", MAINTAIN: "Regime" };
+      const phTag = phMap[phRaw] || phRaw;
+      synText.textContent = `🔥 COMFORT CASA H24 ATTIVO (Target ${cT}°C · ${dTag} · ${phTag})`;
     } else if (cfgMode === "summer_dhw") {
       const sD = cfg.summer_dhw_temp_c != null ? Math.round(Number(cfg.summer_dhw_temp_c)) : 45;
       synText.textContent = `☀️ ESTATE SOLO ACQUA CALDA ATTIVO (ACS ${sD}°C · Risc. OFF)`;
@@ -2098,6 +2102,7 @@ const homeTabState = {
   targetTempC: 21.0,
   dhwTempC: 45,
   dhwEnabled: false,
+  boostEnabled: false,
   summerDhwTempC: 45,
   comfortEdited: false,
   summerEdited: false,
@@ -2563,6 +2568,13 @@ function updateComfortModalDynamicUI() {
       hint.textContent = `⏰ Si accenderà da sola: ${formatShortAutoOn(res.autoOnUtcIso)} (2 ore prima dell'arrivo)`;
     }
   }
+
+  const boostChk = document.getElementById("chkComfortModalBoost");
+  const boostCard = document.getElementById("comfortModalBoostCard");
+  const boostWarn = document.getElementById("comfortModalBoostWarn");
+  const boostOn = Boolean(boostChk && boostChk.checked);
+  if (boostCard) boostCard.classList.toggle("is-on", boostOn);
+  if (boostWarn) boostWarn.style.display = boostOn ? "block" : "none";
 }
 
 function openComfortActivateModal() {
@@ -2586,6 +2598,8 @@ function openComfortActivateModal() {
   if (arrInp) arrInp.value = toLocalDatetimeInputValue(defArr);
   const autoRadio = document.querySelector('input[name="comfortDhwChoice"][value="auto"]');
   if (autoRadio) autoRadio.checked = true;
+  const boostChk = document.getElementById("chkComfortModalBoost");
+  if (boostChk) boostChk.checked = false;
   updateComfortModalDynamicUI();
   modal.classList.add("open");
   modal.setAttribute("aria-hidden", "false");
@@ -2656,6 +2670,14 @@ function initHomeTabUI() {
     renderHomeTab();
   });
 
+  document.getElementById("chkHomeComfortBoost")?.addEventListener("change", (e) => {
+    homeTabState.boostEnabled = Boolean(e.target.checked);
+    homeTabState.comfortEdited = true;
+    renderHomeTab();
+  });
+
+  document.getElementById("chkComfortModalBoost")?.addEventListener("change", updateComfortModalDynamicUI);
+
   document.getElementById("btnCloseHomeResult")?.addEventListener("click", () => {
     const b = document.getElementById("homeResultBanner");
     if (b) b.style.display = "none";
@@ -2683,10 +2705,14 @@ function initHomeTabUI() {
     const tC = homeTabState.targetTempC;
     const dC = homeTabState.dhwTempC;
     const dOn = Boolean(homeTabState.dhwEnabled);
+    const bOn = Boolean(homeTabState.boostEnabled);
+    const boostLine = bOn
+      ? "\n⚡ Boost Rapido: ATTIVO (⚠️ può usare resistenza COP 1 — consumi alti)"
+      : "\n🌿 Rampa: Normale efficiente (solo pompa di calore)";
     requestCommandConfirm(
       "autopilot_update_comfort_targets",
-      { comfort_target_temp_c: tC, comfort_dhw_temp_c: dC, comfort_dhw_enabled: dOn },
-      `Il Riscaldamento Casa è già attivo.\nVuoi confermare Casa a ${tC.toFixed(1)} °C (${dOn ? `Acqua Calda ${dC} °C` : "Acqua Calda spenta"})?`,
+      { comfort_target_temp_c: tC, comfort_dhw_temp_c: dC, comfort_dhw_enabled: dOn, comfort_boost_enabled: bOn },
+      `Il Riscaldamento Casa è già attivo.\nVuoi confermare Casa a ${tC.toFixed(1)} °C (${dOn ? `Acqua Calda ${dC} °C` : "Acqua Calda spenta"})?${boostLine}`,
       "home_comfort"
     );
   });
@@ -2729,6 +2755,7 @@ function initHomeTabUI() {
         autoOnIso = calc.autoOnUtcIso;
       }
     }
+    const bOn = Boolean(document.getElementById("chkComfortModalBoost")?.checked);
     closeComfortActivateModal();
     await executeCommandAction({
       command: "autopilot_activate_comfort",
@@ -2737,6 +2764,7 @@ function initHomeTabUI() {
         comfort_dhw_temp_c: dC,
         comfort_dhw_enabled: dOn,
         comfort_dhw_auto_on_utc: autoOnIso,
+        comfort_boost_enabled: bOn,
       },
       dirtyKey: "home_comfort",
       forceCloud: false,
@@ -2796,11 +2824,15 @@ function initHomeTabUI() {
     const tC = homeTabState.targetTempC;
     const dC = homeTabState.dhwTempC;
     const dOn = Boolean(homeTabState.dhwEnabled);
+    const bOn = Boolean(homeTabState.boostEnabled);
     const acsLine = dOn ? `🚿 Acqua Calda: ACCESA (${dC} °C)` : "🚿 Acqua Calda: SPENTA";
+    const boostLine = bOn
+      ? "\n⚡ Boost Rapido: ATTIVO (⚠️ la resistenza elettrica rende 1:1 / COP 1: consumi molto più alti!)"
+      : "\n🌿 Modalità Rampa: Normale (solo pompa di calore)";
     requestCommandConfirm(
       "autopilot_update_comfort_targets",
-      { comfort_target_temp_c: tC, comfort_dhw_temp_c: dC, comfort_dhw_enabled: dOn },
-      `Confermare e inviare alla pompa di calore?\n\n🏠 Casa: ${tC.toFixed(1)} °C\n${acsLine}`,
+      { comfort_target_temp_c: tC, comfort_dhw_temp_c: dC, comfort_dhw_enabled: dOn, comfort_boost_enabled: bOn },
+      `Confermare e inviare alla pompa di calore?\n\n🏠 Casa: ${tC.toFixed(1)} °C\n${acsLine}${boostLine}`,
       "home_comfort"
     );
   });
@@ -2875,12 +2907,14 @@ function renderHomeTab() {
   const cfgTarget = cfg.comfort_target_temp_c != null ? Number(cfg.comfort_target_temp_c) : 21.0;
   const cfgDhw = cfg.comfort_dhw_temp_c != null ? Math.round(Number(cfg.comfort_dhw_temp_c)) : 45;
   const cfgDhwEnabled = Boolean(cfg.comfort_dhw_enabled);
+  const cfgBoostEnabled = Boolean(cfg.comfort_boost_enabled);
   const cfgAutoOnIso = cfg.comfort_dhw_auto_on_utc || null;
   const cfgSummerDhw = cfg.summer_dhw_temp_c != null ? Math.round(Number(cfg.summer_dhw_temp_c)) : 45;
   if (!homeTabState.comfortEdited) {
     homeTabState.targetTempC = cfgTarget;
     homeTabState.dhwTempC = cfgDhw;
     homeTabState.dhwEnabled = cfgDhwEnabled;
+    homeTabState.boostEnabled = cfgBoostEnabled;
   }
   if (!homeTabState.summerEdited) {
     homeTabState.summerDhwTempC = cfgSummerDhw;
@@ -3056,18 +3090,42 @@ function renderHomeTab() {
     }
   }
 
+  // Boost checkbox & COP 1 warning
+  const chkBoost = document.getElementById("chkHomeComfortBoost");
+  const boostCard = document.getElementById("homeBoostCheckCard");
+  const boostHint = document.getElementById("homeBoostSubHint");
+  const boostWarn = document.getElementById("homeBoostCopWarning");
+  const boostOnNow = Boolean(homeTabState.boostEnabled);
+  if (chkBoost) chkBoost.checked = boostOnNow;
+  if (boostCard) boostCard.classList.toggle("is-on", boostOnNow);
+  if (boostWarn) boostWarn.style.display = boostOnNow ? "block" : "none";
+  if (boostHint) {
+    if (boostOnNow) {
+      boostHint.textContent = cfgBoostEnabled
+        ? "Attivo — resistenza elettrica ammessa (COP 1)"
+        : "Sarà attivato (premi Conferma e Invia)";
+    } else {
+      boostHint.textContent = cfgBoostEnabled
+        ? "Sarà spento — torna a sola PdC (premi Conferma e Invia)"
+        : "Spento — solo pompa di calore (consigliato)";
+    }
+  }
+
   // Explicit dirty / confirm state for Comfort (when active)
   const roomTempDirty = isComfort && Math.abs(homeTabState.targetTempC - cfgTarget) >= 0.1;
   const dhwToggleDirty = isComfort && Boolean(homeTabState.dhwEnabled) !== cfgDhwEnabled;
   const dhwTempDirty = isComfort && Boolean(homeTabState.dhwEnabled) && Math.round(homeTabState.dhwTempC) !== cfgDhw;
-  const comfortDirty = roomTempDirty || dhwToggleDirty || dhwTempDirty;
+  const boostDirty = isComfort && boostOnNow !== cfgBoostEnabled;
+  const comfortDirty = roomTempDirty || dhwToggleDirty || dhwTempDirty || boostDirty;
   const tDirtyTag = document.getElementById("homeComfortTempDirtyTag");
   const dToggleDirtyTag = document.getElementById("homeComfortDhwToggleDirtyTag");
   const dDirtyTag = document.getElementById("homeComfortDhwDirtyTag");
+  const bDirtyTag = document.getElementById("homeComfortBoostDirtyTag");
   const comfortDirtyBar = document.getElementById("homeComfortDirtyBar");
   if (tDirtyTag) tDirtyTag.style.display = roomTempDirty ? "inline-flex" : "none";
   if (dToggleDirtyTag) dToggleDirtyTag.style.display = dhwToggleDirty ? "inline-flex" : "none";
   if (dDirtyTag) dDirtyTag.style.display = dhwTempDirty ? "inline-flex" : "none";
+  if (bDirtyTag) bDirtyTag.style.display = boostDirty ? "inline-flex" : "none";
   if (tValEl) tValEl.classList.toggle("is-dirty", roomTempDirty);
   if (dValEl) dValEl.classList.toggle("is-dirty", dhwTempDirty);
   if (comfortDirtyBar) comfortDirtyBar.style.display = comfortDirty ? "grid" : "none";
@@ -3093,7 +3151,7 @@ function renderHomeTab() {
     badge.classList.remove("is-comfort", "is-away", "is-summer");
     if (isComfort) {
       badge.classList.add("is-comfort");
-      badge.textContent = "🔥 Riscaldamento attivo";
+      badge.textContent = cfgBoostEnabled ? "🔥⚡ Riscaldamento (BOOST)" : "🔥 Riscaldamento attivo";
     } else if (isSummer) {
       badge.classList.add("is-summer");
       badge.textContent = "☀️ Estate: Solo Acqua";

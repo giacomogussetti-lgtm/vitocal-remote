@@ -472,6 +472,79 @@ def main() -> int:
             tag = "-> STACCO 7209!" if c["cutoff_7209"] else ("-> sfiorato" if c["max_sat"] >= 82 else "-> stabile")
             print(f"    • Ciclo #{c['idx']} ({c['start']}): SatMax={c['max_sat']}% (🔴={c['red_samples']} samp) | MargMin BUF={mb_s}, EWT={me_s} {tag}")
 
+    ap_mode = str(cfg.get("mode") or "away_antifrost")
+    c_tgt = float(cfg.get("comfort_target_temp_c") or 21.0)
+    c_boost_on = bool(cfg.get("comfort_boost_enabled", False))
+    c_lead_k = float(cfg.get("comfort_normal_lead_k") or 1.8)
+    comfort_pts = [
+        (dt, s) for wi, (dt, s) in enumerate(window)
+        if not blackout_flags[wi]
+        and (
+            str(s.get("active_program") or "").lower() == "normal"
+            or (s.get("normal_setpoint_c") is not None and float(s["normal_setpoint_c"]) >= 18.0 and str(s.get("active_mode") or "") == "dhwAndHeating")
+            or (s.get("indoor_temp_bticino_c") is not None and float(s["indoor_temp_bticino_c"]) >= 13.0 and (s.get("compressor_active") == 1 or s.get("grundfos_pump_active") == 1))
+        )
+    ]
+    c_segs: list[list[tuple[datetime, dict[str, Any]]]] = []
+    cur_cs: list[tuple[datetime, dict[str, Any]]] = []
+    for dt_c, s_c in comfort_pts:
+        if cur_cs and (dt_c - cur_cs[-1][0]).total_seconds() > 3600:
+            c_segs.append(cur_cs)
+            cur_cs = [(dt_c, s_c)]
+        else:
+            cur_cs.append((dt_c, s_c))
+    if cur_cs:
+        c_segs.append(cur_cs)
+
+    c_seg_stats: list[dict[str, Any]] = []
+    ramp_low_mod_warn = False
+    ramp_pingpong_warn = False
+    for seg in c_segs:
+        shifts_seq: list[tuple[datetime, int]] = []
+        ramp_mods_day: list[float] = []
+        s1_vals: list[int] = []
+        s2_vals: list[int] = []
+        for dt_s, sc in seg:
+            tin_v = sc.get("indoor_temp_bticino_c")
+            in_ramp = (tin_v is None) or (float(tin_v) < c_tgt - 1.5)
+            sh_v = sc.get("heating_curve_shift")
+            if in_ramp and sh_v is not None:
+                sh_i = int(round(float(sh_v)))
+                if not shifts_seq or shifts_seq[-1][1] != sh_i:
+                    shifts_seq.append((dt_s, sh_i))
+            fan_v = sc.get("primary_pump_rotation_percent")
+            mod_v = sc.get("compressor_modulation_percent")
+            ph_v = str(sc.get("compressor_phase") or "").lower()
+            if in_ramp and ph_v == "heating" and sc.get("compressor_active") == 1 and fan_v is not None and float(fan_v) >= 85.0 and mod_v is not None and float(mod_v) > 0:
+                ramp_mods_day.append(float(mod_v))
+            if sc.get("heating_rod_level1_s") is not None:
+                s1_vals.append(int(sc["heating_rod_level1_s"]))
+            if sc.get("heating_rod_level2_s") is not None:
+                s2_vals.append(int(sc["heating_rod_level2_s"]))
+        shift_changes = max(0, len(shifts_seq) - 1)
+        pingpong_cnt = 0
+        for idx_s in range(2, len(shifts_seq)):
+            d_prev = shifts_seq[idx_s - 1][1] - shifts_seq[idx_s - 2][1]
+            d_curr = shifts_seq[idx_s][1] - shifts_seq[idx_s - 1][1]
+            dt_rev = (shifts_seq[idx_s][0] - shifts_seq[idx_s - 1][0]).total_seconds() / 60.0
+            if d_prev * d_curr < 0 and dt_rev <= 45.0:
+                pingpong_cnt += 1
+        low_mod_pct_day = (100.0 * sum(1 for m in ramp_mods_day if m < 68.0) / len(ramp_mods_day)) if ramp_mods_day else 0.0
+        avg_mod_day = (sum(ramp_mods_day) / len(ramp_mods_day)) if ramp_mods_day else None
+        if len(ramp_mods_day) >= 6 and low_mod_pct_day > 15.0:
+            ramp_low_mod_warn = True
+        if pingpong_cnt > 0:
+            ramp_pingpong_warn = True
+        c_seg_stats.append({
+            "shift_changes": shift_changes,
+            "pingpong_cnt": pingpong_cnt,
+            "ramp_mods_day": ramp_mods_day,
+            "avg_mod_day": avg_mod_day,
+            "low_mod_pct_day": low_mod_pct_day,
+            "s1_delta": max(0, s1_vals[-1] - s1_vals[0]) if len(s1_vals) >= 2 else 0,
+            "s2_delta": max(0, s2_vals[-1] - s2_vals[0]) if len(s2_vals) >= 2 else 0,
+        })
+
     # Automated tuning hints
     print("\n--- RACCOMANDAZIONI DIAGNOSTICHE ---")
     if def_lwt_min is not None and def_lwt_min < 12.0:
@@ -505,6 +578,10 @@ def main() -> int:
         print(f"  [i] {high_dt_sup_buf_cycles} cicli con ΔT Mandata-Puffer medio > 2.5K a Grundfos ON: possibile squilibrio/stratificazione puffer.")
     if near_miss_7209_cycles > 0:
         print(f"  [i] {near_miss_7209_cycles} cicli hanno sfiorato la soglia 7209 (SatMax ≥ 82%) pur senza staccare: margine puffer stretto sui picchi PI.")
+    if not c_boost_on and ramp_low_mod_warn:
+        print("  [!] ATTENZIONE RAMPA NORMALE: compressore sta modulando in giù (<68% fuori Silent Mode) durante il riscaldamento! Valutare aumento comfort_normal_lead_k (+0.3..+0.5K).")
+    if ramp_pingpong_warn:
+        print("  [!] ATTENZIONE PING-PONG SHIFT: rilevate oscillazioni di segno opposto <= 45m sullo Shift in rampa Comfort!")
     if not short_no_gf and not short_with_gf and cycles:
         print("  [✓] Nessun ciclo breve rilevato sui cicli registrati.")
     if not cfg.get("enabled"):
@@ -512,8 +589,6 @@ def main() -> int:
 
     # Comfort H24 Sessions & 24h API Quota Audit (mandatory on every check)
     print("\n--- AUDIT SESSIONI HEATING COMFORT H24 & QUOTE API ---")
-    ap_mode = str(cfg.get("mode") or "away_antifrost")
-    c_tgt = float(cfg.get("comfort_target_temp_c") or 21.0)
     c_dhw_on = bool(cfg.get("comfort_dhw_enabled", False))
     c_dhw_t = int(cfg.get("comfort_dhw_temp_c") or 45)
     c_phase = st.get("comfort_phase") or "--"
@@ -521,8 +596,9 @@ def main() -> int:
     c_shift_app = st.get("comfort_applied_shift_k")
     c_lwt_app = st.get("comfort_target_lwt_c")
     c_eta = st.get("comfort_eta") if isinstance(st.get("comfort_eta"), dict) else {}
+    ramp_mode_lbl = "BOOST ⚡ (Resistenza ammessa)" if c_boost_on else f"Normale (No Resistenza, lead=+{c_lead_k:.1f}K)"
     print(
-        f"  Modalità Attiva : {ap_mode} (enabled={cfg.get('enabled')}) | Fase={c_phase} | "
+        f"  Modalità Attiva : {ap_mode} (enabled={cfg.get('enabled')}) | Rampa={ramp_mode_lbl} | Fase={c_phase} | "
         f"T_target={c_tgt:.1f}°C | ACS={'ON ' + str(c_dhw_t) + '°C' if c_dhw_on else 'OFF (10°C)'} | "
         f"Shift={c_shift_app if c_shift_app is not None else '--'} (Trim {c_trim:+d}K) | "
         f"LWT_tgt={c_lwt_app if c_lwt_app is not None else '--'}°C"
@@ -530,28 +606,10 @@ def main() -> int:
     if c_eta and not c_eta.get("at_target"):
         print(f"  Stima ETA Casa  : {c_eta.get('summary', '--')} (progresso {c_eta.get('progress_pct', 0)}%)")
 
-    comfort_pts = [
-        (dt, s) for wi, (dt, s) in enumerate(window)
-        if not blackout_flags[wi]
-        and (
-            str(s.get("active_program") or "").lower() == "normal"
-            or (s.get("normal_setpoint_c") is not None and float(s["normal_setpoint_c"]) >= 18.0 and str(s.get("active_mode") or "") == "dhwAndHeating")
-            or (s.get("indoor_temp_bticino_c") is not None and float(s["indoor_temp_bticino_c"]) >= 13.0 and (s.get("compressor_active") == 1 or s.get("grundfos_pump_active") == 1))
-        )
-    ]
     if comfort_pts:
-        c_segs: list[list[tuple[datetime, dict[str, Any]]]] = []
-        cur_cs: list[tuple[datetime, dict[str, Any]]] = []
-        for dt_c, s_c in comfort_pts:
-            if cur_cs and (dt_c - cur_cs[-1][0]).total_seconds() > 3600:
-                c_segs.append(cur_cs)
-                cur_cs = [(dt_c, s_c)]
-            else:
-                cur_cs.append((dt_c, s_c))
-        if cur_cs:
-            c_segs.append(cur_cs)
         print(f"  Sessioni Comfort: {len(c_segs)} rilevate nella finestra ({len(comfort_pts)} campioni)")
-        for ci, seg in enumerate(c_segs[-4:], 1):
+        start_ci = max(0, len(c_segs) - 4)
+        for ci, (seg, cstat) in enumerate(zip(c_segs[start_ci:], c_seg_stats[start_ci:]), 1):
             t0, t1 = seg[0][0], seg[-1][0]
             dur_h = max(0.05, (t1 - t0).total_seconds() / 3600.0)
             tins_c = [float(s["indoor_temp_bticino_c"]) for _, s in seg if s.get("indoor_temp_bticino_c") is not None]
@@ -568,9 +626,15 @@ def main() -> int:
             low_m_pct = (100.0 * sum(1 for m in mods_c if m <= 48.0) / len(mods_c)) if mods_c else 0.0
             mod_desc = f"Mod={sum(mods_c)/len(mods_c):.0f}% (<=48%:{low_m_pct:.0f}%)" if mods_c else "Mod=0%"
             lwt_desc = f"LWT avg={sum(lwts_c)/len(lwts_c):.1f}/max={max(lwts_c):.1f}°C" if lwts_c else "LWT=n/a"
+            ramp_day_desc = (
+                f"SpintaRampa={cstat['avg_mod_day']:.0f}% (<68%:{cstat['low_mod_pct_day']:.0f}%)"
+                if cstat["avg_mod_day"] is not None
+                else "SpintaRampa=n/a"
+            )
             print(
                 f"    • #{ci} {t0.astimezone(CET).strftime('%d/%m %H:%M')}->{t1.astimezone(CET).strftime('%d/%m %H:%M')} ({dur_h:.1f}h) | "
-                f"Casa={tin_desc} | {mod_desc} | {lwt_desc} | Def={defs_c} ({defs_c/dur_h:.2f}/h)"
+                f"Casa={tin_desc} | {mod_desc} | {lwt_desc} | Def={defs_c} ({defs_c/dur_h:.2f}/h) | "
+                f"ShiftCambi={cstat['shift_changes']} PingPong={cstat['pingpong_cnt']} | {ramp_day_desc} | S1+{cstat['s1_delta']}s/S2+{cstat['s2_delta']}s"
             )
     else:
         print("  Sessioni Comfort: Nessuna sessione Heating Comfort H24 attiva nella finestra analizzata.")

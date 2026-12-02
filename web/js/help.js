@@ -13,9 +13,15 @@ const HELP_CATALOG = {
   },
   home_mode_comfort: {
     title: "🔥 Riscaldamento Casa & Stima Tempo",
-    what: "Accende il riscaldamento a pavimento 24 ore su 24 portando e mantenendo la casa alla temperatura scelta (consigliato 20.5 – 21.5 °C).",
+    what: "Accende il riscaldamento a pavimento 24 ore su 24 portando e mantenendo la casa alla temperatura scelta (consigliato 20.5 – 21.5 °C). Di default usa solo la pompa di calore ad alta efficienza, senza sprecare corrente con la resistenza elettrica.",
     impact: "Quando premi «Accendi Riscaldamento», ti chiede anche cosa fare con l'acqua calda (accenderla in automatico 2 ore prima dell'arrivo, subito, o a mano). Qui sotto trovi la stima aggiornata di quante ore servono con il meteo dei prossimi giorni.",
     tip: "Con casa fredda (~8 °C) servono circa 2 giorni: guarda la stima qui sotto per sapere quando accendere prima di partire!"
+  },
+  home_comfort_boost: {
+    title: "⚡ Boost Rapido (Resistenza Elettrica)",
+    what: "Spunta opzionale (spenta di default) che abilita la rampa aggressiva: la pompa di calore spinge al massimo fin da subito e può far intervenire la resistenza elettrica di supporto.",
+    impact: "ATTENZIONE AI CONSUMI: la resistenza elettrica ha rendimento 1:1 (COP 1), cioè consuma circa 3 volte più elettricità della pompa di calore (COP ~3) per dare lo stesso calore. Quando è spenta, l'Autopilota fa comunque spingere forte il compressore tenendo però la curva appena sopra l'acqua reale per evitare la resistenza.",
+    tip: "Lasciala SPENTA per i normali pre-riscaldamenti; usala solo se arrivi all'ultimo momento e serve massima velocità."
   },
   home_comfort_dhw: {
     title: "🚿 Acqua Calda (Docce & Sanitari)",
@@ -289,7 +295,7 @@ const HELP_CATALOG = {
   },
   ap_comfort_strategy: {
     title: "🔥 Strategia Automatica Riscaldamento Casa H24",
-    what: "Regola automaticamente la curva climatica (Inclinazione 0.6) in 3 fasi: Rampa Veloce (fino a 39–40 °C max ammesso) quando la casa è fredda, Avvicinamento Dolce negli ultimi 1.5 °C, e Mantenimento Efficiente (Shift base -5 K con Auto-Trim lento ±1 K ogni 3 ore).",
+    what: "Regola automaticamente la curva climatica (Inclinazione 0.6) in 3 fasi: Rampa Efficiente (No Resistenza, default: insegue LWT_live + 1.8 K tenendo il compressore in spinta senza caricare l'integrale resistenza 7312) oppure Boost Rapido (opzionale, fino a 39–40 °C max), Avvicinamento Dolce negli ultimi 1.5 °C, e Mantenimento Efficiente (Shift base -5 K con Auto-Trim lento ±1 K ogni 3 ore).",
     impact: "Il BTicino viene tenuto aperto ben sopra la soglia (26 °C con rinnovo ogni 12h e ripristino automatico al tick successivo se toccato a muro) così la Grundfos gira continua e la PdC modula al minimo senza short-cycling.",
     tip: "Con casa fredda attorno a 8 °C servono circa 44–56 ore (~2 giorni) per arrivare a 20.5–21 °C: conviene accendere mercoledì pomeriggio per venerdì sera."
   },
