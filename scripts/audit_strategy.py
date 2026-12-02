@@ -449,16 +449,22 @@ def main() -> int:
             low_dt_prim_cycles += 1
         if avg_dt_sb is not None and dur_min >= 15 and gf_pct >= 50 and avg_dt_sb > 2.5:
             high_dt_sup_buf_cycles += 1
-        # 7209 saturation summary on this cycle
+        # 7209 saturation summary on this cycle (evaluate tail to separate 7209 vs 40C hardware ceiling cutouts)
         g_cyc = [gauge_by_ts[dt_c] for dt_c, _ in cyc if gauge_by_ts.get(dt_c, {}).get("mode") == "heating"]
+        tail_g = g_cyc[-3:]
         max_sat = max((g["pct"] for g in g_cyc), default=0)
+        tail_max_sat = max((g["pct"] for g in tail_g), default=0)
+        tail_buf_max = max((float(s["buffer_temp_c"]) for _, s in cyc[-3:] if s.get("buffer_temp_c") is not None), default=0.0)
+        tail_lwt_max = max((float(s["pdc_supply_temp_c"]) for _, s in cyc[-3:] if s.get("pdc_supply_temp_c") is not None), default=0.0)
         min_mb = min((g["margin_buf"] for g in g_cyc if g["margin_buf"] is not None), default=None)
         min_me = min((g["margin_ewt"] for g in g_cyc if g["margin_ewt"] is not None), default=None)
         red_cnt = sum(1 for g in g_cyc if g["tone"] == "danger")
         ended_in_active_sched = str(cyc[-1][1].get("active_program") or "standby").lower() != "standby" and (
             idx < len(cycles) and (cycles[idx][0][0] - cyc[-1][0]).total_seconds() < 3600
         )
-        if max_sat >= 82 and not ended_in_active_sched:
+        cutoff_7209 = ended_in_active_sched and tail_max_sat >= 85
+        cutoff_max_lwt = ended_in_active_sched and (not cutoff_7209) and (tail_buf_max >= 39.6 or tail_lwt_max >= 41.0)
+        if max_sat >= 82 and not cutoff_7209:
             near_miss_7209_cycles += 1
         sat_icon = "🔴" if max_sat >= 85 else ("🟡" if max_sat >= 64 else "🟢")
         cycle_7209_summaries.append({
@@ -468,7 +474,8 @@ def main() -> int:
             "red_samples": red_cnt,
             "min_mb": min_mb,
             "min_me": min_me,
-            "cutoff_7209": ended_in_active_sched and max_sat >= 85,
+            "cutoff_7209": cutoff_7209,
+            "cutoff_max_lwt": cutoff_max_lwt,
         })
         p1_str = f"VentODU={avg_p1:3.0f}%" if avg_p1 is not None else "VentODU=--"
         dtp_str = f"ΔTp={avg_dt_p:4.1f}K" if avg_dt_p is not None else "ΔTp=--"
@@ -499,7 +506,10 @@ def main() -> int:
         for c in cycle_7209_summaries[-4:]:
             mb_s = f"{c['min_mb']:+.1f}K" if c["min_mb"] is not None else "--"
             me_s = f"{c['min_me']:+.1f}K" if c["min_me"] is not None else "--"
-            tag = "-> STACCO 7209!" if c["cutoff_7209"] else ("-> sfiorato" if c["max_sat"] >= 82 else "-> stabile")
+            tag = (
+                "-> STACCO 7209!" if c["cutoff_7209"]
+                else ("-> STACCO LIMITE MAX 40°C!" if c.get("cutoff_max_lwt") else ("-> sfiorato" if c["max_sat"] >= 82 else "-> stabile"))
+            )
             print(f"    • Ciclo #{c['idx']} ({c['start']}): SatMax={c['max_sat']}% (🔴={c['red_samples']} samp) | MargMin BUF={mb_s}, EWT={me_s} {tag}")
 
     ap_mode = str(cfg.get("mode") or "away_antifrost")

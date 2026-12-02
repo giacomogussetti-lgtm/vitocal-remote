@@ -2287,6 +2287,93 @@ def test_48_comfort_hidden_defrost_freezes_shift_and_caps_stepdown(cfg_file: Pat
     assert ph5 == "PREHEAT_NORMAL" and sh5 == -4 and (lwt5 - 31.1) <= 2.0, f"Expected Shift=-4 (T-L <= 2.0K), got Shift={sh5}, LWT={lwt5}"
 
 
+def test_49_comfort_normal_ceiling_375_and_post_off_restart_freeze(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    cfg_norm = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_target_temp_c=21.0, comfort_boost_enabled=False, comfort_normal_max_lwt_c=37.5)
+    cfg_boost = dict(cfg_norm, comfort_boost_enabled=True, comfort_boost_lwt_c=39.0)
+
+    # 1) 02/12 19:55 scenario: Shift=+3 -> 38.7 C pushes BUF to 39.9 C / LWT 41.2 C (near 40C hardware cutout).
+    # PREHEAT_NORMAL must respect comfort_normal_max_lwt_c=37.5 C and step down from Shift=+3 to Shift=+2 (37.7 C).
+    ph_n, _, lwt_n, sh_n = autopilot.compute_comfort_desired_shift(
+        t_in_c=14.5, target_temp_c=21.0, oat_c=1.6, cfg=cfg_norm, live_lwt_c=41.2, live_buf_c=39.9, current_shift=3
+    )
+    assert ph_n == "PREHEAT_NORMAL" and sh_n == 2 and lwt_n <= 37.8, f"Expected step-down to Shift=+2 (<=37.8C), got Shift={sh_n}, LWT={lwt_n}"
+
+    # PREHEAT_BOOST still reaches 39.0 C ceiling
+    ph_b, _, lwt_b, sh_b = autopilot.compute_comfort_desired_shift(
+        t_in_c=14.5, target_temp_c=21.0, oat_c=1.6, cfg=cfg_boost, live_lwt_c=41.2, live_buf_c=39.9, current_shift=3
+    )
+    assert ph_b == "PREHEAT_BOOST" and sh_b == 3 and lwt_b >= 38.5, f"Expected BOOST to stay at 38.7C, got Shift={sh_b}, LWT={lwt_b}"
+
+    # 2) 02/12 18:55 -> 19:01 post-OFF restart recovery freeze:
+    # Compressor was OFF at 18:55, restarts at 19:01 with LWT=33.6, BUF=31.5, Shift=+3 -> must freeze curve for 15m (no +3->+2->+3 ping-pong)
+    t_off = datetime(2026, 12, 2, 17, 55, tzinfo=timezone.utc)  # 18:55 CET
+    t_res = t_off + timedelta(minutes=6)                        # 19:01 CET
+    autopilot.save_config(cfg_norm)
+    autopilot.save_state({
+        "state": "COMFORT_ACTIVE",
+        "active_mode_profile": "comfort_home",
+        "comfort_started_utc": (t_off - timedelta(hours=30)).isoformat(),
+        "comfort_phase": "PREHEAT_NORMAL",
+        "comfort_schedule_24h_applied": True,
+        "comfort_last_curve_write_utc": (t_off - timedelta(hours=3)).isoformat(),
+        "comfort_last_shift_dir": 1,
+        "comfort_last_bticino_refresh_utc": t_off.isoformat(),
+        "comfort_last_defrost_utc": (t_off - timedelta(minutes=40)).isoformat(),
+    })
+    curve_writes: list[int] = []
+
+    class DummyBT:
+        def set_thermostat_setpoint(self, **kw): return True, "OK"
+
+    class DummyVi:
+        def connect(self): return None
+        def set_heating_curve(self, slope, shift): curve_writes.append(int(shift)); return True, "OK"
+        def set_normal_temperature(self, v): return True, "OK"
+        def set_reduced_temperature(self, v): return True, "OK"
+        def set_dhw_temperature(self, v): return True, "OK"
+        def set_mode(self, m): return True, "OK"
+        def set_heating_schedule_simple(self, **kw): return True, "OK"
+
+    s_off = {
+        "timestamp_utc": t_off.isoformat(),
+        "external_temp_c": 1.6,
+        "indoor_temp_bticino_c": 14.4,
+        "indoor_setpoint_bticino_c": 26.0,
+        "grundfos_pump_active": 1,
+        "compressor_active": 0,
+        "compressor_modulation_percent": 0.0,
+        "compressor_phase": "preparing",
+        "pdc_supply_temp_c": 31.0,
+        "pdc_return_temp_c": 31.2,
+        "buffer_temp_c": 32.5,
+        "suction_gas_temp_c": 8.0,
+        "heating_curve_slope": 0.6,
+        "heating_curve_shift": 3,
+        "normal_setpoint_c": 21.0,
+        "reduced_setpoint_c": 21.0,
+        "dhw_setpoint_c": 10.0,
+        "active_mode": "dhwAndHeating",
+    }
+    s_res = {
+        **s_off,
+        "timestamp_utc": t_res.isoformat(),
+        "compressor_active": 1,
+        "compressor_modulation_percent": 60.0,
+        "compressor_phase": "heating",
+        "pdc_supply_temp_c": 33.6,
+        "pdc_return_temp_c": 30.7,
+        "buffer_temp_c": 31.5,
+        "suction_gas_temp_c": 0.0,
+    }
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        r_off = autopilot.run_autopilot_tick(s_off, dry_run=False, now_utc_override=t_off, weather_cache_file=wx_file)
+        assert r_off["comfort_last_off_utc"] == t_off.isoformat()
+        autopilot.run_autopilot_tick(s_res, dry_run=False, now_utc_override=t_res, weather_cache_file=wx_file)
+    assert curve_writes == [], f"Post-OFF restart must freeze curve for 15m, got {curve_writes}"
+
+
 def main() -> int:
     print("=" * 72)
     print("  VITOCAL REMOTE - TEST SUITE METEO & CASI LIMITE AUTOPILOTA")
@@ -2340,6 +2427,7 @@ def main() -> int:
         ("46. Audit strategy stampa Rampa, PingPong Shift & SpintaRampa", test_46_audit_strategy_shows_comfort_ramp_and_pingpong),
         ("47. APPROACH in Normale evita salto verso 38C (target 21C & 15C)", test_47_comfort_approach_no_jump_when_boost_disabled),
         ("48. Defrost nascosto tra poll: freeze 15m, cap -1K & guardia 7312 <=2K", test_48_comfort_hidden_defrost_freezes_shift_and_caps_stepdown),
+        ("49. Tetto PREHEAT_NORMAL 37.5C (anti-40C) & freeze 15m post-riavvio OFF", test_49_comfort_normal_ceiling_375_and_post_off_restart_freeze),
     ]
     for title, fn in cases:
         _run_case(title, fn)

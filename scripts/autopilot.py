@@ -94,6 +94,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "comfort_boost_enabled": False,
     "comfort_normal_lead_k": 1.8,
     "comfort_normal_min_lwt_c": 24.5,
+    "comfort_normal_max_lwt_c": 37.5,
     "comfort_boost_lwt_c": 39.0,
     "comfort_base_shift_k": -5,
     "comfort_trim_cooldown_minutes": 180,
@@ -813,7 +814,9 @@ def compute_comfort_desired_shift(
         maint_shift -= 1
     lwt_maint = compute_wo1c_lwt(oat_c, float(sp_int), slope, float(maint_shift))
     boost_max = min(40.0, max(32.0, float(cfg.get("comfort_boost_lwt_c", 39.0))))
+    normal_max = min(boost_max, max(32.0, float(cfg.get("comfort_normal_max_lwt_c", 37.5))))
     ramp_ceiling_lwt = max(lwt_maint + 2.0, min(boost_max, max(34.0, float(t_in_c) + 24.0)))
+    normal_ceiling_lwt = max(lwt_maint + 2.0, min(normal_max, max(34.0, float(t_in_c) + 24.0)))
 
     gap = float(target_temp_c) - float(t_in_c)
     if float(t_in_c) >= float(target_temp_c) + 1.8:
@@ -828,26 +831,28 @@ def compute_comfort_desired_shift(
             desired_lwt = ramp_ceiling_lwt
         else:
             phase = "PREHEAT_NORMAL"
-            min_floor = max(22.0, min(ramp_ceiling_lwt, float(cfg.get("comfort_normal_min_lwt_c", 24.5))))
+            min_floor = max(22.0, min(normal_ceiling_lwt, float(cfg.get("comfort_normal_min_lwt_c", 24.5))))
             lead_k = max(0.8, min(3.5, float(cfg.get("comfort_normal_lead_k", 1.8))))
             if live_lwt_c is not None:
                 tracked_lwt = float(live_lwt_c) + lead_k
                 if live_buf_c is not None:
                     tracked_lwt = max(tracked_lwt, float(live_buf_c) + lead_k + 1.2)
                 tracked_lwt = min(tracked_lwt, float(live_lwt_c) + lead_k + 0.1)
-                desired_lwt = max(min_floor, min(ramp_ceiling_lwt, tracked_lwt))
+                desired_lwt = max(min_floor, min(normal_ceiling_lwt, tracked_lwt))
             else:
-                desired_lwt = max(min_floor, min(ramp_ceiling_lwt, float(t_in_c) + 18.0))
+                desired_lwt = max(min_floor, min(normal_ceiling_lwt, float(t_in_c) + 18.0))
     else:
         phase = "APPROACH"
         frac = max(0.0, min(1.0, (gap - 0.3) / 1.2))
         desired_lwt = lwt_maint + frac * max(0.0, boost_max - lwt_maint)
-        if not bool(cfg.get("comfort_boost_enabled", False)) and live_lwt_c is not None:
-            lead_k = max(0.8, min(3.5, float(cfg.get("comfort_normal_lead_k", 1.8))))
-            normal_cap = max(lwt_maint, float(live_lwt_c) + lead_k)
-            if live_buf_c is not None:
-                normal_cap = max(normal_cap, float(live_buf_c) + lead_k + 1.5)
-            desired_lwt = min(desired_lwt, normal_cap)
+        if not bool(cfg.get("comfort_boost_enabled", False)):
+            desired_lwt = min(desired_lwt, normal_max)
+            if live_lwt_c is not None:
+                lead_k = max(0.8, min(3.5, float(cfg.get("comfort_normal_lead_k", 1.8))))
+                normal_cap = max(lwt_maint, float(live_lwt_c) + lead_k)
+                if live_buf_c is not None:
+                    normal_cap = max(normal_cap, float(live_buf_c) + lead_k + 1.5)
+                desired_lwt = min(desired_lwt, normal_cap)
 
     best_shift = maint_shift
     best_lwt = lwt_maint
@@ -858,7 +863,7 @@ def compute_comfort_desired_shift(
         if cand_lwt > 40.05:
             continue
         err = abs(cand_lwt - desired_lwt)
-        if phase == "PREHEAT_NORMAL" and live_lwt_c is not None and float(live_lwt_c) >= (max(22.0, min(ramp_ceiling_lwt, float(cfg.get("comfort_normal_min_lwt_c", 24.5)))) - 1.5):
+        if phase == "PREHEAT_NORMAL" and live_lwt_c is not None and float(live_lwt_c) >= (max(22.0, min(normal_ceiling_lwt, float(cfg.get("comfort_normal_min_lwt_c", 24.5)))) - 1.5):
             if cand_lwt > float(live_lwt_c) + lead_k_loop + 0.25:
                 err += 0.6
         if phase == "PREHEAT_NORMAL" and current_shift is not None and sh > current_shift and cand_lwt >= desired_lwt - 0.3:
@@ -872,7 +877,7 @@ def compute_comfort_desired_shift(
         cur_sh = int(current_shift)
         cur_lwt_target = compute_wo1c_lwt(oat_c, float(sp_int), slope, float(cur_sh))
         lead_k = max(0.8, min(3.5, float(cfg.get("comfort_normal_lead_k", 1.8))))
-        if cur_lwt_target <= 40.05:
+        if cur_lwt_target <= normal_ceiling_lwt + 0.55:
             if best_shift > cur_sh:
                 if desired_lwt < cur_lwt_target + 0.6:
                     best_shift = cur_sh
@@ -1287,9 +1292,14 @@ def _run_comfort_home_tick(
     )
     if is_defrost_now:
         st["comfort_last_defrost_utc"] = now_iso
+    if comp_active != 1:
+        st["comfort_last_off_utc"] = now_iso
     last_def_dt = _parse_iso(st.get("comfort_last_defrost_utc"))
+    last_off_dt = _parse_iso(st.get("comfort_last_off_utc"))
     in_defrost_or_recovery = is_defrost_now or (
         last_def_dt is not None and (now_utc - last_def_dt).total_seconds() < 15 * 60
+    ) or (
+        last_off_dt is not None and (now_utc - last_off_dt).total_seconds() < 15 * 60
     )
 
     prev_phase = st.get("comfort_phase")
