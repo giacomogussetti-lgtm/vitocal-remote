@@ -296,6 +296,35 @@ def main() -> int:
     if cur_def:
         defrost_episodes.append(cur_def)
 
+    hidden_defrost_samples = []
+    for wi, (dt, s) in enumerate(window):
+        if blackout_flags[wi] or "defrost" in str(s.get("compressor_phase") or "").lower():
+            continue
+        is_run = (s.get("compressor_active") == 1) or ((s.get("compressor_modulation_percent") or 0) > 0)
+        if not is_run:
+            continue
+        lwt_h, ewt_h = s.get("pdc_supply_temp_c"), s.get("pdc_return_temp_c")
+        tsuc_h, oat_h = s.get("suction_gas_temp_c"), s.get("external_temp_c")
+        is_hid = (
+            (lwt_h is not None and ewt_h is not None and (float(lwt_h) - float(ewt_h)) <= 0.5)
+            or (tsuc_h is not None and oat_h is not None and (float(tsuc_h) - float(oat_h)) >= 8.0)
+        )
+        if is_hid:
+            # Skip if already within 600s of an explicit defrost episode sample
+            near_exp = any(abs((dt - d_dt).total_seconds()) <= 600 for d_dt, _ in defrost_samples)
+            if not near_exp:
+                hidden_defrost_samples.append((dt, s))
+    hidden_defrost_episodes = []
+    cur_hid = []
+    for dt, s in hidden_defrost_samples:
+        if cur_hid and (dt - cur_hid[-1][0]).total_seconds() > 600:
+            hidden_defrost_episodes.append(cur_hid)
+            cur_hid = [(dt, s)]
+        else:
+            cur_hid.append((dt, s))
+    if cur_hid:
+        hidden_defrost_episodes.append(cur_hid)
+
     def_lwt_mins = [s["pdc_supply_temp_c"] for _, s in defrost_samples if s.get("pdc_supply_temp_c") is not None]
     def_buf_mins = [s["buffer_temp_c"] for _, s in defrost_samples if s.get("buffer_temp_c") is not None]
     def_lwt_min = min(def_lwt_mins) if def_lwt_mins else None
@@ -309,7 +338,8 @@ def main() -> int:
         if (def_lwt_min is not None and def_buf_min is not None)
         else ""
     )
-    print(f"Defrost / Frost : {len(defrost_episodes)} episodi distinti ({len(defrost_samples)} campioni){bphe_str} | antigelo HW={len(frost_samples)}")
+    hid_str = f" (+{len(hidden_defrost_episodes)} nascosti tra poll)" if hidden_defrost_episodes else ""
+    print(f"Defrost / Frost : {len(defrost_episodes)} episodi distinti{hid_str} ({len(defrost_samples)} campioni){bphe_str} | antigelo HW={len(frost_samples)}")
     if blackout_spans:
         bo_desc = ", ".join(
             f"{b0.astimezone(CET).strftime('%d/%m %H:%M')}->{b1.astimezone(CET).strftime('%H:%M')} ({max(1, int((b1 - b0).total_seconds() // 60))}m, {cnt} samp)"
@@ -515,7 +545,17 @@ def main() -> int:
             fan_v = sc.get("primary_pump_rotation_percent")
             mod_v = sc.get("compressor_modulation_percent")
             ph_v = str(sc.get("compressor_phase") or "").lower()
-            if in_ramp and ph_v == "heating" and sc.get("compressor_active") == 1 and fan_v is not None and float(fan_v) >= 85.0 and mod_v is not None and float(mod_v) > 0:
+            lwt_v = sc.get("pdc_supply_temp_c")
+            if (
+                in_ramp
+                and ph_v == "heating"
+                and sc.get("compressor_active") == 1
+                and fan_v is not None
+                and float(fan_v) >= 85.0
+                and mod_v is not None
+                and float(mod_v) > 0
+                and (lwt_v is None or float(lwt_v) < 38.0)
+            ):
                 ramp_mods_day.append(float(mod_v))
             if sc.get("heating_rod_level1_s") is not None:
                 s1_vals.append(int(sc["heating_rod_level1_s"]))
@@ -616,12 +656,23 @@ def main() -> int:
             mods_c = [float(s["compressor_modulation_percent"]) for _, s in seg if s.get("compressor_modulation_percent") is not None and float(s["compressor_modulation_percent"]) > 0]
             lwts_c = [float(s["pdc_supply_temp_c"]) for _, s in seg if s.get("pdc_supply_temp_c") is not None]
             defs_c = 0
-            prev_dc = False
-            for _, sc in seg:
-                isc = "defrost" in str(sc.get("compressor_phase") or "").lower()
-                if isc and not prev_dc:
+            last_dc_dt = None
+            for dt_sc, sc in seg:
+                ph_sc = str(sc.get("compressor_phase") or "").lower()
+                lwt_sc, ewt_sc = sc.get("pdc_supply_temp_c"), sc.get("pdc_return_temp_c")
+                tsuc_sc, oat_sc = sc.get("suction_gas_temp_c"), sc.get("external_temp_c")
+                is_run_sc = (sc.get("compressor_active") == 1) or ((sc.get("compressor_modulation_percent") or 0) > 0)
+                isc = ("defrost" in ph_sc) or (
+                    is_run_sc and (
+                        (lwt_sc is not None and ewt_sc is not None and (float(lwt_sc) - float(ewt_sc)) <= 0.5)
+                        or (tsuc_sc is not None and oat_sc is not None and (float(tsuc_sc) - float(oat_sc)) >= 8.0)
+                    )
+                )
+                if isc and (last_dc_dt is None or (dt_sc - last_dc_dt).total_seconds() > 600):
                     defs_c += 1
-                prev_dc = isc
+                    last_dc_dt = dt_sc
+                elif isc:
+                    last_dc_dt = dt_sc
             tin_desc = f"{tins_c[0]:.1f}->{tins_c[-1]:.1f}°C ({tins_c[-1]-tins_c[0]:+.1f}K, {(tins_c[-1]-tins_c[0])/dur_h:+.2f}°C/h, max {max(tins_c):.1f}°C)" if tins_c else "n/a"
             low_m_pct = (100.0 * sum(1 for m in mods_c if m <= 48.0) / len(mods_c)) if mods_c else 0.0
             mod_desc = f"Mod={sum(mods_c)/len(mods_c):.0f}% (<=48%:{low_m_pct:.0f}%)" if mods_c else "Mod=0%"

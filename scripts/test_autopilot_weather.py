@@ -2182,6 +2182,111 @@ def test_47_comfort_approach_no_jump_when_boost_disabled(cfg_file: Path, st_file
     assert ph_arr == "APPROACH" and lwt_arr <= 33.5, f"Expected smooth taper near target, got {lwt_arr}"
 
 
+def test_48_comfort_hidden_defrost_freezes_shift_and_caps_stepdown(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    # 1) Exact 02/12 03:55 hidden defrost scenario: compressor_phase='heating', LWT=20.7 < EWT=25.2, Tsuc=27.0
+    t0 = datetime(2026, 12, 2, 2, 55, tzinfo=timezone.utc)  # 03:55 CET
+    t_write = t0 - timedelta(minutes=69)
+    cfg = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_target_temp_c=21.0, comfort_boost_enabled=False, comfort_normal_lead_k=1.8)
+    autopilot.save_config(cfg)
+    autopilot.save_state({
+        "state": "COMFORT_ACTIVE",
+        "active_mode_profile": "comfort_home",
+        "comfort_started_utc": (t0 - timedelta(hours=18)).isoformat(),
+        "comfort_phase": "PREHEAT_NORMAL",
+        "comfort_schedule_24h_applied": True,
+        "comfort_last_curve_write_utc": t_write.isoformat(),
+        "comfort_last_shift_dir": 1,
+        "comfort_last_bticino_refresh_utc": t0.isoformat(),
+        "comfort_last_defrost_utc": (t0 - timedelta(minutes=54)).isoformat(),
+    })
+    curve_writes: list[int] = []
+
+    class DummyBT:
+        def set_thermostat_setpoint(self, **kw): return True, "OK"
+
+    class DummyVi:
+        def connect(self): return None
+        def set_heating_curve(self, slope, shift): curve_writes.append(int(shift)); return True, "OK"
+        def set_normal_temperature(self, v): return True, "OK"
+        def set_reduced_temperature(self, v): return True, "OK"
+        def set_dhw_temperature(self, v): return True, "OK"
+        def set_mode(self, m): return True, "OK"
+        def set_heating_schedule_simple(self, **kw): return True, "OK"
+
+    s_hid1 = {
+        "timestamp_utc": t0.isoformat(),
+        "external_temp_c": 0.1,
+        "indoor_temp_bticino_c": 11.2,
+        "indoor_setpoint_bticino_c": 26.0,
+        "grundfos_pump_active": 1,
+        "compressor_active": 1,
+        "compressor_modulation_percent": 50.0,
+        "compressor_phase": "heating",
+        "pdc_supply_temp_c": 20.7,
+        "pdc_return_temp_c": 25.2,
+        "buffer_temp_c": 26.4,
+        "suction_gas_temp_c": 27.0,
+        "heating_curve_slope": 0.6,
+        "heating_curve_shift": -3,
+        "normal_setpoint_c": 21.0,
+        "reduced_setpoint_c": 21.0,
+        "dhw_setpoint_c": 10.0,
+        "active_mode": "dhwAndHeating",
+    }
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        r1 = autopilot.run_autopilot_tick(s_hid1, dry_run=False, now_utc_override=t0, weather_cache_file=wx_file)
+    assert curve_writes == [], f"Hidden defrost (dT=-4.5K, Tsuc=27C) must freeze curve, got {curve_writes}"
+    assert r1["comfort_last_defrost_utc"] == t0.isoformat()
+
+    # 2) Post-defrost hot suction gas (11:55 scenario: LWT=35.0 > EWT=32.7, Tsuc=25.0 at OAT=3.6) also freezes for 15m
+    t2 = t0 + timedelta(hours=2)
+    autopilot.save_state({**autopilot.load_state(), "comfort_last_defrost_utc": (t2 - timedelta(hours=1)).isoformat()})
+    s_hid2 = {**s_hid1, "timestamp_utc": t2.isoformat(), "external_temp_c": 3.6, "pdc_supply_temp_c": 35.0, "pdc_return_temp_c": 32.7, "buffer_temp_c": 35.3, "suction_gas_temp_c": 25.0, "compressor_modulation_percent": 64.0, "heating_curve_shift": 2}
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        r2 = autopilot.run_autopilot_tick(s_hid2, dry_run=False, now_utc_override=t2, weather_cache_file=wx_file)
+    assert curve_writes == [], f"Hidden defrost (Tsuc-OAT=+21.4K) must freeze curve, got {curve_writes}"
+    assert r2["comfort_last_defrost_utc"] == t2.isoformat()
+
+    # 3) Sudden LWT drop >= 3.0 K within <= 10 min (10:40 scenario: 40.3 -> 36.7 C, Tsuc=5.0, OAT=2.6)
+    t3 = t2 + timedelta(hours=1)
+    t3_prev = t3 - timedelta(minutes=5)
+    s_prev = {**s_hid1, "timestamp_utc": t3_prev.isoformat(), "external_temp_c": 2.6, "pdc_supply_temp_c": 40.3, "pdc_return_temp_c": 36.0, "suction_gas_temp_c": -4.0}
+    s_hid3 = {**s_hid1, "timestamp_utc": t3.isoformat(), "external_temp_c": 2.6, "pdc_supply_temp_c": 36.7, "pdc_return_temp_c": 33.6, "buffer_temp_c": 35.9, "suction_gas_temp_c": 5.0, "heating_curve_shift": 1}
+    autopilot.save_state({**autopilot.load_state(), "comfort_last_defrost_utc": (t3 - timedelta(hours=1)).isoformat()})
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")), \
+         patch.object(autopilot, "_load_recent_samples", return_value=[s_prev]):
+        r3 = autopilot.run_autopilot_tick(s_hid3, dry_run=False, now_utc_override=t3, weather_cache_file=wx_file)
+    assert curve_writes == [], f"Sudden LWT drop -3.6K must freeze curve, got {curve_writes}"
+    assert r3["comfort_last_defrost_utc"] == t3.isoformat()
+
+    # 4) Steady Silent Mode (>15m post-defrost, >35m post-write, Tsuc=-9C): max -1 K step-down per write (never -2 -> -6)
+    t4 = t3 + timedelta(hours=1)
+    autopilot.save_state({
+        **autopilot.load_state(),
+        "comfort_last_defrost_utc": (t4 - timedelta(minutes=30)).isoformat(),
+        "comfort_last_curve_write_utc": (t4 - timedelta(minutes=45)).isoformat(),
+        "comfort_last_shift_dir": 1,
+    })
+    s_sil = {**s_hid1, "timestamp_utc": t4.isoformat(), "pdc_supply_temp_c": 28.0, "pdc_return_temp_c": 25.0, "buffer_temp_c": 26.5, "suction_gas_temp_c": -9.0, "heating_curve_shift": -2}
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        autopilot.run_autopilot_tick(s_sil, dry_run=False, now_utc_override=t4, weather_cache_file=wx_file)
+    assert curve_writes == [-3], f"Expected max -1 K downward step (-2 -> -3), got {curve_writes}"
+
+    # 5) Steady PREHEAT_NORMAL at LWT=31.1, BUF=29.7, OAT=0.1 keeps Target - LWT <= 2.0 K (Shift=-4 -> 32.3 C, NOT -3 -> 33.3 C)
+    ph5, _, lwt5, sh5 = autopilot.compute_comfort_desired_shift(
+        t_in_c=11.0, target_temp_c=21.0, oat_c=0.1, cfg=cfg, live_lwt_c=31.1, live_buf_c=29.7, current_shift=-4
+    )
+    assert ph5 == "PREHEAT_NORMAL" and sh5 == -4 and (lwt5 - 31.1) <= 2.0, f"Expected Shift=-4 (T-L <= 2.0K), got Shift={sh5}, LWT={lwt5}"
+
+
 def main() -> int:
     print("=" * 72)
     print("  VITOCAL REMOTE - TEST SUITE METEO & CASI LIMITE AUTOPILOTA")
@@ -2234,6 +2339,7 @@ def main() -> int:
         ("45. Flag Boost Comfort: default OFF, toggle live & reset su Casa Vuota/Estate", test_45_comfort_boost_flag_default_off_toggle_and_resets),
         ("46. Audit strategy stampa Rampa, PingPong Shift & SpintaRampa", test_46_audit_strategy_shows_comfort_ramp_and_pingpong),
         ("47. APPROACH in Normale evita salto verso 38C (target 21C & 15C)", test_47_comfort_approach_no_jump_when_boost_disabled),
+        ("48. Defrost nascosto tra poll: freeze 15m, cap -1K & guardia 7312 <=2K", test_48_comfort_hidden_defrost_freezes_shift_and_caps_stepdown),
     ]
     for title, fn in cases:
         _run_case(title, fn)

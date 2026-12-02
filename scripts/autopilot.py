@@ -833,7 +833,8 @@ def compute_comfort_desired_shift(
             if live_lwt_c is not None:
                 tracked_lwt = float(live_lwt_c) + lead_k
                 if live_buf_c is not None:
-                    tracked_lwt = max(tracked_lwt, float(live_buf_c) + lead_k + 1.5)
+                    tracked_lwt = max(tracked_lwt, float(live_buf_c) + lead_k + 1.2)
+                tracked_lwt = min(tracked_lwt, float(live_lwt_c) + lead_k + 0.1)
                 desired_lwt = max(min_floor, min(ramp_ceiling_lwt, tracked_lwt))
             else:
                 desired_lwt = max(min_floor, min(ramp_ceiling_lwt, float(t_in_c) + 18.0))
@@ -851,11 +852,15 @@ def compute_comfort_desired_shift(
     best_shift = maint_shift
     best_lwt = lwt_maint
     best_err = float("inf")
+    lead_k_loop = max(0.8, min(3.5, float(cfg.get("comfort_normal_lead_k", 1.8))))
     for sh in range(-12, 10):
         cand_lwt = compute_wo1c_lwt(oat_c, float(sp_int), slope, float(sh))
         if cand_lwt > 40.05:
             continue
         err = abs(cand_lwt - desired_lwt)
+        if phase == "PREHEAT_NORMAL" and live_lwt_c is not None and float(live_lwt_c) >= (max(22.0, min(ramp_ceiling_lwt, float(cfg.get("comfort_normal_min_lwt_c", 24.5)))) - 1.5):
+            if cand_lwt > float(live_lwt_c) + lead_k_loop + 0.25:
+                err += 0.6
         if phase == "PREHEAT_NORMAL" and current_shift is not None and sh > current_shift and cand_lwt >= desired_lwt - 0.3:
             err -= 0.05
         if err < best_err:
@@ -1128,6 +1133,60 @@ def compute_comfort_warmup_eta(
     }
 
 
+def _is_defrost_or_post_defrost_sample(
+    sample: dict[str, Any],
+    oat: float,
+    now_utc: datetime,
+    recent_samples: Optional[list[dict[str, Any]]] = None,
+) -> bool:
+    """
+    Detects both explicit defrost (compressor_phase == 'defrost') and hidden/just-ended
+    defrosts that fall between 5-min polls (e.g. 02/12 03:55, 09:50, 10:40, 11:55):
+      1) Thermal inversion at BPHE while compressor runs: LWT - EWT <= 0.5 K.
+      2) Hot suction gas from 4-way valve reversal: T_suc - OAT >= 8.0 K while compressor runs.
+      3) Sharp sudden LWT drop >= 3.0 K within <= 10 min vs previous valid heating sample.
+    """
+    comp_phase_low = str(sample.get("compressor_phase") or "").lower()
+    if "defrost" in comp_phase_low:
+        return True
+
+    comp_active = sample.get("compressor_active")
+    comp_mod = sample.get("compressor_modulation_percent")
+    is_running = (comp_active == 1) or (comp_mod is not None and float(comp_mod) > 0)
+    if not is_running:
+        return False
+
+    lwt = sample.get("pdc_supply_temp_c")
+    ewt = sample.get("pdc_return_temp_c")
+    tsuc = sample.get("suction_gas_temp_c")
+
+    if lwt is not None and ewt is not None and (float(lwt) - float(ewt)) <= 0.5:
+        return True
+    if tsuc is not None and (float(tsuc) - float(oat)) >= 8.0:
+        return True
+
+    if lwt is not None and recent_samples:
+        cur_ts = sample.get("timestamp_utc")
+        for prev in reversed(recent_samples[:-1] if recent_samples and recent_samples[-1].get("timestamp_utc") == cur_ts else recent_samples):
+            if prev.get("viessmann_ok") is False or prev.get("stale_fallback"):
+                continue
+            p_dt = _parse_iso(prev.get("timestamp_utc"))
+            if p_dt is None:
+                continue
+            age_s = (now_utc - p_dt).total_seconds()
+            if age_s <= 0:
+                continue
+            if age_s > 600.0:
+                break
+            p_lwt = prev.get("pdc_supply_temp_c")
+            p_ph = str(prev.get("compressor_phase") or "").lower()
+            if p_lwt is not None and p_ph == "heating":
+                if (float(p_lwt) - float(lwt)) >= 3.0:
+                    return True
+                break
+    return False
+
+
 def _run_comfort_home_tick(
     cfg: dict[str, Any],
     st: dict[str, Any],
@@ -1140,6 +1199,7 @@ def _run_comfort_home_tick(
     gf_active: Any,
     now_utc: datetime,
     dry_run: bool,
+    recent_samples: Optional[list[dict[str, Any]]] = None,
 ) -> dict[str, Any]:
     """
     Executes one evaluation tick in H24 Comfort Home mode:
@@ -1219,11 +1279,16 @@ def _run_comfort_home_tick(
     lwt_live = sample.get("pdc_supply_temp_c")
     buf_live = sample.get("buffer_temp_c")
     comp_active = sample.get("compressor_active")
-    comp_phase_low = str(sample.get("compressor_phase") or "").lower()
-    if "defrost" in comp_phase_low:
+    is_defrost_now = _is_defrost_or_post_defrost_sample(
+        sample=sample,
+        oat=float(oat),
+        now_utc=now_utc,
+        recent_samples=recent_samples,
+    )
+    if is_defrost_now:
         st["comfort_last_defrost_utc"] = now_iso
     last_def_dt = _parse_iso(st.get("comfort_last_defrost_utc"))
-    in_defrost_or_recovery = ("defrost" in comp_phase_low) or (
+    in_defrost_or_recovery = is_defrost_now or (
         last_def_dt is not None and (now_utc - last_def_dt).total_seconds() < 15 * 60
     )
 
@@ -1244,6 +1309,9 @@ def _run_comfort_home_tick(
     last_curve_dt = _parse_iso(st.get("comfort_last_curve_write_utc"))
     curve_elapsed_min = ((now_utc - last_curve_dt).total_seconds() / 60.0) if last_curve_dt else 9999.0
     is_mode_switch = (prev_phase != phase)
+    if phase == "PREHEAT_NORMAL" and not is_mode_switch and desired_shift < live_shift:
+        desired_shift = max(desired_shift, live_shift - 1)
+        desired_lwt = round(compute_wo1c_lwt(float(oat), float(sp_int), float(curve_slope), float(desired_shift)), 1)
     if phase == "PREHEAT_NORMAL" and not is_mode_switch:
         if desired_shift > live_shift:
             curve_cd_ok = (last_curve_dt is None) or (curve_elapsed_min >= 10.0)
@@ -1785,6 +1853,7 @@ def run_autopilot_tick(
             gf_active=gf_active,
             now_utc=now_utc,
             dry_run=dry_run,
+            recent_samples=recent,
         )
     elif mode == "summer_dhw":
         _run_summer_dhw_tick(
