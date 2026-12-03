@@ -258,7 +258,7 @@ vitocal remote/
 ├── web/                                          # Frontend Web & PWA per Smartphone Android
 │   ├── index.html                                # Layout mobile SCADA con 6 Tab (Casa, Impianto, Grafici, Comandi, Analisi, Sonde)
 │   ├── manifest.json                             # Manifest per installazione nativa Android
-│   ├── sw.js                                     # Service Worker per caching e offline (`vitocal-remote-v38`)
+│   ├── sw.js                                     # Service Worker per caching e offline (`vitocal-remote-v39`)
 │   ├── css/styles.css                            # Tema SCADA scuro industriale per schermi touch
 │   ├── icons/                                    # Icone 180px (iOS), 192px e 512px per mobile
 │   └── js/
@@ -355,11 +355,21 @@ Se l'utente apre una nuova chat (specialmente in un nuovo giorno) e chiede di co
         - **Sinottico Target Casa Reale & Cassetto Meteo Mode-Aware (`web/js/synoptic.js`, `web/js/commands.js`, `web/js/app.js`)**: risolto il bug per cui `comfort_home` e `summer_dhw` mostravano ancora sul Sinottico e nelle quick-cards il Target `7.5–8.8 °C` e la finestra COP `11:00–16:00` di `away_antifrost` (`Target Casa Reale` ora mostra `→ 21.0 °C` / `COMFORT (RAMPA)` o `OFF (Estate)`; `autopilotSynopticBanner` e `btnActivateFullAutoAway` riflettono il profilo reale attivo; `updateConnectionHealthUI` tratta `COMFORT_ACTIVE` come marcia attiva).
         - **Separazione Visiva & Logica Ventola ODU vs Circolatore Acqua IDU (`synoptic.js`, `autopilot.py`, `ui/synoptic_widget.py`, `help.js`)**: basandosi sul manuale ufficiale `Vitotronic 200-WO1C Service Instructions.pdf` (`6150133 GB`), la pompa sul tubo acqua IDU→Puffer nel Sinottico è tornata **`POMPA IDU / Circolatore IDU`** (animata dal circuito idraulico anche in defrost), mentre **`Ventola ODU`** mostra `heating.primaryCircuit.sensors.rotation` sulla ventola evaporatore dentro al box PdC (fermandosi allo `0%` durante il defrost). In `scripts/autopilot.py`, `_decode_wo1c_logbook` distingue `PRIMAERQUELLE1` → `"Ventola ODU (Evaporatore)"` e `SEK_PUMPE1` → `"Circolatore IDU (Acqua)"`. Service Worker **`vitocal-remote-v37`**.
 
-## 5. STATO CORRENTE & HANDOFF RAPIDO PER NUOVE SESSIONI (02/12/2026)
+## 5. STATO CORRENTE & HANDOFF RAPIDO PER NUOVE SESSIONI (03/12/2026)
 Questa sezione riassume esattamente dov'è arrivato il progetto, cosa è già live in produzione e cosa è eventualmente rimasto da testare sul campo:
 
-- **Versione PWA Live su GitHub Pages (`https://giacomogussetti-lgtm.github.io/vitocal-remote/`)**: **`vitocal-remote-v38`** (deploy `deploy_pwa.yml`).
-  * **Ultimi passi completati (`v25 → v38`)**:
+- **Versione PWA Live su GitHub Pages (`https://giacomogussetti-lgtm.github.io/vitocal-remote/`)**: **`vitocal-remote-v39`** (deploy `deploy_pwa.yml`).
+  * **Ultimi passi completati (`v25 → v39`)**:
+    0. **Audit `03/12` (53h Comfort) + Sinottico Live `P_in / Resa / COP`, KPI Grafici Span-Reactive & Defrost Silent `11/11` (`vitocal-remote-v39`)**:
+       - **Stato Live `03/12 13:31`**: `T_casa = 17.0 °C` (`+9.5 K` da `01/12 08:31` in `53.0 h`, `72%`, ETA `04/12 16:08–21:50`), `d6 = 0`, **`R1/R2 = +0 s` da oltre 27 ore consecutive** (`02/12 10:25 → 03/12 13:31`), **0 ping-pong `Shift`** (`+2 → +3` pulito alle `10:31`), modulazione continua `45–54%` (`COP ~3.5–3.7`) con `OAT +4.1..+5.5 °C` (`T_suc +2..+5 °C`, `0` defrost dalle `09:00`).
+       - **Analisi Termodinamica & Fisica (`03/12`)**:
+         * **`12:55–13:01` LWT/Thg spike**: routine *oil recovery* + ri-centratura EEV dopo ~4h continue al `50–56%` senza defrost (`DSH` sceso a `14.6 K` → spunto breve ~2–3 min, `T_hg 53 → 63 °C`, `BUF 37.9 → 38.8 °C`, `LWT 39.0 → 40.0 °C`, poi taglio PI `50% → 41% → 45%`).
+         * **Ventola ODU `97–99%` a carico parziale**: confermato su manuale WO1C (`p. 153`, `1/16`, `1/32`) e `2.208` campioni diurni — normale per massimizzare `T_evap`/COP (`76–77%` solo in Silent Mode `22:00–06:00`).
+         * **Modelli `M1–M11`**: `M1` piatto `2.06–2.30 kW/K` (`40–84%`); `M2` pulito (`k_rad=0.410`, Comfort saturo `k_rad_steady ≈ 0.317–0.327 kW/K`); **allerta `Fig. 33` per domani `04/12`**: `SC` NIST sceso a `1.0–1.8 K` (`LWT 39.0 > T_cond 37.4 °C`) — fotografare subito `tc`, `bar(a)`, `T_liq`, `EEV %`.
+       - **Novità Software `v39` (`web/js/synoptic.js`, `charts.js`, `analytics.js`, `styles.css`, `autopilot.py`, `audit_strategy.py`, `50/50` test PASS)**:
+         * **Sinottico SCADA (`synoptic.js`)**: aggiunti `⚡ P_in (Assorb.)`, `🔥 Resa Istant.` e `📈 COP Istant.` (Portrait + Landscape), separati dal `COP Stag. WO1C`.
+         * **Grafici Pro (`charts.js`, `styles.css`)**: nuovo canale `_cop_instant` (`COP Istantaneo`), `computeSpanEnergyStats` per aggiornare dinamicamente `📐 Span`, `📈 COP Span`, `🔥 Resa`, `⚡ P_in`, `⏱️ PdC ON` e le pillole interne alle bande esattamente sullo span X visibile (zoom/pan/ciclo/preset), più lettura istantanea in Scrub HUD e Tooltip.
+         * **Defrost `11/11` anche in Silent Mode**: aggiunte regole `P_hg ≤ 12 bar @ LWT ≥ 18 °C` e `ΔBUF ≥ 1.8 K + ΔT_suc ≥ 5 K` in `10 min` su `autopilot.py`, `audit_strategy.py`, `charts.js` (`❄️` anche per stimati), `analytics.js`.
     1. **Audit 02/12 Sera, Fix Tetto `37.5 °C` + Freeze Riavvio (`v38.2`), Defrost Nascosti (`v38.1`) & Foto Morsettiera `L2`**:
        - **Stato Live `02/12 19:55`**: `T_casa = 14.5 °C` (`+7.0 K` da `01/12 08:31` in `35.4 h`, rateo pomeridiano `+0.22 °C/h`, progresso `53%`, `ETA 04/12 05:43–13:55`), `OAT = 1.6 °C`, `LWT = 41.2 °C`, `EWT = 36.8 °C`, `BUF = 39.9 °C`, `Mod = 85%`, `Vent. ODU = 97%`, `d6 = 0`, **`R1/R2 = +0 s` da oltre `9.5 h` (`10:25 → 19:55`, inclusi 6 defrost)**.
        - **Fix `v38.2` (`scripts/autopilot.py`, `scripts/audit_strategy.py`, `49/49` test PASS)**:

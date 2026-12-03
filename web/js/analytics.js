@@ -38,6 +38,51 @@ function markFrozenBlackoutSamples(samples) {
 }
 window.markFrozenBlackoutSamples = markFrozenBlackoutSamples;
 
+function _isDefrostSampleAnalytics(items, idx, blackoutFlags) {
+  if (!items || idx < 0 || idx >= items.length) return false;
+  if (blackoutFlags && blackoutFlags[idx]) return false;
+  const s = items[idx];
+  if (!s || s.viessmann_ok === false) return false;
+  const phase = String(s.compressor_phase || "").toLowerCase();
+  if (phase === "unreachable") return false;
+  if (phase.includes("defrost")) return true;
+
+  const isRunning = (s.compressor_active === 1) || ((Number(s.compressor_modulation_percent) || 0) > 0);
+  if (!isRunning) return false;
+
+  const lwt = s.pdc_supply_temp_c != null ? Number(s.pdc_supply_temp_c) : null;
+  const ewt = s.pdc_return_temp_c != null ? Number(s.pdc_return_temp_c) : null;
+  const tsuc = s.suction_gas_temp_c != null ? Number(s.suction_gas_temp_c) : null;
+  const oat = s.external_temp_c != null ? Number(s.external_temp_c) : null;
+  const buf = s.buffer_temp_c != null ? Number(s.buffer_temp_c) : null;
+  const phg = s.hot_gas_pressure_bar != null ? Number(s.hot_gas_pressure_bar) : null;
+
+  if (lwt != null && ewt != null && (lwt - ewt) <= 0.5) return true;
+  if (tsuc != null && oat != null && (tsuc - oat) >= 8.0) return true;
+  if (phg != null && phg <= 12.0 && lwt != null && lwt >= 18.0) return true;
+
+  const curTs = new Date(s.timestamp_utc).getTime();
+  for (let p = idx - 1; p >= 0; p--) {
+    if (blackoutFlags && blackoutFlags[p]) continue;
+    const ps = items[p];
+    if (!ps || ps.viessmann_ok === false) continue;
+    const ageMs = curTs - new Date(ps.timestamp_utc).getTime();
+    if (ageMs <= 0) continue;
+    if (ageMs > 10 * 60 * 1000) break;
+    if (String(ps.compressor_phase || "").toLowerCase() === "heating") {
+      const pLwt = ps.pdc_supply_temp_c != null ? Number(ps.pdc_supply_temp_c) : null;
+      const pBuf = ps.buffer_temp_c != null ? Number(ps.buffer_temp_c) : null;
+      const pTsuc = ps.suction_gas_temp_c != null ? Number(ps.suction_gas_temp_c) : null;
+      if (lwt != null && pLwt != null && (pLwt - lwt) >= 3.0) return true;
+      if (buf != null && pBuf != null && tsuc != null && pTsuc != null && (pBuf - buf) >= 1.8 && (tsuc - pTsuc) >= 5.0) {
+        return true;
+      }
+      break;
+    }
+  }
+  return false;
+}
+
 function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25, freezeThreshold = 5.0) {
   if (!samples || samples.length === 0) {
     return getEmptyAnalytics(hoursRequested);
@@ -81,7 +126,8 @@ function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25,
   let curCycle = [];
   let defrostEpisodes = 0;
   let defrostMinutes = 0;
-  let prevDefrost = false;
+  let prevDefrostTs = null;
+  const isDefFlags = windowItems.map((_, idx) => _isDefrostSampleAnalytics(windowItems, idx, blackoutFlags));
 
   for (let idx = 0; idx < windowItems.length; idx++) {
     const s = windowItems[idx];
@@ -95,9 +141,14 @@ function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25,
       continue;
     }
     const isActive = (s.compressor_active === 1) || ((s.compressor_modulation_percent || 0) > 0);
-    const isDef = String(s.compressor_phase || "").toLowerCase().includes("defrost");
-    if (isDef && !prevDefrost) defrostEpisodes++;
-    prevDefrost = isDef;
+    const isDef = isDefFlags[idx];
+    const tCur = new Date(s.timestamp_utc).getTime();
+    if (isDef) {
+      if (prevDefrostTs === null || (tCur - prevDefrostTs) > 10 * 60 * 1000) {
+        defrostEpisodes++;
+      }
+      prevDefrostTs = tCur;
+    }
 
     if (isActive) {
       curCycle.push(s);
@@ -259,8 +310,11 @@ function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25,
     bucket.thermalNetKwh += dTh;
     const compOn = refSample.compressor_active === 1 || (Number(refSample.compressor_modulation_percent) || 0) > 0;
     if (compOn) bucket.runMin += dtH * 60.0;
-    if (pwr.isDefrost && !bucket.prevDef) bucket.defrosts++;
-    bucket.prevDef = pwr.isDefrost;
+    const isDefAny = pwr.isDefrost || isDefFlags[i];
+    if (isDefAny && (!bucket.lastDefTs || (tCur - bucket.lastDefTs) > 10 * 60 * 1000)) {
+      bucket.defrosts++;
+    }
+    if (isDefAny) bucket.lastDefTs = tCur;
     if (s.indoor_temp_bticino_c != null) {
       const tin = Number(s.indoor_temp_bticino_c);
       bucket.tinMin = Math.min(bucket.tinMin, tin);

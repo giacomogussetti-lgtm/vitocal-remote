@@ -2374,6 +2374,77 @@ def test_49_comfort_normal_ceiling_375_and_post_off_restart_freeze(cfg_file: Pat
     assert curve_writes == [], f"Post-OFF restart must freeze curve for 15m, got {curve_writes}"
 
 
+def test_50_silent_mode_hidden_defrost_and_no_oil_recovery_false_positive(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    t0 = datetime(2026, 12, 3, 3, 40, tzinfo=timezone.utc)  # 04:40 CET
+    prev_silent = {
+        "timestamp_utc": t0.isoformat(),
+        "compressor_active": 1,
+        "compressor_modulation_percent": 61.0,
+        "compressor_phase": "heating",
+        "pdc_supply_temp_c": 38.8,
+        "pdc_return_temp_c": 35.6,
+        "buffer_temp_c": 37.2,
+        "suction_gas_temp_c": -7.0,
+        "hot_gas_pressure_bar": 23.2,
+    }
+    post_silent_defrost = {
+        "timestamp_utc": (t0 + timedelta(minutes=5)).isoformat(),
+        "compressor_active": 1,
+        "compressor_modulation_percent": 74.0,
+        "compressor_phase": "heating",
+        "pdc_supply_temp_c": 36.8,
+        "pdc_return_temp_c": 33.7,
+        "buffer_temp_c": 35.1,
+        "suction_gas_temp_c": 1.0,
+        "hot_gas_pressure_bar": 22.5,
+    }
+    low_phg_defrost = {
+        "timestamp_utc": (t0 + timedelta(minutes=10)).isoformat(),
+        "compressor_active": 1,
+        "compressor_modulation_percent": 46.0,
+        "compressor_phase": "heating",
+        "pdc_supply_temp_c": 37.4,
+        "pdc_return_temp_c": 36.1,
+        "buffer_temp_c": 38.2,
+        "suction_gas_temp_c": -4.0,
+        "hot_gas_pressure_bar": 11.3,
+    }
+    assert autopilot._is_defrost_or_post_defrost_sample(
+        post_silent_defrost, 1.1, t0 + timedelta(minutes=5), [prev_silent, post_silent_defrost]
+    ), "Silent Mode post-defrost (03/12 04:45: BUF -2.1K & Tsuc +8K) must be detected"
+    assert autopilot._is_defrost_or_post_defrost_sample(
+        low_phg_defrost, 1.6, t0 + timedelta(minutes=10), [low_phg_defrost]
+    ), "4-way valve low pressure drop (02/12 22:01: Phg 11.3 bar @ LWT 37.4C) must be detected"
+
+    # 13:01 oil recovery event must NOT trigger hidden defrost
+    t_oil = datetime(2026, 12, 3, 12, 1, tzinfo=timezone.utc)
+    pre_oil = {
+        "timestamp_utc": (t_oil - timedelta(minutes=5)).isoformat(),
+        "compressor_active": 1,
+        "compressor_modulation_percent": 50.0,
+        "compressor_phase": "heating",
+        "pdc_supply_temp_c": 39.0,
+        "pdc_return_temp_c": 36.4,
+        "buffer_temp_c": 37.9,
+        "suction_gas_temp_c": 3.0,
+        "hot_gas_pressure_bar": 23.6,
+    }
+    at_oil = {
+        "timestamp_utc": t_oil.isoformat(),
+        "compressor_active": 1,
+        "compressor_modulation_percent": 45.0,
+        "compressor_phase": "heating",
+        "pdc_supply_temp_c": 40.0,
+        "pdc_return_temp_c": 36.9,
+        "buffer_temp_c": 38.8,
+        "suction_gas_temp_c": 1.0,
+        "hot_gas_pressure_bar": 23.4,
+    }
+    assert not autopilot._is_defrost_or_post_defrost_sample(
+        at_oil, 5.5, t_oil, [pre_oil, at_oil]
+    ), "13:01 oil-recovery spike must NOT trigger hidden defrost"
+
+
 def main() -> int:
     print("=" * 72)
     print("  VITOCAL REMOTE - TEST SUITE METEO & CASI LIMITE AUTOPILOTA")
@@ -2428,6 +2499,7 @@ def main() -> int:
         ("47. APPROACH in Normale evita salto verso 38C (target 21C & 15C)", test_47_comfort_approach_no_jump_when_boost_disabled),
         ("48. Defrost nascosto tra poll: freeze 15m, cap -1K & guardia 7312 <=2K", test_48_comfort_hidden_defrost_freezes_shift_and_caps_stepdown),
         ("49. Tetto PREHEAT_NORMAL 37.5C (anti-40C) & freeze 15m post-riavvio OFF", test_49_comfort_normal_ceiling_375_and_post_off_restart_freeze),
+        ("50. Defrost nascosti Silent Mode (11/11) & zero falsi su recupero olio", test_50_silent_mode_hidden_defrost_and_no_oil_recovery_false_positive),
     ]
     for title, fn in cases:
         _run_case(title, fn)

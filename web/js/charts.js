@@ -243,7 +243,24 @@ const CHANNEL_DEFS = [
   },
   { key: "primary_pump_rotation_percent", label: "Ventola ODU (Primario)", unit: "%", color: "#34d399", yAxis: "yOther", group: "system", borderWidth: 2.0, active: false, defaultInLegend: true, keywords: "ventola odu evaporatore primario p1 velocità rotazione" },
   { key: "hot_gas_pressure_bar", label: "Gas Caldo", unit: "bar", color: "#f472b6", yAxis: "yOther", group: "system", borderDash: [6, 3], borderWidth: 1.8, active: false, defaultInLegend: true, keywords: "pressione gas caldo bar refrigerante" },
-  { key: "cop_heating", label: "COP Riscald.", unit: "COP", color: "#2dd4bf", yAxis: "yOther", group: "system", borderWidth: 2.0, active: false, defaultInLegend: true, keywords: "cop rendimento efficienza riscaldamento" },
+  {
+    key: "_cop_instant",
+    label: "COP Istantaneo",
+    unit: "COP",
+    color: "#10b981",
+    yAxis: "yOther",
+    group: "system",
+    borderWidth: 2.0,
+    active: false,
+    defaultInLegend: true,
+    keywords: "cop istantaneo rendimento efficienza reale en14511",
+    computed: (s) => {
+      if (!s || s.viessmann_ok === false || String(s.compressor_phase || "").toLowerCase() === "unreachable") return null;
+      const p = estimateSamplePower(s);
+      return p.cop != null ? Number(p.cop.toFixed(2)) : null;
+    },
+  },
+  { key: "cop_heating", label: "COP Stag. WO1C", unit: "COP", color: "#2dd4bf", yAxis: "yOther", group: "system", borderWidth: 2.0, active: false, defaultInLegend: true, keywords: "cop stagionale wo1c rendimento efficienza riscaldamento" },
   { key: "humidity_percent", label: "Umidità Casa", unit: "%", color: "#94a3b8", yAxis: "yOther", group: "system", borderDash: [3, 4], borderWidth: 1.8, active: false, defaultInLegend: true, keywords: "umidità relativa casa" },
 
   // --- Extra Searchable Channels (Added on demand via 🔍 + Canali) ---
@@ -450,7 +467,7 @@ const CHANNEL_DEFS = [
 
 const CHART_PRESETS = {
   thermo: ["pdc_supply_temp_c", "_target_lwt_c", "_wo1c_off_ceiling_c", "buffer_temp_c", "indoor_temp_bticino_c", "external_temp_c", "compressor_modulation_percent"],
-  inverter: ["pdc_supply_temp_c", "pdc_return_temp_c", "_target_lwt_c", "_wo1c_off_ceiling_c", "_delta_lwt_ewt", "primary_pump_rotation_percent", "compressor_modulation_percent", "hot_gas_pressure_bar", "cop_heating"],
+  inverter: ["pdc_supply_temp_c", "pdc_return_temp_c", "_target_lwt_c", "_wo1c_off_ceiling_c", "_delta_lwt_ewt", "primary_pump_rotation_percent", "compressor_modulation_percent", "hot_gas_pressure_bar", "_cop_instant"],
   home: ["indoor_temp_bticino_c", "indoor_setpoint_bticino_c", "external_temp_c", "buffer_temp_c", "humidity_percent"],
   all: null,
 };
@@ -715,6 +732,77 @@ function computeRunEnergyMetrics(startIdx, endIdx, durationMin, chronoFiltered) 
   };
 }
 
+/**
+ * Integrates energy, thermal yield, active runtime, and net COP strictly clipped to [vMin, vMax].
+ * Keeps every visible-span KPI (top strip + zoomed activity-band pills) 100% consistent with plotted X bounds.
+ */
+function computeSpanEnergyStats(chrono, blackoutFlags, vMin, vMax, runStates = null) {
+  const spanMs = Math.max(0, (vMax != null && vMin != null) ? (vMax - vMin) : 0);
+  if (!Array.isArray(chrono) || !chrono.length || vMin == null || vMax == null || vMax <= vMin) {
+    return { spanMs, onMin: 0, elecKwh: 0, thermalKwh: 0, avgElecKw: 0, avgThermalKw: 0, netCop: null };
+  }
+  const bo = Array.isArray(blackoutFlags) ? blackoutFlags : getBlackoutFlags(chrono);
+  const maxNeighborMs = 25 * 60 * 1000;
+  let elecKwh = 0;
+  let thermalKwh = 0;
+  let compElecKwh = 0;
+  let onMs = 0;
+  let lastValidSample = null;
+
+  for (let i = 0; i < chrono.length; i++) {
+    if (bo[i]) continue;
+    const item = chrono[i];
+    const s = item.sample;
+    const phase = String((s && s.compressor_phase) || "").toLowerCase();
+    const isCorrupted = !s || s.viessmann_ok === false || phase === "unreachable" ||
+      (s.pdc_supply_temp_c == null && s.compressor_modulation_percent == null);
+    let refS = s;
+    if (isCorrupted) {
+      if (runStates && runStates[i] && runStates[i].bridged && lastValidSample) {
+        refS = lastValidSample;
+      } else {
+        continue;
+      }
+    } else {
+      lastValidSample = s;
+    }
+
+    const leftEdge = (i > 0 && !bo[i - 1] && (item.ts - chrono[i - 1].ts) <= maxNeighborMs)
+      ? (chrono[i - 1].ts + item.ts) / 2
+      : (item.ts - 150000);
+    const rightEdge = (i + 1 < chrono.length && !bo[i + 1] && (chrono[i + 1].ts - item.ts) <= maxNeighborMs)
+      ? (item.ts + chrono[i + 1].ts) / 2
+      : (item.ts + 150000);
+
+    const segStart = Math.max(leftEdge, vMin);
+    const segEnd = Math.min(rightEdge, vMax);
+    if (segEnd <= segStart) continue;
+
+    const dtMs = segEnd - segStart;
+    const dtH = dtMs / 3600000.0;
+    const pwr = estimateSamplePower(refS);
+    elecKwh += pwr.pElecKw * dtH;
+    thermalKwh += pwr.pThermalKw * dtH;
+    const isComp = (refS.compressor_active === 1) || ((Number(refS.compressor_modulation_percent) || 0) > 0);
+    if (isComp) {
+      onMs += dtMs;
+      compElecKwh += pwr.pElecKw * dtH;
+    }
+  }
+
+  const netThermal = Math.max(0, thermalKwh);
+  const onH = onMs / 3600000.0;
+  return {
+    spanMs,
+    onMin: Math.round(onMs / 60000),
+    elecKwh,
+    thermalKwh: netThermal,
+    avgElecKw: onH > 0 ? (compElecKwh / onH) : 0,
+    avgThermalKw: onH > 0 ? (netThermal / onH) : 0,
+    netCop: (elecKwh > 0.05 && netThermal > 0) ? (netThermal / elecKwh) : null,
+  };
+}
+
 function buildActivityRuns(states, chronoFiltered) {
   const runs = [];
   let cur = null;
@@ -905,6 +993,51 @@ function detectSetpointCutoffEvents(chronoFiltered, states) {
   return events;
 }
 
+function classifyDefrostSample(chronoFiltered, idx, blackoutFlags) {
+  if (!chronoFiltered || idx < 0 || idx >= chronoFiltered.length) return null;
+  if (Array.isArray(blackoutFlags) && blackoutFlags[idx]) return null;
+  const s = chronoFiltered[idx].sample;
+  if (!s || s.viessmann_ok === false) return null;
+  const phase = String(s.compressor_phase || "").toLowerCase();
+  if (phase === "unreachable") return null;
+  if (phase.includes("defrost")) return { hidden: false };
+
+  const isRunning = (s.compressor_active === 1) || ((Number(s.compressor_modulation_percent) || 0) > 0);
+  if (!isRunning) return null;
+
+  const lwt = s.pdc_supply_temp_c != null ? Number(s.pdc_supply_temp_c) : null;
+  const ewt = s.pdc_return_temp_c != null ? Number(s.pdc_return_temp_c) : null;
+  const tsuc = s.suction_gas_temp_c != null ? Number(s.suction_gas_temp_c) : null;
+  const oat = s.external_temp_c != null ? Number(s.external_temp_c) : null;
+  const buf = s.buffer_temp_c != null ? Number(s.buffer_temp_c) : null;
+  const phg = s.hot_gas_pressure_bar != null ? Number(s.hot_gas_pressure_bar) : null;
+
+  if (lwt != null && ewt != null && (lwt - ewt) <= 0.5) return { hidden: true };
+  if (tsuc != null && oat != null && (tsuc - oat) >= 8.0) return { hidden: true };
+  if (phg != null && phg <= 12.0 && lwt != null && lwt >= 18.0) return { hidden: true };
+
+  const curTs = chronoFiltered[idx].ts;
+  for (let p = idx - 1; p >= 0; p--) {
+    if (Array.isArray(blackoutFlags) && blackoutFlags[p]) continue;
+    const ageMs = curTs - chronoFiltered[p].ts;
+    if (ageMs <= 0) continue;
+    if (ageMs > 10 * 60 * 1000) break;
+    const ps = chronoFiltered[p].sample;
+    if (!ps || ps.viessmann_ok === false) continue;
+    if (String(ps.compressor_phase || "").toLowerCase() === "heating") {
+      const pLwt = ps.pdc_supply_temp_c != null ? Number(ps.pdc_supply_temp_c) : null;
+      const pBuf = ps.buffer_temp_c != null ? Number(ps.buffer_temp_c) : null;
+      const pTsuc = ps.suction_gas_temp_c != null ? Number(ps.suction_gas_temp_c) : null;
+      if (lwt != null && pLwt != null && (pLwt - lwt) >= 3.0) return { hidden: true };
+      if (buf != null && pBuf != null && tsuc != null && pTsuc != null && (pBuf - buf) >= 1.8 && (tsuc - pTsuc) >= 5.0) {
+        return { hidden: true };
+      }
+      break;
+    }
+  }
+  return null;
+}
+
 function detectDefrostEvents(chronoFiltered, blackoutFlags) {
   const episodes = [];
   if (!chronoFiltered || !chronoFiltered.length) return episodes;
@@ -918,15 +1051,22 @@ function detectDefrostEvents(chronoFiltered, blackoutFlags) {
       }
       continue;
     }
-    const phase = String(chronoFiltered[i].sample.compressor_phase || "").toLowerCase();
+    const cls = classifyDefrostSample(chronoFiltered, i, bo);
     const ts = chronoFiltered[i].ts;
-    if (phase.includes("defrost")) {
+    if (cls) {
       if (cur && (ts - cur.endTs) <= 10 * 60 * 1000) {
         cur.endTs = ts;
         cur.samples++;
+        if (!cls.hidden) cur.hidden = false;
       } else {
         if (cur) episodes.push(cur);
-        cur = { ts, endTs: ts, samples: 1, phase: chronoFiltered[i].sample.compressor_phase };
+        cur = {
+          ts,
+          endTs: ts,
+          samples: 1,
+          hidden: Boolean(cls.hidden),
+          phase: chronoFiltered[i].sample.compressor_phase,
+        };
       }
     } else if (cur) {
       episodes.push(cur);
@@ -1007,15 +1147,34 @@ const activityBandsPlugin = {
       ctx.fillStyle = style.ribbon;
       ctx.fillRect(x1, area.top, w, 6);
 
-      // Zoom-aware duration + thermal yield pill inside visible segment width (anti-overlap guarantee)
+      // Zoom-aware duration + thermal yield + COP pill clipped to the visible X window
       const visLeft = Math.max(area.left + 2, x1);
       const visRight = Math.min(area.right - 2, x2);
       const visW = visRight - visLeft;
-      const basePill = `${style.pillLabel} ${formatDurationCompact(r.durationMin)}`;
+      const isClipped = (t1 < viewMin || t2 > viewMax);
+      let dispDurMin = r.durationMin;
+      let dispThKwh = r.thermalKwh;
+      let dispAvgThKw = r.avgThermalKw;
+      let dispCop = (r.elecKwh > 0.05 && r.thermalKwh > 0) ? (r.thermalKwh / r.elecKwh) : null;
+      if (isClipped && chart._activityChrono && chart._activityChrono.length) {
+        const spanStats = computeSpanEnergyStats(
+          chart._activityChrono,
+          chart._blackoutFlags,
+          Math.max(t1, viewMin),
+          Math.min(t2, viewMax),
+          chart._bridgedStates || null
+        );
+        dispDurMin = Math.max(1, Math.round((Math.min(t2, viewMax) - Math.max(t1, viewMin)) / 60000));
+        dispThKwh = spanStats.thermalKwh;
+        dispAvgThKw = spanStats.avgThermalKw;
+        dispCop = spanStats.netCop;
+      }
+      const basePill = `${style.pillLabel} ${formatDurationCompact(dispDurMin)}`;
       let pillText = basePill;
-      if ((r.state === 1 || r.state === 3) && r.thermalKwh > 0) {
-        const fullPill = `${basePill} · ~${r.thermalKwh.toFixed(1)} kWhₜ (${r.avgThermalKw.toFixed(1)} kWₜ)`;
-        const medPill = `${basePill} · ~${r.thermalKwh.toFixed(1)} kWhₜ`;
+      if ((r.state === 1 || r.state === 3) && dispThKwh > 0) {
+        const copPart = dispCop != null ? ` · COP ${dispCop.toFixed(2)}` : "";
+        const fullPill = `${basePill} · ~${dispThKwh.toFixed(1)} kWhₜ (${dispAvgThKw.toFixed(1)} kWₜ)${copPart}`;
+        const medPill = `${basePill} · ~${dispThKwh.toFixed(1)} kWhₜ${copPart}`;
         if (visW >= ctx.measureText(fullPill).width + 20) {
           pillText = fullPill;
         } else if (visW >= ctx.measureText(medPill).width + 20) {
@@ -1116,7 +1275,7 @@ const telemetryAnnotationsPlugin = {
       ctx.restore();
     }
 
-    // 2. Defrost event markers
+    // 2. Defrost event markers (explicit + hidden Silent Mode between-poll defrosts)
     const defrosts = chart._defrostEvents || [];
     let lastDefrostX = -999;
     ctx.font = "700 10px -apple-system, BlinkMacSystemFont, sans-serif";
@@ -1126,9 +1285,9 @@ const telemetryAnnotationsPlugin = {
       const df = defrosts[i];
       if (df.ts < viewMin || df.ts > viewMax) continue;
       const px = xScale.getPixelForValue(df.ts);
-      if (px - lastDefrostX < 48) continue;
+      if (px - lastDefrostX < 22) continue;
       lastDefrostX = px;
-      ctx.fillStyle = "rgba(56, 189, 248, 0.92)";
+      ctx.fillStyle = df.hidden ? "rgba(125, 211, 252, 0.80)" : "rgba(56, 189, 248, 0.96)";
       ctx.fillText("❄️", px, area.top + 31);
     }
 
@@ -1546,6 +1705,13 @@ function renderScrubHud(entry) {
   const metaParts = [];
   if (blockTxt) metaParts.push(`<span style="color:#fde047;">${blockTxt}</span>`);
   if (!(st && st.offline)) {
+    const pInst = estimateSamplePower(s);
+    const isCompRun = s.compressor_active === 1 || (Number(s.compressor_modulation_percent) || 0) > 0;
+    if (isCompRun && !pInst.isDefrost && pInst.cop != null) {
+      metaParts.push(`<span style="color:#34d399;">⚡ P_in ${pInst.pElecKw.toFixed(2)}kW · 🔥 ${pInst.pThermalKw.toFixed(2)}kW · COP ${pInst.cop.toFixed(2)}</span>`);
+    } else if (pInst.isDefrost) {
+      metaParts.push(`<span style="color:#38bdf8;">⚡ P_in ${pInst.pElecKw.toFixed(2)}kW · Defrost -3.5kWₜ</span>`);
+    }
     if (s.pdc_supply_temp_c != null && s.pdc_return_temp_c != null) {
       const dtPrim = (Number(s.pdc_supply_temp_c) - Number(s.pdc_return_temp_c)).toFixed(1);
       const p1Txt = s.primary_pump_rotation_percent != null ? ` · Vent. ODU ${Math.round(Number(s.primary_pump_rotation_percent))}%` : "";
@@ -1556,8 +1722,12 @@ function renderScrubHud(entry) {
       metaParts.push(`<span>ΔLWT−Buf ${Number(dtSb) >= 0 ? "+" : ""}${dtSb}K</span>`);
     }
     const phase = String(s.compressor_phase || "").toLowerCase();
+    const chronoIdx = telemetryChart._activityChrono ? telemetryChart._activityChrono.indexOf(entry) : -1;
+    const defCls = chronoIdx >= 0 ? classifyDefrostSample(telemetryChart._activityChrono, chronoIdx, telemetryChart._blackoutFlags) : null;
     if (phase.includes("defrost")) {
       metaParts.push('<span style="color:#38bdf8;font-weight:700;">❄️ DEFROST</span>');
+    } else if (defCls && defCls.hidden) {
+      metaParts.push('<span style="color:#7dd3fc;font-weight:700;">❄️ DEFROST (stimato)</span>');
     }
   }
   if (s.indoor_temp_bticino_c != null) {
@@ -1705,6 +1875,7 @@ function updateChartData(samples) {
   telemetryChart._blackoutFlags = blackoutFlags;
   telemetryChart._offlineRuns = offlineRuns;
   telemetryChart._activityStates = states;
+  telemetryChart._bridgedStates = runStates;
   telemetryChart._activityRuns = buildActivityRuns(runStates, chronoAll);
   telemetryChart._compRuns = buildCompressorOnRuns(runStates, chronoAll);
   telemetryChart._setpointCutoffs = detectSetpointCutoffEvents(chronoAll, runStates);
@@ -1874,6 +2045,11 @@ function findClosestByTs(list, targetTs) {
   return list[lo];
 }
 
+function formatSpanEdge(tsMs) {
+  const d = new Date(tsMs);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
 function updateVisibleWindowStats() {
   const box = document.getElementById("chartWindowStats");
   if (!box) return;
@@ -1887,68 +2063,90 @@ function updateVisibleWindowStats() {
   const vMin = (xZoomRange && xZoomRange.min != null) ? xZoomRange.min : ((xScale && typeof xScale.min === "number") ? xScale.min : chrono[0].ts);
   const vMax = (xZoomRange && xZoomRange.max != null) ? xZoomRange.max : ((xScale && typeof xScale.max === "number") ? xScale.max : chrono[chrono.length - 1].ts);
 
-  const visibleChrono = chrono.filter(it => it.ts >= vMin && it.ts <= vMax);
-  const sub = visibleChrono.length ? visibleChrono : chrono;
-  const subBlackouts = getBlackoutFlags(sub);
-  const subOfflineRuns = buildOfflineRuns(sub, subBlackouts);
-  const subStates = classifyActivityStates(sub, subBlackouts);
-  const subRunStates = bridgeShortOfflineStates(subStates);
-  const subCompRuns = buildCompressorOnRuns(subRunStates, sub);
-  const subCutoffs = detectSetpointCutoffEvents(sub, subRunStates);
-  const subDefrosts = detectDefrostEvents(sub, subBlackouts);
-  const totalOfflineMin = subOfflineRuns.reduce((acc, r) => acc + (r.durationMin || 0), 0);
+  const boAll = (telemetryChart && Array.isArray(telemetryChart._blackoutFlags) && telemetryChart._blackoutFlags.length === chrono.length)
+    ? telemetryChart._blackoutFlags
+    : getBlackoutFlags(chrono);
+  const bridgedAll = (telemetryChart && Array.isArray(telemetryChart._bridgedStates) && telemetryChart._bridgedStates.length === chrono.length)
+    ? telemetryChart._bridgedStates
+    : bridgeShortOfflineStates(classifyActivityStates(chrono, boAll));
+  const compRunsAll = (telemetryChart && Array.isArray(telemetryChart._compRuns))
+    ? telemetryChart._compRuns
+    : buildCompressorOnRuns(bridgedAll, chrono);
+  const offlineRunsAll = (telemetryChart && Array.isArray(telemetryChart._offlineRuns))
+    ? telemetryChart._offlineRuns
+    : buildOfflineRuns(chrono, boAll);
+  const cutoffsAll = (telemetryChart && Array.isArray(telemetryChart._setpointCutoffs))
+    ? telemetryChart._setpointCutoffs
+    : detectSetpointCutoffEvents(chrono, bridgedAll);
+  const defrostsAll = (telemetryChart && Array.isArray(telemetryChart._defrostEvents))
+    ? telemetryChart._defrostEvents
+    : detectDefrostEvents(chrono, boAll);
 
-  let totalOnMin = 0;
-  let totalThermalKwh = 0;
-  let totalElecKwh = 0;
-  for (const r of subCompRuns) {
-    totalOnMin += r.durationMin;
-    totalThermalKwh += r.thermalKwh || 0;
-    totalElecKwh += r.elecKwh || 0;
+  const spanStats = computeSpanEnergyStats(chrono, boAll, vMin, vMax, bridgedAll);
+  const visibleCompRuns = compRunsAll.filter(r => r.endTs >= vMin && r.startTs <= vMax);
+  const visibleDefrosts = defrostsAll.filter(df => df.endTs >= vMin && df.ts <= vMax);
+  const visibleCutoffs = cutoffsAll.filter(ev => ev.ts >= vMin && ev.ts <= vMax);
+  let totalOfflineMin = 0;
+  for (const r of offlineRunsAll) {
+    const os = Math.max(r.segStart, vMin);
+    const oe = Math.min(r.segEnd, vMax);
+    if (oe > os) totalOfflineMin += Math.max(1, Math.round((oe - os) / 60000));
   }
-  const avgMin = subCompRuns.length ? Math.round(totalOnMin / subCompRuns.length) : 0;
-  const totalDefrostMin = subDefrosts.reduce((acc, ep) => acc + (ep.durationMin || 0), 0);
 
   let tinMin = Infinity, tinMax = -Infinity;
   let oatMin = Infinity, oatMax = -Infinity;
-  for (let i = 0; i < sub.length; i++) {
-    const sample = sub[i].sample;
+  for (let i = 0; i < chrono.length; i++) {
+    if (chrono[i].ts < vMin || chrono[i].ts > vMax) continue;
+    const sample = chrono[i].sample;
     if (sample.indoor_temp_bticino_c != null) {
       const v = Number(sample.indoor_temp_bticino_c);
       tinMin = Math.min(tinMin, v);
       tinMax = Math.max(tinMax, v);
     }
-    if (!subBlackouts[i] && sample.external_temp_c != null) {
+    if (!boAll[i] && sample.external_temp_c != null) {
       const v = Number(sample.external_temp_c);
       oatMin = Math.min(oatMin, v);
       oatMax = Math.max(oatMax, v);
     }
   }
 
+  const spanDurMin = Math.max(1, Math.round(spanStats.spanMs / 60000));
+  const spanBadge = (xZoomRange !== null)
+    ? `${formatSpanEdge(vMin)}–${formatSpanEdge(vMax)} (${formatDurationCompact(spanDurMin)})`
+    : formatDurationCompact(spanDurMin);
+
   const parts = [];
-  if (subCompRuns.length > 0) {
-    parts.push(`<span class="chart-stat-item">🔥 PdC ON: <strong>${formatDurationCompact(totalOnMin)}</strong> (${subCompRuns.length} cicli · media ${avgMin}m)</span>`);
-    if (totalThermalKwh > 0 && totalElecKwh > 0) {
-      const netCop = totalThermalKwh / totalElecKwh;
-      parts.push(`<span class="chart-stat-item" style="color:#fde047;">🔆 Resa netta: <strong>~${totalThermalKwh.toFixed(1)} kWhₜ</strong> (El ${totalElecKwh.toFixed(1)} kWhₑ · COP ${netCop.toFixed(2)})</span>`);
-    }
+  parts.push(`<span class="chart-stat-item chart-stat-pill">📐 Span: <strong>${spanBadge}</strong></span>`);
+
+  if (spanStats.onMin > 0 || visibleCompRuns.length > 0) {
+    const copCol = spanStats.netCop != null
+      ? (spanStats.netCop >= 3.3 ? "#34d399" : (spanStats.netCop >= 2.5 ? "#fbbf24" : "#fb7185"))
+      : "#94a3b8";
+    const copStr = spanStats.netCop != null ? spanStats.netCop.toFixed(2) : "--";
+    parts.push(`<span class="chart-stat-item chart-stat-pill" style="color:${copCol};">📈 COP Span: <strong>${copStr}</strong></span>`);
+    parts.push(`<span class="chart-stat-item chart-stat-pill" style="color:#fb923c;">🔥 Resa: <strong>~${spanStats.thermalKwh.toFixed(1)} kWhₜ</strong> (${spanStats.avgThermalKw.toFixed(1)} kWₜ)</span>`);
+    parts.push(`<span class="chart-stat-item chart-stat-pill" style="color:#fde047;">⚡ P_in: <strong>~${spanStats.elecKwh.toFixed(1)} kWhₑ</strong> (${spanStats.avgElecKw.toFixed(2)} kWₑ)</span>`);
+    parts.push(`<span class="chart-stat-item chart-stat-pill">⏱️ PdC ON: <strong>${formatDurationCompact(spanStats.onMin)}</strong> (${visibleCompRuns.length} cicli)</span>`);
   } else {
-    parts.push('<span class="chart-stat-item">⏸ PdC ON: <strong>0m</strong></span>');
+    parts.push('<span class="chart-stat-item chart-stat-pill">⏸ PdC ON: <strong>0m</strong></span>');
   }
-  if (subDefrosts.length > 0) {
-    parts.push(`<span class="chart-stat-item" style="color:#38bdf8;">❄️ Defrost: <strong>${subDefrosts.length}</strong> (${totalDefrostMin}m)</span>`);
+
+  if (visibleDefrosts.length > 0) {
+    const hidCount = visibleDefrosts.filter(df => df.hidden).length;
+    const hidNote = hidCount > 0 ? ` <small style="opacity:0.8;">(${hidCount} stim.)</small>` : "";
+    parts.push(`<span class="chart-stat-item chart-stat-pill" style="color:#38bdf8;">❄️ Defrost: <strong>${visibleDefrosts.length}</strong>${hidNote}</span>`);
   }
-  if (subCutoffs.length > 0) {
-    parts.push(`<span class="chart-stat-item" style="color:#fca5a5;">🎯 Stop SP: <strong>${subCutoffs.length}</strong></span>`);
+  if (visibleCutoffs.length > 0) {
+    parts.push(`<span class="chart-stat-item chart-stat-pill" style="color:#fca5a5;">🎯 Stop SP: <strong>${visibleCutoffs.length}</strong></span>`);
   }
   if (totalOfflineMin > 0) {
-    parts.push(`<span class="chart-stat-item" style="color:#cbd5e1;">📡 Offline: <strong>${formatDurationCompact(totalOfflineMin)}</strong></span>`);
+    parts.push(`<span class="chart-stat-item chart-stat-pill" style="color:#cbd5e1;">📡 Offline: <strong>${formatDurationCompact(totalOfflineMin)}</strong></span>`);
   }
   if (tinMin < Infinity) {
-    parts.push(`<span class="chart-stat-item">🏠 Casa: <strong>${tinMin.toFixed(1)}–${tinMax.toFixed(1)}°</strong></span>`);
+    parts.push(`<span class="chart-stat-item chart-stat-pill">🏠 Casa: <strong>${tinMin.toFixed(1)}–${tinMax.toFixed(1)}°</strong></span>`);
   }
   if (oatMin < Infinity) {
-    parts.push(`<span class="chart-stat-item">🌡️ OAT: <strong>${oatMin.toFixed(1)}–${oatMax.toFixed(1)}°</strong></span>`);
+    parts.push(`<span class="chart-stat-item chart-stat-pill">🌡️ OAT: <strong>${oatMin.toFixed(1)}–${oatMax.toFixed(1)}°</strong></span>`);
   }
   box.innerHTML = parts.join("");
 }
@@ -2081,6 +2279,13 @@ function buildChart() {
                 const sp = s.indoor_setpoint_bticino_c != null ? `${Number(s.indoor_setpoint_bticino_c).toFixed(1)}°C` : "--";
                 const gfTxt = s.grundfos_pump_active === 1 ? "GF ON" : (s.grundfos_pump_active === 0 ? "GF OFF" : "GF --");
                 lines.push(`🏠 Casa: ${tin} / SP ${sp} → ${gfTxt}`);
+                const pInst = estimateSamplePower(s);
+                const isCompRun = s.compressor_active === 1 || (Number(s.compressor_modulation_percent) || 0) > 0;
+                if (isCompRun && !pInst.isDefrost && pInst.cop != null) {
+                  lines.push(`⚡ Istant.: P_in ${pInst.pElecKw.toFixed(2)} kWₑ · Resa ${pInst.pThermalKw.toFixed(2)} kWₜ · COP ${pInst.cop.toFixed(2)}`);
+                } else if (pInst.isDefrost) {
+                  lines.push(`⚡ Istant.: P_in ${pInst.pElecKw.toFixed(2)} kWₑ · Defrost -3.50 kWₜ`);
+                }
                 if (s.pdc_supply_temp_c != null && s.pdc_return_temp_c != null) {
                   const dtPrim = (Number(s.pdc_supply_temp_c) - Number(s.pdc_return_temp_c)).toFixed(1);
                   const p1Txt = s.primary_pump_rotation_percent != null ? ` · Vent. ODU ${Math.round(Number(s.primary_pump_rotation_percent))}%` : "";
@@ -2102,8 +2307,12 @@ function buildChart() {
                   lines.push(`⊘ Stop Setpoint: Mandata ${nearbyCutoff.peakSup.toFixed(1)}°C ≥ Target ${nearbyCutoff.targetLwt.toFixed(1)}°C (${modTxt}, ciclo ${formatDurationCompact(nearbyCutoff.durationMin)})`);
                 }
                 const phase = String(s.compressor_phase || "").toLowerCase();
+                const chronoIdx = telemetryChart._activityChrono ? telemetryChart._activityChrono.indexOf(rawEntry) : -1;
+                const defCls = chronoIdx >= 0 ? classifyDefrostSample(telemetryChart._activityChrono, chronoIdx, telemetryChart._blackoutFlags) : null;
                 if (phase.includes("defrost")) {
                   lines.push(`❄️ SBRINAMENTO ATTIVO (${s.compressor_phase})`);
+                } else if (defCls && defCls.hidden) {
+                  lines.push("❄️ SBRINAMENTO STIMATO (tra poll 5m)");
                 }
                 if (String(s.frost_protection_status || "").toLowerCase() === "on") {
                   lines.push("🛡️ Antigelo Hardware PdC ON");
@@ -2167,6 +2376,7 @@ function buildChart() {
   telemetryChart._blackoutFlags = blackoutFlags;
   telemetryChart._offlineRuns = offlineRuns;
   telemetryChart._activityStates = states;
+  telemetryChart._bridgedStates = runStates;
   telemetryChart._activityRuns = runs;
   telemetryChart._compRuns = compRuns;
   telemetryChart._setpointCutoffs = cutoffs;

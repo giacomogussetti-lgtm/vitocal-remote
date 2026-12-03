@@ -305,10 +305,36 @@ def main() -> int:
             continue
         lwt_h, ewt_h = s.get("pdc_supply_temp_c"), s.get("pdc_return_temp_c")
         tsuc_h, oat_h = s.get("suction_gas_temp_c"), s.get("external_temp_c")
+        buf_h, phg_h = s.get("buffer_temp_c"), s.get("hot_gas_pressure_bar")
         is_hid = (
             (lwt_h is not None and ewt_h is not None and (float(lwt_h) - float(ewt_h)) <= 0.5)
             or (tsuc_h is not None and oat_h is not None and (float(tsuc_h) - float(oat_h)) >= 8.0)
+            or (phg_h is not None and float(phg_h) <= 12.0 and lwt_h is not None and float(lwt_h) >= 18.0)
         )
+        if not is_hid and wi > 0:
+            for pi in range(wi - 1, -1, -1):
+                if blackout_flags[pi]:
+                    continue
+                p_dt, p_s = window[pi]
+                age_s = (dt - p_dt).total_seconds()
+                if age_s <= 0:
+                    continue
+                if age_s > 600.0:
+                    break
+                if str(p_s.get("compressor_phase") or "").lower() == "heating":
+                    p_lwt = p_s.get("pdc_supply_temp_c")
+                    p_buf = p_s.get("buffer_temp_c")
+                    p_tsuc = p_s.get("suction_gas_temp_c")
+                    if lwt_h is not None and p_lwt is not None and (float(p_lwt) - float(lwt_h)) >= 3.0:
+                        is_hid = True
+                    elif (
+                        buf_h is not None and p_buf is not None
+                        and tsuc_h is not None and p_tsuc is not None
+                        and (float(p_buf) - float(buf_h)) >= 1.8
+                        and (float(tsuc_h) - float(p_tsuc)) >= 5.0
+                    ):
+                        is_hid = True
+                    break
         if is_hid:
             # Skip if already within 600s of an explicit defrost episode sample
             near_exp = any(abs((dt - d_dt).total_seconds()) <= 600 for d_dt, _ in defrost_samples)

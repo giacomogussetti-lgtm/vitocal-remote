@@ -47,7 +47,7 @@ function renderSynoptic(data) {
   const titleEl = document.getElementById("synopticToolbarTitle");
   const badgeEl = document.getElementById("synopticOrientationBadge");
   if (mode === "portrait") {
-    svg.setAttribute("viewBox", "0 0 420 914");
+    svg.setAttribute("viewBox", "0 0 420 966");
     svg.classList.add("mode-portrait");
     svg.classList.remove("mode-landscape");
     if (titleEl) titleEl.textContent = "SINOTTICO VERTICALE IMPIANTO";
@@ -188,6 +188,59 @@ function extractSynopticMetrics(d) {
     else pufferTopColor = "#0f2942";
   }
 
+  // Live instantaneous P_in (kW_e), Resa (kW_t), and COP (distinct from WO1C seasonal counters)
+  const isViesOffline = d.viessmann_ok === false || String(d.compressor_phase || "").toLowerCase() === "unreachable";
+  let pwrInst = null;
+  if (!isViesOffline && typeof window !== "undefined" && typeof window.estimateSamplePower === "function") {
+    pwrInst = window.estimateSamplePower(d);
+  } else if (!isViesOffline) {
+    const gfKw = pumpActive ? 0.030 : 0.0;
+    if (!compActive) {
+      pwrInst = { pElecKw: 0.020 + gfKw, pThermalKw: 0, cop: null, isDefrost: false };
+    } else if (isDefrostNow) {
+      pwrInst = { pElecKw: 1.35 + gfKw, pThermalKw: -3.5, cop: 0, isDefrost: true };
+    } else {
+      const pCond = d.hot_gas_pressure_bar != null ? Number(d.hot_gas_pressure_bar) : 17.0;
+      const pFac = Math.max(0.72, Math.min(1.25, 0.82 + 0.18 * ((pCond - 14.0) / 6.0)));
+      const fanKw = 0.045 * ((oduFanPct || 0) / 100.0);
+      const pEl = 0.10 + 3.10 * (compModNum / 100.0) * pFac + fanKw + gfKw;
+      const eta = compModNum <= 55 ? 0.42 : (compModNum <= 75 ? 0.41 : 0.39);
+      const lwt = supNum != null ? supNum : 25.0;
+      const tCond = (typeof window !== "undefined" && typeof window.computeR410aCondTempC === "function" && d.hot_gas_pressure_bar != null)
+        ? (window.computeR410aCondTempC(pCond) ?? (lwt + 3.0))
+        : (lwt + 3.0);
+      const tEvap = d.suction_gas_temp_c != null
+        ? Math.min((oatNum != null ? oatNum : 5.0) - 3.5, Number(d.suction_gas_temp_c) + 1.5)
+        : ((oatNum != null ? oatNum : 5.0) - 6.5);
+      const carnot = (tCond + 273.15) / Math.max(12.0, tCond - tEvap);
+      const cop = Math.max(1.7, Math.min(5.0, carnot * eta));
+      pwrInst = { pElecKw: pEl, pThermalKw: (pEl - gfKw) * cop, cop, isDefrost: false };
+    }
+  }
+
+  let pInStr = "--";
+  let pResaStr = "--";
+  let copInstStr = "--";
+  let copInstColor = "#94a3b8";
+  if (pwrInst) {
+    pInStr = `${pwrInst.pElecKw.toFixed(2)} kWₑ`;
+    if (pwrInst.isDefrost) {
+      pResaStr = "-3.50 kWₜ";
+      copInstStr = "DEF";
+      copInstColor = "#38bdf8";
+    } else if (!compActive) {
+      pResaStr = "0.00 kWₜ";
+      copInstStr = "OFF";
+      copInstColor = "#94a3b8";
+    } else {
+      pResaStr = `${pwrInst.pThermalKw.toFixed(2)} kWₜ`;
+      if (pwrInst.cop != null) {
+        copInstStr = pwrInst.cop.toFixed(2);
+        copInstColor = pwrInst.cop >= 3.3 ? "#10b981" : (pwrInst.cop >= 2.5 ? "#fbbf24" : "#fb7185");
+      }
+    }
+  }
+
   return {
     oat: fmt(oatNum, "°C"),
     dhw: fmt(d.dhw_storage_temp_c, "°C"),
@@ -224,6 +277,10 @@ function extractSynopticMetrics(d) {
     sucGas: fmt(d.suction_gas_temp_c, "°C"),
     copH: compActive && d.cop_heating != null ? Number(d.cop_heating).toFixed(1) : (d.cop_heating != null ? Number(d.cop_heating).toFixed(1) : "--"),
     copTot: d.cop_total != null ? Number(d.cop_total).toFixed(1) : "--",
+    pInStr,
+    pResaStr,
+    copInstStr,
+    copInstColor,
     compHours: fmt(d.compressor_hours, "h", 0),
     compStarts: d.compressor_starts != null ? `${d.compressor_starts}` : "--",
     slope: d.heating_curve_slope != null ? Number(d.heating_curve_slope).toFixed(1) : "0.6",
@@ -335,11 +392,11 @@ function buildSharedSvgDefs(m) {
 }
 
 // =========================================================================
-// PORTRAIT LAYOUT (420 x 914) — Zero Horizontal Scroll on Smartphones
+// PORTRAIT LAYOUT (420 x 966) — Zero Horizontal Scroll on Smartphones
 // =========================================================================
 function renderSynopticPortrait(m) {
   return `
-    <rect x="0" y="0" width="420" height="914" fill="#0c1322" rx="10" />
+    <rect x="0" y="0" width="420" height="966" fill="#0c1322" rx="10" />
 
     <!-- 1. ARIA ESTERNA (Outdoor Atmosphere Strip) -->
     <rect x="12" y="8" width="396" height="64" rx="10" fill="url(#skyGrad)" stroke="#38bdf8" stroke-width="1.4" stroke-dasharray="5,4" />
@@ -356,7 +413,7 @@ function renderSynopticPortrait(m) {
     <line x1="64" y1="72" x2="64" y2="86" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="3,2" />
 
     <!-- 2. POMPA DI CALORE VITOCAL 111-S -->
-    <rect x="12" y="86" width="396" height="198" rx="12" fill="#161f30" stroke="#38bdf8" stroke-width="2" />
+    <rect x="12" y="86" width="396" height="250" rx="12" fill="#161f30" stroke="#38bdf8" stroke-width="2" />
     <text x="26" y="106" fill="#38bdf8" font-size="11" font-weight="700" letter-spacing="0.4">⚡ PDC VITOCAL 111-S (Inverter R410A)</text>
 
     <!-- Evaporator Fan + Compressor Status (Left) -->
@@ -366,100 +423,105 @@ function renderSynopticPortrait(m) {
     <text x="66" y="191" fill="#94a3b8" font-size="6.8" font-weight="700" text-anchor="middle">COMPRESSORE</text>
     <text x="66" y="204" fill="${m.compColor}" font-size="9.6" font-weight="800" text-anchor="middle">${m.compStatusShort}</text>
 
-    <!-- Refrigerant & COP Badges (Center 2x2 grid) -->
+    <!-- Refrigerant & Seasonal COP Badges (Center 2x2 grid) -->
     ${svgBadge(116, 114, 88, 45, "P Gas Caldo", m.gasPress, "#ec4899")}
     ${svgBadge(210, 114, 88, 45, "T Gas Caldo", m.hotGas, "#f87171")}
-    ${svgBadge(116, 165, 88, 45, "COP Risc / Tot", `${m.copH} | ${m.copTot}`, "#10b981")}
+    ${svgBadge(116, 165, 88, 45, "COP Stag. WO1C", `${m.copH} | ${m.copTot}`, "#10b981")}
     ${svgBadge(210, 165, 88, 45, "Curva Clim.", `${m.slope} / ${m.shift}`, "#60a5fa")}
 
     <!-- Mini Bollitore ACS 220L (Right) -->
     ${svgMiniBoiler(306, 114, 90, 96, m.dhw)}
 
+    <!-- Live Instantaneous Power & COP Row -->
+    ${svgBadge(24, 218, 120, 48, "⚡ P_in (Assorb.)", m.pInStr, "#fde047")}
+    ${svgBadge(150, 218, 120, 48, "🔥 Resa Istant.", m.pResaStr, "#fb923c")}
+    ${svgBadge(276, 218, 120, 48, "📈 COP Istant.", m.copInstStr, m.copInstColor)}
+
     <!-- Bottom Strip inside PdC -->
-    ${svgBadge(24, 218, 120, 54, "Gas Liq / Aspir.", `${m.liqGas} / ${m.sucGas}`, "#93c5fd")}
-    ${svgBadge(150, 218, 120, 54, "Ore / Avvii", `${m.compHours} / ${m.compStarts}`, "#e2e8f0")}
-    ${svgBadge(276, 218, 120, 54, "Programma Attivo", m.prog, "#a78bfa")}
+    ${svgBadge(24, 272, 120, 54, "Gas Liq / Aspir.", `${m.liqGas} / ${m.sucGas}`, "#93c5fd")}
+    ${svgBadge(150, 272, 120, 54, "Ore / Avvii", `${m.compHours} / ${m.compStarts}`, "#e2e8f0")}
+    ${svgBadge(276, 272, 120, 54, "Programma Attivo", m.prog, "#a78bfa")}
 
     <!-- 3. CIRCUITO PRIMARIO VERTICALE (PdC <-> Puffer + Circolatore P1) -->
     <!-- Supply Pipe (down) -->
-    <line x1="125" y1="284" x2="125" y2="404" class="flow-prim-hot" />
-    ${svgArrow(125, 302, 0, 1, m.primPumpActive ? "#ef4444" : "#991b1b")}
-    ${svgArrow(125, 386, 0, 1, m.primPumpActive ? "#ef4444" : "#991b1b")}
+    <line x1="125" y1="336" x2="125" y2="456" class="flow-prim-hot" />
+    ${svgArrow(125, 354, 0, 1, m.primPumpActive ? "#ef4444" : "#991b1b")}
+    ${svgArrow(125, 438, 0, 1, m.primPumpActive ? "#ef4444" : "#991b1b")}
 
     <!-- Return Pipe (up) -->
-    <line x1="295" y1="404" x2="295" y2="284" class="flow-prim-cold" />
-    ${svgArrow(295, 386, 0, -1, m.primPumpActive ? "#38bdf8" : "#1e40af")}
-    ${svgArrow(295, 302, 0, -1, m.primPumpActive ? "#38bdf8" : "#1e40af")}
+    <line x1="295" y1="456" x2="295" y2="336" class="flow-prim-cold" />
+    ${svgArrow(295, 438, 0, -1, m.primPumpActive ? "#38bdf8" : "#1e40af")}
+    ${svgArrow(295, 354, 0, -1, m.primPumpActive ? "#38bdf8" : "#1e40af")}
 
     <!-- IDU Water Circulator (Sekundärpumpe) on Supply Pipe -->
-    ${svgCirculator(125, 344, 19, m.iduWaterPumpActive, "spin-prim", m.iduWaterPumpActive ? "#10b981" : "#1e293b")}
+    ${svgCirculator(125, 396, 19, m.iduWaterPumpActive, "spin-prim", m.iduWaterPumpActive ? "#10b981" : "#1e293b")}
 
     <!-- Pipe Tags (Zero Overlap) -->
-    <g transform="translate(12, 298)">
+    <g transform="translate(12, 350)">
       <rect x="0" y="0" width="96" height="36" rx="6" fill="#161f30" stroke="#ef4444" stroke-width="1.3" />
       <text x="48" y="13" fill="#94a3b8" font-size="8" font-weight="700" text-anchor="middle">T MANDATA PDC</text>
       <text x="48" y="29" fill="#ef4444" font-size="12" font-weight="800" text-anchor="middle">${m.supply}</text>
     </g>
-    <g transform="translate(12, 344)">
+    <g transform="translate(12, 396)">
       <rect x="0" y="0" width="96" height="36" rx="6" fill="#0f172a" stroke="${m.iduWaterPumpActive ? '#34d399' : '#475569'}" stroke-width="1.2" />
       <text x="48" y="13" fill="#94a3b8" font-size="7.5" font-weight="700" text-anchor="middle">POMPA IDU</text>
       <text x="48" y="29" fill="${m.iduWaterPumpActive ? '#34d399' : '#94a3b8'}" font-size="11.5" font-weight="800" text-anchor="middle">${m.iduWaterPumpText}</text>
     </g>
 
-    <g transform="translate(174, 304)">
+    <g transform="translate(174, 356)">
       <rect x="0" y="0" width="72" height="34" rx="6" fill="#0f172a" stroke="#334155" stroke-width="1" />
       <text x="36" y="12" fill="#94a3b8" font-size="7.2" font-weight="700" text-anchor="middle">ΔT PDC</text>
       <text x="36" y="27" fill="#f8fafc" font-size="10.8" font-weight="700" text-anchor="middle">${m.deltaPrimStr}</text>
     </g>
 
-    ${svgBackupHeaterBlock(174, 344, 72, 28, m)}
+    ${svgBackupHeaterBlock(174, 396, 72, 28, m)}
 
-    <g transform="translate(312, 326)">
+    <g transform="translate(312, 378)">
       <rect x="0" y="0" width="96" height="36" rx="6" fill="#161f30" stroke="#3b82f6" stroke-width="1.3" />
       <text x="48" y="13" fill="#94a3b8" font-size="8" font-weight="700" text-anchor="middle">T RITORNO PDC</text>
       <text x="48" y="29" fill="#38bdf8" font-size="12" font-weight="800" text-anchor="middle">${m.ret}</text>
     </g>
 
     <!-- 4. PUFFER INERZIALE 200 L (+ SCADA Anti-Stacco 7209 Gauge) -->
-    <rect x="36" y="404" width="348" height="168" rx="26" fill="url(#pufferGrad)" stroke="#f59e0b" stroke-width="2.4" />
-    <text x="210" y="423" fill="#f59e0b" font-size="11.2" font-weight="800" text-anchor="middle">PUFFER INERZIALE 200 L (Sensore Regolaz. WO1C)</text>
-    <rect x="52" y="431" width="150" height="58" rx="8" fill="#0f172a" stroke="#f59e0b" stroke-width="1.3" />
-    <text x="127" y="446" fill="#94a3b8" font-size="7.5" font-weight="700" text-anchor="middle">🌡️ PUFFER REALE</text>
-    <text x="127" y="471" fill="#fbbf24" font-size="15.5" font-weight="800" text-anchor="middle">${m.buffer}</text>
-    <text x="127" y="484" fill="#64748b" font-size="6.6" text-anchor="middle">Accumulo superiore</text>
-    <rect x="218" y="431" width="150" height="58" rx="8" fill="#0f172a" stroke="#e879f9" stroke-width="1.3" />
-    <text x="293" y="446" fill="#e879f9" font-size="7.5" font-weight="700" text-anchor="middle">🎯 TARGET ACQUA</text>
-    <text x="293" y="471" fill="#f0abfc" font-size="15" font-weight="800" text-anchor="middle">${m.targetWaterVal}</text>
-    <text x="293" y="484" fill="#94a3b8" font-size="6.6" text-anchor="middle">${m.targetWaterSub}</text>
-    ${svgPufferAntiStaccoPortrait(52, 496, 316, 66, m.wo1cGauge)}
+    <rect x="36" y="456" width="348" height="168" rx="26" fill="url(#pufferGrad)" stroke="#f59e0b" stroke-width="2.4" />
+    <text x="210" y="475" fill="#f59e0b" font-size="11.2" font-weight="800" text-anchor="middle">PUFFER INERZIALE 200 L (Sensore Regolaz. WO1C)</text>
+    <rect x="52" y="483" width="150" height="58" rx="8" fill="#0f172a" stroke="#f59e0b" stroke-width="1.3" />
+    <text x="127" y="498" fill="#94a3b8" font-size="7.5" font-weight="700" text-anchor="middle">🌡️ PUFFER REALE</text>
+    <text x="127" y="523" fill="#fbbf24" font-size="15.5" font-weight="800" text-anchor="middle">${m.buffer}</text>
+    <text x="127" y="536" fill="#64748b" font-size="6.6" text-anchor="middle">Accumulo superiore</text>
+    <rect x="218" y="483" width="150" height="58" rx="8" fill="#0f172a" stroke="#e879f9" stroke-width="1.3" />
+    <text x="293" y="498" fill="#e879f9" font-size="7.5" font-weight="700" text-anchor="middle">🎯 TARGET ACQUA</text>
+    <text x="293" y="523" fill="#f0abfc" font-size="15" font-weight="800" text-anchor="middle">${m.targetWaterVal}</text>
+    <text x="293" y="536" fill="#94a3b8" font-size="6.6" text-anchor="middle">${m.targetWaterSub}</text>
+    ${svgPufferAntiStaccoPortrait(52, 548, 316, 66, m.wo1cGauge)}
 
     <!-- 5. CIRCUITO SECONDARIO VERTICALE (Puffer <-> Casetta + Grundfos) -->
-    <!-- Supply runs Puffer(125,572) -> Grundfos(125,614) -> bend at y=648 -> x=50 -> floor slab y=856 -->
-    <path d="M 125 572 L 125 648 L 50 648 L 50 856" class="flow-sec-hot" />
-    ${svgArrow(125, 584, 0, 1, m.pumpActive ? "#ef4444" : "#7f1d1d")}
-    ${svgArrow(50, 759, 0, 1, m.pumpActive ? "#ef4444" : "#7f1d1d")}
+    <!-- Supply runs Puffer(125,624) -> Grundfos(125,666) -> bend at y=700 -> x=50 -> floor slab y=908 -->
+    <path d="M 125 624 L 125 700 L 50 700 L 50 908" class="flow-sec-hot" />
+    ${svgArrow(125, 636, 0, 1, m.pumpActive ? "#ef4444" : "#7f1d1d")}
+    ${svgArrow(50, 811, 0, 1, m.pumpActive ? "#ef4444" : "#7f1d1d")}
 
-    <!-- Return runs floor slab(370,856) -> y=648 -> x=295 -> Puffer(295,572) -->
-    <path d="M 370 856 L 370 648 L 295 648 L 295 572" class="flow-sec-cold" />
-    ${svgArrow(370, 759, 0, -1, m.pumpActive ? "#3b82f6" : "#1e40af")}
-    ${svgArrow(295, 584, 0, -1, m.pumpActive ? "#3b82f6" : "#1e40af")}
+    <!-- Return runs floor slab(370,908) -> y=700 -> x=295 -> Puffer(295,624) -->
+    <path d="M 370 908 L 370 700 L 295 700 L 295 624" class="flow-sec-cold" />
+    ${svgArrow(370, 811, 0, -1, m.pumpActive ? "#3b82f6" : "#1e40af")}
+    ${svgArrow(295, 636, 0, -1, m.pumpActive ? "#3b82f6" : "#1e40af")}
 
     <!-- Grundfos Circulator on Secondary Supply -->
-    ${svgCirculator(125, 614, 20, m.pumpActive, "spin-gf", m.pumpColor)}
+    ${svgCirculator(125, 666, 20, m.pumpActive, "spin-gf", m.pumpColor)}
 
-    <g transform="translate(12, 594)">
+    <g transform="translate(12, 646)">
       <rect x="0" y="0" width="90" height="40" rx="6" fill="#161f30" stroke="${m.pumpActive ? '#10b981' : '#475569'}" stroke-width="1.3" />
       <text x="45" y="14" fill="#94a3b8" font-size="8" font-weight="700" text-anchor="middle">GRUNDFOS</text>
       <text x="45" y="31" fill="${m.pumpActive ? '#10b981' : '#94a3b8'}" font-size="11" font-weight="800" text-anchor="middle">${m.pumpStatusShort}</text>
     </g>
 
-    <g transform="translate(166, 596)">
+    <g transform="translate(166, 648)">
       <rect x="0" y="0" width="88" height="36" rx="6" fill="#0f172a" stroke="#334155" stroke-width="1" />
       <text x="44" y="13" fill="#94a3b8" font-size="7.5" font-weight="700" text-anchor="middle">CONS. RELÈ</text>
       <text x="44" y="28" fill="${m.pumpActive ? '#10b981' : '#94a3b8'}" font-size="10.5" font-weight="800" text-anchor="middle">${m.pumpActive ? "⚡ ATTIVO" : "⏸ APERTO"}</text>
     </g>
 
-    <g transform="translate(314, 594)">
+    <g transform="translate(314, 646)">
       <rect x="0" y="0" width="94" height="40" rx="6" fill="#0f172a" stroke="#334155" stroke-width="1" />
       <text x="47" y="14" fill="#94a3b8" font-size="7.5" font-weight="700" text-anchor="middle">RIT. PAVIM.</text>
       <text x="47" y="29" fill="#64748b" font-size="8.5" font-weight="600" text-anchor="middle">Sonda assente</text>
@@ -467,46 +529,46 @@ function renderSynopticPortrait(m) {
 
     <!-- 6. CASETTA STILIZZATA (Aria Esterna vs Aria Interna + Pavimento Radiante) -->
     <!-- Pitched House Roof & Room Body -->
-    <polygon points="210,690 20,738 400,738" fill="#1b283f" stroke="#10b981" stroke-width="2.2" stroke-linejoin="round" />
-    <text x="210" y="726" fill="#10b981" font-size="10.5" font-weight="800" text-anchor="middle" letter-spacing="0.4">🏠 ABITAZIONE (Massetto Radiante)</text>
+    <polygon points="210,742 20,790 400,790" fill="#1b283f" stroke="#10b981" stroke-width="2.2" stroke-linejoin="round" />
+    <text x="210" y="778" fill="#10b981" font-size="10.5" font-weight="800" text-anchor="middle" letter-spacing="0.4">🏠 ABITAZIONE (Massetto Radiante)</text>
 
     <!-- Outdoor badge cleanly in open air between roof slope and return pipe -->
-    <g transform="translate(244, 658)">
+    <g transform="translate(244, 710)">
       <rect x="0" y="0" width="114" height="30" rx="8" fill="#0c1e36" stroke="#38bdf8" stroke-width="1.2" stroke-dasharray="4,3" />
       <text x="57" y="12" fill="#94a3b8" font-size="7.2" font-weight="700" text-anchor="middle">☁️ ARIA FUORI CASA</text>
       <text x="57" y="25" fill="#38bdf8" font-size="10.5" font-weight="800" text-anchor="middle">${m.oat}</text>
     </g>
 
-    <rect x="34" y="738" width="352" height="166" rx="8" fill="#131c2e" stroke="#10b981" stroke-width="2" />
+    <rect x="34" y="790" width="352" height="166" rx="8" fill="#131c2e" stroke="#10b981" stroke-width="2" />
 
     <!-- Wall-Mounted BTicino Smarther Thermostat & Indoor Air Card -->
-    <rect x="52" y="748" width="316" height="88" rx="8" fill="#0f172a" stroke="#334155" stroke-width="1.2" />
-    ${svgThermostatWallIcon(64, 762)}
-    <text x="102" y="764" fill="#38bdf8" font-size="8.8" font-weight="800">ARIA CASA (Corridoio · ${m.apStateBadge})</text>
-    <text x="102" y="786" fill="#10b981" font-size="19" font-weight="800">${m.indoor}</text>
-    <text x="180" y="785" fill="#94a3b8" font-size="8.6" font-weight="600">UR ${m.humidity}</text>
+    <rect x="52" y="800" width="316" height="88" rx="8" fill="#0f172a" stroke="#334155" stroke-width="1.2" />
+    ${svgThermostatWallIcon(64, 814)}
+    <text x="102" y="816" fill="#38bdf8" font-size="8.8" font-weight="800">ARIA CASA (Corridoio · ${m.apStateBadge})</text>
+    <text x="102" y="838" fill="#10b981" font-size="19" font-weight="800">${m.indoor}</text>
+    <text x="180" y="837" fill="#94a3b8" font-size="8.6" font-weight="600">UR ${m.humidity}</text>
 
-    <text x="64" y="809" fill="#94a3b8" font-size="8.2" font-weight="700">🎯 TARGET CASA:</text>
-    <text x="148" y="809" fill="#fde047" font-size="11.2" font-weight="800">${m.targetRoomReal}</text>
+    <text x="64" y="861" fill="#94a3b8" font-size="8.2" font-weight="700">🎯 TARGET CASA:</text>
+    <text x="148" y="861" fill="#fde047" font-size="11.2" font-weight="800">${m.targetRoomReal}</text>
 
-    <text x="250" y="809" fill="#94a3b8" font-size="8.2" font-weight="700">MARGINE:</text>
-    <text x="302" y="809" fill="#e2e8f0" font-size="10.5" font-weight="700">${m.deltaTargetStr}</text>
+    <text x="250" y="861" fill="#94a3b8" font-size="8.2" font-weight="700">MARGINE:</text>
+    <text x="302" y="861" fill="#e2e8f0" font-size="10.5" font-weight="700">${m.deltaTargetStr}</text>
 
-    <text x="210" y="828" fill="${m.pumpActive ? '#6ee7b7' : '#64748b'}" font-size="8.5" font-weight="700" text-anchor="middle">
+    <text x="210" y="880" fill="${m.pumpActive ? '#6ee7b7' : '#64748b'}" font-size="8.5" font-weight="700" text-anchor="middle">
       ${m.pumpActive ? "🔥 Rilancio attivo dal Puffer al massetto radiante" : "⏸ Rilancio spento — Puffer disaccoppiato dalla casa"}
     </text>
 
     <!-- Floor Slab & Radiant Serpentines Connected to Pipes at x=50 and x=370 -->
-    <rect x="44" y="842" width="332" height="54" rx="6" fill="#0b1120" stroke="#334155" stroke-width="1" />
-    <text x="210" y="854" fill="#64748b" font-size="7.5" font-weight="700" text-anchor="middle">SERPENTINA PAVIMENTO RADIANTE</text>
-    <path d="M 50 856
-             L 50 862
-             L 354 862
-             Q 364 868 354 874
-             L 66 874
-             Q 56 880 66 886
-             L 370 886
-             L 370 856"
+    <rect x="44" y="894" width="332" height="54" rx="6" fill="#0b1120" stroke="#334155" stroke-width="1" />
+    <text x="210" y="906" fill="#64748b" font-size="7.5" font-weight="700" text-anchor="middle">SERPENTINA PAVIMENTO RADIANTE</text>
+    <path d="M 50 908
+             L 50 914
+             L 354 914
+             Q 364 920 354 926
+             L 66 926
+             Q 56 932 66 938
+             L 370 938
+             L 370 908"
           fill="none" stroke="${m.pumpActive ? '#ef4444' : '#334155'}" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
   `;
 }
@@ -594,8 +656,9 @@ function renderSynopticLandscape(m) {
     ${svgBadge(34, 278, 170, 48, "T Gas Aspirazione", m.sucGas, "#93c5fd")}
     ${svgBadge(214, 278, 172, 48, "Sonda Esterna OAT", m.oat, "#f59e0b")}
 
-    ${svgBadge(34, 334, 170, 48, "COP Riscaldamento", m.copH, "#10b981")}
-    ${svgBadge(214, 334, 172, 48, "COP Totale Macchina", m.copTot, "#6ee7b7")}
+    ${svgBadge(34, 334, 112, 48, "⚡ P_in (Assorb.)", m.pInStr, "#fde047")}
+    ${svgBadge(154, 334, 112, 48, "🔥 Resa Istant.", m.pResaStr, "#fb923c")}
+    ${svgBadge(274, 334, 112, 48, "📈 COP Istant.", m.copInstStr, m.copInstColor)}
 
     ${svgBadge(34, 390, 170, 48, "Ore Compressore", m.compHours, "#e2e8f0")}
     ${svgBadge(214, 390, 172, 48, "Avvii Totali", m.compStarts, "#e2e8f0")}
@@ -604,7 +667,7 @@ function renderSynopticLandscape(m) {
     ${svgBadge(214, 446, 172, 48, "Programma Attivo", m.prog, "#a78bfa")}
 
     <rect x="34" y="502" width="352" height="30" rx="6" fill="#0f172a" stroke="#334155" />
-    <text x="210" y="521" fill="#94a3b8" font-size="9.5" font-weight="700" text-anchor="middle">MODO: ${m.mode}  |  WO1C CU401B</text>
+    <text x="210" y="521" fill="#94a3b8" font-size="9" font-weight="700" text-anchor="middle">COP Stag. WO1C: <tspan fill="#10b981" font-weight="800">${m.copH} / ${m.copTot}</tspan>  |  MODO: ${m.mode}</text>
 
     <!-- 3. ZONE B: PUFFER INERZIALE 200 L (+ SCADA Anti-Stacco 7209 Gauge) -->
     <rect x="570" y="102" width="150" height="414" rx="28" fill="url(#pufferGrad)" stroke="#f59e0b" stroke-width="2.5" />

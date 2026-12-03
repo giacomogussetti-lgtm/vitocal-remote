@@ -1146,10 +1146,13 @@ def _is_defrost_or_post_defrost_sample(
 ) -> bool:
     """
     Detects both explicit defrost (compressor_phase == 'defrost') and hidden/just-ended
-    defrosts that fall between 5-min polls (e.g. 02/12 03:55, 09:50, 10:40, 11:55):
+    defrosts that fall between 5-min polls (including Silent Mode defrosts):
       1) Thermal inversion at BPHE while compressor runs: LWT - EWT <= 0.5 K.
       2) Hot suction gas from 4-way valve reversal: T_suc - OAT >= 8.0 K while compressor runs.
-      3) Sharp sudden LWT drop >= 3.0 K within <= 10 min vs previous valid heating sample.
+      3) 4-way valve low-pressure drop while running in warm/steady state: P_hg <= 12.0 bar and LWT >= 18.0 C.
+      4) Within <= 10 min vs previous valid heating sample:
+         a) sharp sudden LWT drop >= 3.0 K, or
+         b) Silent Mode post-defrost signature: BUF drop >= 1.8 K AND T_suc jump >= 5.0 K.
     """
     comp_phase_low = str(sample.get("compressor_phase") or "").lower()
     if "defrost" in comp_phase_low:
@@ -1164,13 +1167,17 @@ def _is_defrost_or_post_defrost_sample(
     lwt = sample.get("pdc_supply_temp_c")
     ewt = sample.get("pdc_return_temp_c")
     tsuc = sample.get("suction_gas_temp_c")
+    buf = sample.get("buffer_temp_c")
+    phg = sample.get("hot_gas_pressure_bar")
 
     if lwt is not None and ewt is not None and (float(lwt) - float(ewt)) <= 0.5:
         return True
     if tsuc is not None and (float(tsuc) - float(oat)) >= 8.0:
         return True
+    if phg is not None and float(phg) <= 12.0 and lwt is not None and float(lwt) >= 18.0:
+        return True
 
-    if lwt is not None and recent_samples:
+    if recent_samples and (lwt is not None or (buf is not None and tsuc is not None)):
         cur_ts = sample.get("timestamp_utc")
         for prev in reversed(recent_samples[:-1] if recent_samples and recent_samples[-1].get("timestamp_utc") == cur_ts else recent_samples):
             if prev.get("viessmann_ok") is False or prev.get("stale_fallback"):
@@ -1184,9 +1191,18 @@ def _is_defrost_or_post_defrost_sample(
             if age_s > 600.0:
                 break
             p_lwt = prev.get("pdc_supply_temp_c")
+            p_buf = prev.get("buffer_temp_c")
+            p_tsuc = prev.get("suction_gas_temp_c")
             p_ph = str(prev.get("compressor_phase") or "").lower()
-            if p_lwt is not None and p_ph == "heating":
-                if (float(p_lwt) - float(lwt)) >= 3.0:
+            if p_ph == "heating":
+                if lwt is not None and p_lwt is not None and (float(p_lwt) - float(lwt)) >= 3.0:
+                    return True
+                if (
+                    buf is not None and p_buf is not None
+                    and tsuc is not None and p_tsuc is not None
+                    and (float(p_buf) - float(buf)) >= 1.8
+                    and (float(tsuc) - float(p_tsuc)) >= 5.0
+                ):
                     return True
                 break
     return False
