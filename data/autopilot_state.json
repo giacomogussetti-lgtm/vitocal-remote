@@ -6,9 +6,9 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-12-03T22:10:49.048118+00:00",
+  "last_eval_utc": "2026-12-03T22:16:27.727002+00:00",
   "last_action_utc": "2026-12-03T17:50:55.589573+00:00",
-  "last_action_reason": "🔥 Comfort Casa H24 (18.1°C → 21.0°C, ACS OFF (10°C)): Rampa Efficiente — No Resistenza (LWT 37.2°C)",
+  "last_action_reason": "📡 Comunicazione impianto assente (offline/gateway fermo): mantengo stato hardware sicuro senza inviare comandi.",
   "indoor_slope_c_per_h": 0.114,
   "calculated_target_lwt_c": 37.2,
   "calculated_pdc_setpoint_c": 21,
@@ -255,27 +255,13 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-12-03",
-    "viessmann_reads": 538,
+    "viessmann_reads": 540,
     "viessmann_writes": 2,
-    "bticino_reads": 536,
+    "bticino_reads": 538,
     "bticino_writes": 2,
     "cronjob_patches": 0,
-    "github_runs": 267,
+    "github_runs": 268,
     "recent_events": [
-      {
-        "ts": "2026-12-02T22:10:50.876189+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-12-02T22:15:56.082236+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-12-02T22:21:01.454163+00:00",
         "lbl": "telemetry_poll",
@@ -2308,6 +2294,13 @@
         "vr": 2,
         "br": 2,
         "gh": 1
+      },
+      {
+        "ts": "2026-12-03T22:16:27.718527+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
       }
     ]
   },
@@ -2322,7 +2315,7 @@
     "pred_autonomy_hours": 10.8,
     "updated_utc": "2026-12-01T23:09:48.798689+00:00"
   },
-  "comm_status": "online",
+  "comm_status": "offline",
   "comfort_schedule_24h_applied": true,
   "comfort_last_off_utc": "2026-12-03T05:35:41.159414+00:00"
 }
