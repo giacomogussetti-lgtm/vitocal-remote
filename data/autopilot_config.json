@@ -56,7 +56,7 @@
   "fine_shift_tuning_enabled": true,
   "comfort_target_temp_c": 21.0,
   "comfort_dhw_enabled": true,
-  "comfort_dhw_temp_c": 52,
+  "comfort_dhw_temp_c": 47,
   "comfort_dhw_auto_on_utc": null,
   "comfort_boost_enabled": false,
   "comfort_normal_lead_k": 1.8,

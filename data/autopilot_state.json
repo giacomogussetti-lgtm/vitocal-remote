@@ -7,13 +7,13 @@
   "cycle_is_emergency": false,
   "drain_started_utc": null,
   "last_eval_utc": "2026-12-04T18:52:56.184278+00:00",
-  "last_action_utc": "2026-12-04T18:52:56.184278+00:00",
-  "last_action_reason": "🔥 Comfort Casa H24 (19.1°C → 21.0°C, ACS ON 52°C): Rampa Efficiente — No Resistenza (LWT 37.0°C) [SP=21°C, ACS=52°C]",
+  "last_action_utc": "2026-12-04T18:54:11.533250+00:00",
+  "last_action_reason": "🌡️ Aggiornato Comfort (Normale (No Resistenza)): Casa 21.0°C, ACS ON 47°C (LWT 30.0°C).",
   "indoor_slope_c_per_h": -0.003,
-  "calculated_target_lwt_c": 37.0,
+  "calculated_target_lwt_c": 30.0,
   "calculated_pdc_setpoint_c": 21,
   "target_pdc_setpoint_c": 21,
-  "calculated_curve_shift": 2,
+  "calculated_curve_shift": -5,
   "base_window_end_local": null,
   "soft_start_last_step_utc": null,
   "current_cron_interval_min": 3,
@@ -172,95 +172,38 @@
   "comfort_phase": "PREHEAT_NORMAL",
   "comfort_trim_k": 0,
   "comfort_last_trim_utc": null,
-  "comfort_last_curve_write_utc": "2026-12-04T16:45:52.226773+00:00",
-  "comfort_last_bticino_refresh_utc": "2026-12-04T16:13:03.176812+00:00",
-  "comfort_target_lwt_c": 37.0,
+  "comfort_last_curve_write_utc": "2026-12-04T18:54:11.533250+00:00",
+  "comfort_last_bticino_refresh_utc": "2026-12-04T18:54:11.533250+00:00",
+  "comfort_target_lwt_c": 30.0,
   "comfort_applied_sp_c": 21,
-  "comfort_applied_shift_k": 2,
+  "comfort_applied_shift_k": -5,
   "comfort_last_defrost_utc": "2026-12-04T18:51:35.760587+00:00",
-  "comfort_last_shift_dir": 1,
+  "comfort_last_shift_dir": 0,
   "comfort_eta": {
     "at_target": false,
-    "hours_min": 17.8,
+    "hours_min": 17.5,
     "hours_max": 21.8,
     "progress_pct": 0,
-    "ready_min_local": "05/12 13:40",
-    "ready_max_local": "05/12 17:40",
-    "summary": "Circa 18–22 ore (05/12 13:40 – 05/12 17:40)",
-    "weather_used": true,
-    "forecast_days_count": 7,
-    "oat_min_c": 2.5,
-    "oat_max_c": 5.6,
-    "oat_avg_c": 3.8,
+    "ready_min_local": "05/12 13:24",
+    "ready_max_local": "05/12 17:42",
+    "summary": "Circa 18–22 ore (05/12 13:24 – 05/12 17:42)",
+    "weather_used": false,
+    "forecast_days_count": 0,
+    "oat_min_c": 3.5,
+    "oat_max_c": 3.5,
+    "oat_avg_c": 3.5,
     "frost_hours": 0.0,
-    "daily_outlook": [
-      {
-        "date": "2026-12-04",
-        "day_label": "Oggi",
-        "icon": "☀️",
-        "t_min_c": 2.2,
-        "t_max_c": 6.8,
-        "frost_hours": 0
-      },
-      {
-        "date": "2026-12-05",
-        "day_label": "Dom",
-        "icon": "☀️",
-        "t_min_c": 1.3,
-        "t_max_c": 5.6,
-        "frost_hours": 0
-      },
-      {
-        "date": "2026-12-06",
-        "day_label": "Dom 6/12",
-        "icon": "☀️",
-        "t_min_c": -1.8,
-        "t_max_c": 2.6,
-        "frost_hours": 0
-      },
-      {
-        "date": "2026-12-07",
-        "day_label": "Lun 7/12",
-        "icon": "☀️",
-        "t_min_c": -2.7,
-        "t_max_c": 3.8,
-        "frost_hours": 0
-      },
-      {
-        "date": "2026-12-08",
-        "day_label": "Mar 8/12",
-        "icon": "☁️",
-        "t_min_c": -2.7,
-        "t_max_c": 4.6,
-        "frost_hours": 0
-      },
-      {
-        "date": "2026-12-09",
-        "day_label": "Mer 9/12",
-        "icon": "☁️",
-        "t_min_c": -0.8,
-        "t_max_c": 2.2,
-        "frost_hours": 10
-      },
-      {
-        "date": "2026-12-10",
-        "day_label": "Gio 10/12",
-        "icon": "☀️",
-        "t_min_c": -1.2,
-        "t_max_c": 2.4,
-        "frost_hours": 12
-      }
-    ]
+    "daily_outlook": []
   },
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-12-04",
-    "viessmann_reads": 556,
-    "viessmann_writes": 34,
-    "bticino_reads": 509,
-    "bticino_writes": 5,
+    "viessmann_reads": 564,
+    "viessmann_writes": 38,
+    "bticino_reads": 512,
+    "bticino_writes": 6,
     "cronjob_patches": 2,
-    "github_runs": 256,
+    "github_runs": 258,
     "recent_events": [
       {
         "ts": "2026-12-03T18:55:49.204258+00:00",
@@ -2556,6 +2499,22 @@
         "lbl": "ap_comfort_adjust",
         "vr": 4,
         "vw": 3
+      },
+      {
+        "ts": "2026-12-04T18:54:11.541592+00:00",
+        "lbl": "cmd:autopilot_update_comfort_targets",
+        "vr": 6,
+        "vw": 4,
+        "br": 1,
+        "bw": 1,
+        "gh": 1
+      },
+      {
+        "ts": "2026-12-04T18:54:15.867155+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
       }
     ]
   },
