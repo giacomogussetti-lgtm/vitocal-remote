@@ -91,11 +91,21 @@ def prepare_export():
                 forbidden_path.unlink(missing_ok=True)
                 print(f"[!] Rimosso file proibito da export: {f}")
 
-    print("\n[*] Esecuzione Security & Privacy Audit automatico...")
+    print("\n[*] Esecuzione Pre-Deploy Web & JS Audit...")
     if str(BASE_DIR) not in sys.path:
         sys.path.insert(0, str(BASE_DIR))
+    from scripts.check_web_js import run_web_checks
     from scripts.security_check import scan_directory
 
+    web_issues = run_web_checks(TARGET_DIR / "web")
+    if web_issues:
+        print(f"\n[!] ERRORE: Trovati {len(web_issues)} problemi Web/JS in github_ready/web!")
+        for wi in web_issues:
+            print(f"  • {wi}")
+        sys.exit(1)
+    print("[✓] Web & JS Audit superato (0 errori).")
+
+    print("\n[*] Esecuzione Security & Privacy Audit automatico...")
     issues = scan_directory(TARGET_DIR)
     if issues:
         print(f"\n[!] ERRORE: Trovati {len(issues)} dati sensibili in github_ready!")

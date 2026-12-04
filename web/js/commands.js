@@ -2704,18 +2704,25 @@ function initHomeTabUI() {
     requestCommandConfirm(
       "legionella_postpone_night",
       {},
-      `Vuoi rimandare il ciclo antilegionella (60 °C) a stanotte alle ${nightH}:00?\n\nLa caldaia tornerà subito a scaldare casa e farà la pulizia dell'acqua stanotte.`,
+      `Vuoi rimandare il ciclo antilegionella (60 °C) a stanotte alle ${nightH}:00?\n\nLa PdC tornerà subito a scaldare casa e farà la pulizia dell'acqua stanotte.`,
       null
     );
   });
 
   document.getElementById("homeLivePhaseCard")?.addEventListener("click", () => {
-    const cfg = cmdState.lastAutopilotConfig || {};
-    const st = cmdState.lastAutopilotState || {};
-    const s = (typeof state !== "undefined" && state.latestSample) ? state.latestSample : null;
-    const phase = computeParentFriendlyLivePhase(cfg, st, s);
-    if (typeof window.showCustomHelpModal === "function" && phase && phase.helpEntry) {
-      window.showCustomHelpModal(phase.helpEntry);
+    try {
+      const cfg = cmdState.lastAutopilotConfig || {};
+      const st = cmdState.lastAutopilotState || {};
+      const s = (typeof state !== "undefined" && state.latestSample) ? state.latestSample : null;
+      const phase = computeParentFriendlyLivePhase(cfg, st, s);
+      if (typeof window.showCustomHelpModal === "function" && phase && phase.helpEntry) {
+        window.showCustomHelpModal(phase.helpEntry);
+      } else if (typeof window.openHelpModal === "function") {
+        window.openHelpModal("home_status_temps");
+      }
+    } catch (err) {
+      console.error("Errore apertura dettagli fase:", err);
+      if (typeof showToast === "function") showToast("⚠️ Impossibile aprire i dettagli in questo momento.");
     }
   });
 
@@ -2931,6 +2938,26 @@ function initHomeTabUI() {
   }
 }
 
+function isLiveDefrostActive(s, st) {
+  if (!s || s.viessmann_ok === false) return false;
+  if (String(s.compressor_phase || "").toLowerCase().includes("defrost")) return true;
+  if (typeof window.classifyDefrostSample !== "function") return false;
+  try {
+    const rawList = (typeof state !== "undefined" && Array.isArray(state.samples) && state.samples.length > 0)
+      ? state.samples.slice(-6)
+      : [s];
+    const wrapped = rawList
+      .filter(x => x && x.timestamp_utc)
+      .map(x => ({ ts: new Date(x.timestamp_utc).getTime(), sample: x }))
+      .filter(x => !isNaN(x.ts))
+      .sort((a, b) => a.ts - b.ts);
+    if (!wrapped.length) return false;
+    return Boolean(window.classifyDefrostSample(wrapped, wrapped.length - 1, null));
+  } catch (e) {
+    return false;
+  }
+}
+
 function computeParentFriendlyLivePhase(cfg, st, s) {
   const enabled = Boolean(cfg && cfg.enabled);
   const mode = enabled ? String(cfg.mode || (st && st.active_mode_profile) || "away_antifrost") : "manual";
@@ -2941,7 +2968,7 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
   const isLegLive = legStatus === "running" || Boolean(s && s.dhw_onetime_charge_active && s.dhw_temp2_setpoint_c != null && Number(s.dhw_temp2_setpoint_c) >= 59.0);
   const dhwTempTxt = (s && s.dhw_storage_temp_c != null) ? `${Math.round(Number(s.dhw_storage_temp_c))} °C` : "-- °C";
   const tInTxt = (s && s.indoor_temp_bticino_c != null) ? `${Number(s.indoor_temp_bticino_c).toFixed(1)} °C` : "-- °C";
-  const lwtTxt = (s && s.supply_temp_c != null) ? `${Number(s.supply_temp_c).toFixed(1)} °C` : "-- °C";
+  const lwtTxt = (s && s.pdc_supply_temp_c != null) ? `${Number(s.pdc_supply_temp_c).toFixed(1)} °C` : "-- °C";
 
   if (!s || s.viessmann_ok === false || (st && st.comm_status === "offline")) {
     return {
@@ -2950,7 +2977,7 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
       helpEntry: {
         title: "📡 Segnale momentaneamente assente",
         what: "In questo momento l'impianto non ha ancora risposto all'ultimo aggiornamento (o il router in montagna è spento/offline).",
-        impact: "La caldaia continua comunque a lavorare in sicurezza con l'ultimo comando salvato.",
+        impact: "La pompa di calore (PdC) continua comunque a lavorare in sicurezza con l'ultimo comando salvato.",
         tip: "Controlla i grafici tra qualche minuto o usa il pulsante 🔄 in alto a destra.",
       },
     };
@@ -2962,14 +2989,14 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
       shortText: `🦠 Pulizia antilegionella acqua (60 °C) · ora ${dhwTempTxt}`,
       helpEntry: {
         title: "🦠 Ciclo Antilegionella in corso (60 °C)",
-        what: `La caldaia sta portando il bollitore dell'acqua sanitaria a 60 °C (ora è a ${dhwTempTxt}) per sanificarlo dai batteri.`,
+        what: `La pompa di calore (PdC) sta portando il bollitore dell'acqua sanitaria a 60 °C (ora è a ${dhwTempTxt}) per sanificarlo dai batteri.`,
         impact: "Durante questo ciclo (~45–90 min) il riscaldamento dei pavimenti si mette momentaneamente in pausa, poi riprende da solo.",
         tip: "Se preferisci scaldare subito i pavimenti e rimandare la pulizia a stanotte, premi il pulsante «Rimanda a stanotte (04:00)».",
       },
     };
   }
 
-  if (typeof window.classifyDefrostSample === "function" && s && window.classifyDefrostSample(s, s._raw_prev || null) && compOn) {
+  if (isLiveDefrostActive(s, st) && compOn) {
     return {
       cls: "is-defrost",
       shortText: "❄️ Sbrinamento unità esterna in corso (~5 min)",
@@ -3055,7 +3082,7 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
     }
     return {
       cls: "is-idle",
-      shortText: `🟢 Casa Vuota in riposo (${tInTxt} — protetta dal gelo)`,
+      shortText: `Casa Vuota in riposo (${tInTxt} — protetta dal gelo)`,
       helpEntry: {
         title: "🟢 Casa Vuota — Monitoraggio attivo",
         what: `La casa è a ${tInTxt}, sopra la soglia di riaccensione antigelo. L'impianto è fermo a consumo vicino a zero.`,
@@ -3081,7 +3108,7 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
   return {
     cls: compOn || gfOn ? "is-heating" : "is-idle",
     shortText: compOn || gfOn
-      ? `⚙️ Controllo manuale: caldaia accesa (${tInTxt})`
+      ? `⚙️ Controllo manuale: PdC accesa (${tInTxt})`
       : `⏸️ Controllo manuale: impianto fermo (${tInTxt})`,
     helpEntry: {
       title: "⚙️ Modalità Manuale attiva",
@@ -3281,40 +3308,44 @@ function renderHomeTab() {
     }
   }
 
-  // Parent-friendly live operating phase pill + conditional Anti-Legionella banner
-  const phaseCard = document.getElementById("homeLivePhaseCard");
-  const phaseTxt = document.getElementById("homeLivePhaseText");
-  if (phaseCard && phaseTxt) {
-    const ph = computeParentFriendlyLivePhase(cfg, st, s);
-    phaseCard.className = `home-live-phase-pill ${ph.cls}`;
-    phaseTxt.textContent = ph.shortText;
-  }
-
-  const legBanner = document.getElementById("homeLegionellaAlertBanner");
-  const legMsg = document.getElementById("homeLegionellaAlertText");
-  const legPostponeBtn = document.getElementById("btnHomeLegionellaPostpone");
-  if (legBanner && legMsg) {
-    const legSt = String(st.legionella_status || "idle");
-    const legReason = String(st.legionella_trigger_reason || "");
-    const nightH = String(cfg.legionella_night_hour != null ? cfg.legionella_night_hour : 4).padStart(2, "0");
-    if (legSt === "running") {
-      legBanner.style.display = "flex";
-      const dhwC = (s && s.dhw_storage_temp_c != null) ? `${Math.round(Number(s.dhw_storage_temp_c))} °C` : "--";
-      legMsg.textContent = legReason === "first_start_after_idle"
-        ? `🦠 Primo avvio acqua calda dopo fermo prolungato: ciclo Antilegionella (60 °C) in corso (ora ${dhwC}).`
-        : `🦠 Ciclo Antilegionella (60 °C) in corso per sanificare l'acqua (ora ${dhwC}).`;
-      if (legPostponeBtn) legPostponeBtn.style.display = "inline-flex";
-    } else if (legSt === "postponed_tonight") {
-      legBanner.style.display = "flex";
-      legMsg.textContent = `🌙 Pulizia Antilegionella (60 °C) rimandata a stanotte alle ${nightH}:00: ora continua a scaldare la casa.`;
-      if (legPostponeBtn) legPostponeBtn.style.display = "none";
-    } else if (legSt === "stalled_timeout") {
-      legBanner.style.display = "flex";
-      legMsg.textContent = `⚠️ Antilegionella interrotta per sicurezza (${st.legionella_last_error || "tempo massimo raggiunto"}).`;
-      if (legPostponeBtn) legPostponeBtn.style.display = "none";
-    } else {
-      legBanner.style.display = "none";
+  // Parent-friendly live operating phase pill + conditional Anti-Legionella banner (isolated in try/catch)
+  try {
+    const phaseCard = document.getElementById("homeLivePhaseCard");
+    const phaseTxt = document.getElementById("homeLivePhaseText");
+    if (phaseCard && phaseTxt) {
+      const ph = computeParentFriendlyLivePhase(cfg, st, s);
+      phaseCard.className = `home-live-phase-pill ${ph.cls}`;
+      phaseTxt.textContent = ph.shortText;
     }
+
+    const legBanner = document.getElementById("homeLegionellaAlertBanner");
+    const legMsg = document.getElementById("homeLegionellaAlertText");
+    const legPostponeBtn = document.getElementById("btnHomeLegionellaPostpone");
+    if (legBanner && legMsg) {
+      const legSt = String(st.legionella_status || "idle");
+      const legReason = String(st.legionella_trigger_reason || "");
+      const nightH = String(cfg.legionella_night_hour != null ? cfg.legionella_night_hour : 4).padStart(2, "0");
+      if (legSt === "running") {
+        legBanner.style.display = "flex";
+        const dhwC = (s && s.dhw_storage_temp_c != null) ? `${Math.round(Number(s.dhw_storage_temp_c))} °C` : "--";
+        legMsg.textContent = legReason === "first_start_after_idle"
+          ? `🦠 Primo avvio acqua calda dopo fermo prolungato: ciclo Antilegionella (60 °C) in corso (ora ${dhwC}).`
+          : `🦠 Ciclo Antilegionella (60 °C) in corso per sanificare l'acqua (ora ${dhwC}).`;
+        if (legPostponeBtn) legPostponeBtn.style.display = "inline-flex";
+      } else if (legSt === "postponed_tonight") {
+        legBanner.style.display = "flex";
+        legMsg.textContent = `🌙 Pulizia Antilegionella (60 °C) rimandata a stanotte alle ${nightH}:00: ora continua a scaldare la casa.`;
+        if (legPostponeBtn) legPostponeBtn.style.display = "none";
+      } else if (legSt === "stalled_timeout") {
+        legBanner.style.display = "flex";
+        legMsg.textContent = `⚠️ Antilegionella interrotta per sicurezza (${st.legionella_last_error || "tempo massimo raggiunto"}).`;
+        if (legPostponeBtn) legPostponeBtn.style.display = "none";
+      } else {
+        legBanner.style.display = "none";
+      }
+    }
+  } catch (homePhaseErr) {
+    console.error("Errore renderHomeTab fase live:", homePhaseErr);
   }
 
   // Explicit dirty / confirm state for Comfort (when active)

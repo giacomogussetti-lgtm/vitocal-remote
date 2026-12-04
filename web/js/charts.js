@@ -1047,9 +1047,10 @@ function detectSetpointCutoffEvents(chronoFiltered, states) {
 }
 
 function classifyDefrostSample(chronoFiltered, idx, blackoutFlags) {
-  if (!chronoFiltered || idx < 0 || idx >= chronoFiltered.length) return null;
+  if (!Array.isArray(chronoFiltered) || typeof idx !== "number" || idx < 0 || idx >= chronoFiltered.length) return null;
   if (Array.isArray(blackoutFlags) && blackoutFlags[idx]) return null;
-  const s = chronoFiltered[idx].sample;
+  const item = chronoFiltered[idx];
+  const s = item && item.sample ? item.sample : item;
   if (!s || s.viessmann_ok === false) return null;
   const phase = String(s.compressor_phase || "").toLowerCase();
   if (phase === "unreachable") return null;
