@@ -6,10 +6,10 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-12-04T21:09:29.983310+00:00",
+  "last_eval_utc": "2026-12-04T21:11:01.060616+00:00",
   "last_action_utc": "2026-12-04T19:24:33.434507+00:00",
   "last_action_reason": "🔥 Comfort Casa H24 (19.2°C → 21.0°C, ACS ON 47°C): Rampa Efficiente — No Resistenza (LWT 37.0°C)",
-  "indoor_slope_c_per_h": -0.012,
+  "indoor_slope_c_per_h": -0.008,
   "calculated_target_lwt_c": 37.0,
   "calculated_pdc_setpoint_c": 21,
   "target_pdc_setpoint_c": 21,
@@ -27,7 +27,7 @@
   "heating_rod_delta_s": 5659,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-12-04T21:09:29.983310+00:00",
+  "last_grundfos_run_utc": "2026-12-04T21:11:01.060616+00:00",
   "last_anti_seize_utc": null,
   "bticino_allow_on_until_utc": null,
   "error_counter_d6": 0,
@@ -77,7 +77,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "04/12 22:09",
+    "evaluated_local": "04/12 22:11",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -184,9 +184,9 @@
     "hours_min": 17.2,
     "hours_max": 21.0,
     "progress_pct": 6,
-    "ready_min_local": "05/12 15:21",
-    "ready_max_local": "05/12 19:09",
-    "summary": "Circa 17–21 ore (05/12 15:21 – 05/12 19:09)",
+    "ready_min_local": "05/12 15:23",
+    "ready_max_local": "05/12 19:11",
+    "summary": "Circa 17–21 ore (05/12 15:23 – 05/12 19:11)",
     "weather_used": true,
     "forecast_days_count": 7,
     "oat_min_c": 2.2,
@@ -255,20 +255,13 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-12-04",
-    "viessmann_reads": 662,
+    "viessmann_reads": 664,
     "viessmann_writes": 39,
-    "bticino_reads": 605,
+    "bticino_reads": 607,
     "bticino_writes": 5,
     "cronjob_patches": 3,
-    "github_runs": 304,
+    "github_runs": 305,
     "recent_events": [
-      {
-        "ts": "2026-12-03T21:10:50.619254+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-12-03T21:15:52.099608+00:00",
         "lbl": "telemetry_poll",
@@ -2732,6 +2725,13 @@
         "ts": "2026-12-04T21:09:30.499657+00:00",
         "lbl": "ap_cron_adapt",
         "cp": 1
+      },
+      {
+        "ts": "2026-12-04T21:11:01.056253+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
       }
     ]
   },
