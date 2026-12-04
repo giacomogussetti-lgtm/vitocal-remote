@@ -1862,7 +1862,7 @@
     "frost_penalty_scale": 1.23,
     "tin_proj_samples_matched": 43,
     "tin_projection_mae_c": 0.1,
-    "calibrated_utc": "2026-12-04T22:45:53.041315+00:00"
+    "calibrated_utc": "2026-12-04T22:50:57.894293+00:00"
   },
   "calibration_history": [
     {
@@ -4418,9 +4418,9 @@
   ],
   "plan": {
     "available": true,
-    "source": "cache",
-    "fallback_reason": null,
-    "evaluated_local": "04/12 23:45",
+    "source": "cache_fallback",
+    "fallback_reason": "Open-Meteo temporaneamente non raggiungibile (HTTP 429); uso cache (3.0h).",
+    "evaluated_local": "04/12 23:50",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -4472,8 +4472,8 @@
     },
     "projection_to_tomorrow": {
       "start_tin_c": 19.7,
-      "min_tin_c": 18.07,
-      "end_tin_c": 18.07,
+      "min_tin_c": 18.08,
+      "end_tin_c": 18.08,
       "hours_simulated": 11.2,
       "target_local": "05/12 11:00",
       "first_below_tmin_local": null,
