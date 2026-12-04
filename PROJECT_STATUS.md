@@ -1,6 +1,6 @@
 # REGISTRO STATO DI PROGETTO E CHANGELOG
 **Progetto**: Gestionale Unificato Viessmann Vitocal 111-S + BTicino Smarther (Abitazione Climatica Montana - Zona E)  
-**Ultimo aggiornamento**: 02 Dicembre 2026  
+**Ultimo aggiornamento**: 04 Dicembre 2026  
 **Autore / Assistente**: Antigravity AI & Giacomo  
 
 ---
@@ -387,3 +387,14 @@
 - **Aggiornamenti UI PWA (`vitocal-remote-v39`, `50/50` test PASS)**:
   - **Sinottico (`web/js/synoptic.js`)**: aggiunti `⚡ P_in (Assorb.)`, `🔥 Resa Istant.` e `📈 COP Istant.` (Portrait + Landscape) separati dal `COP Stag. WO1C`.
   - **Grafici (`web/js/charts.js`, `web/css/styles.css`)**: nuovo canale `_cop_instant`, calcolo `computeSpanEnergyStats` rigorosamente ancorato allo span X visibile (`📐 Span · 📈 COP Span · 🔥 Resa · ⚡ P_in · ⏱️ PdC ON · ❄️ Defrost`) + pillole bande tagliate sullo span + Scrub HUD/Tooltip con potenza/COP istantanei e marker `❄️` per defrost stimati.
+
+### F. Completato (`04/12/2026`, `vitocal-remote-v40`) — Ispezione Box, Comfort `39.5 °C` senza Boost, Defrost v2, Recupero Olio, Resistenza ON/OFF & Antilegionella `60 °C`
+- **Verifiche Hardware in Box (`04/12/2026`)**:
+  - Puffer inerziale reale: **`150 L`**; Circolatore secondario: **Grundfos `ALPHA1 L 25-60 130`** su curva Pavimento Radiante a pressione costante (`ΔT LWT-EWT = 2.68 K` validato su `104` campioni).
+  - Resistenza elettrica spostata su **`L1`** (1 stadio singolo `~3 kW`, `L2/L3` liberi), **`STB` riarmato**, controllo carichi Gewiss (`GW96916`/`GWD6916`) portato a **`6.0 kW`**; parametri `Cod.1` letti e aggiornati (`601E=0`, `6040=1`, `7204=430`, `7900=3, 7902=0, 7907=1`).
+  - **Checklist rimanente per domani**: impostare **`6008: 100 → 50`** (`5.0 K`), fotografare schermata live **`Fig. 33`** (Hz, pressioni, `SEK_PUMPE1 %`), leggere **kW live sul Gewiss con `S1` attivo**.
+- **Nuove Funzionalità `v40` (`54/54` unit test PASS, Service Worker `vitocal-remote-v40`)**:
+  - **Telemetria ViCare & Logger (`models/telemetry.py`, `api/viessmann.py`, `scripts/cloud_logger.py`)**: aggiunti `dhw_charging_active`, `dhw_onetime_charge_active`, `dhw_temp2_setpoint_c` e `set_dhw_temp2()`.
+  - **Comfort H24 senza Boost (`scripts/autopilot.py`, `scripts/cloud_commander.py`)**: rimosso completamente `PREHEAT_BOOST`, tetto rampa alzata a **`39.5 °C`** senza throttle `live_lwt + 1.8 K`, `APPROACH` a `gap <= 0.8 °C`, ETA `k_rad = 0.36`, continuità `comfort_start_temp_c` dopo brevi pause manuali (≤ 96h).
+  - **Defrost v2, Recupero Olio, Resistenza ON/OFF & Fasi Operative (`audit_strategy.py`, `web/js/analytics.js`, `web/js/charts.js`)**: esclusione cariche ACS dai defrost, rilevamento recupero olio (`OIL_PEAK`/`OIL_WAKE`, `3/3` nei log `72h`) con icona goccia d'olio ambra, stato ON/OFF resistenza da `ΔS1/ΔS2` (con `+3.0 kW` elettrici solo post-STB `>= 2026-12-04T16:40:00Z`), nastro minimale fasi operative (`🏠 Casa`, `🚿 Acqua`, `🦠 Antilegionella`, `⏸ Riposo`).
+  - **Antilegionella Condizionale (`60 °C`) & UX Genitori (`autopilot.py`, `cloud_commander.py`, `web/index.html`, `web/js/commands.js`, `web/js/help.js`)**: ciclo automatico `60 °C` solo a casa abitata / ACS attiva (rilevamento passivo `≥ 59 °C`, trigger al 1° avvio dopo fermo `≥ 5 gg` o notturno settimanale `04:00`, tasto `🌙 Rimanda a stanotte (04:00)`, anti-stallo `45m`/`135m`), più pillola animata live della fase in `🏠 Casa` (`#homeLivePhaseCard`) con popup informativo.

@@ -94,8 +94,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "comfort_boost_enabled": False,
     "comfort_normal_lead_k": 1.8,
     "comfort_normal_min_lwt_c": 24.5,
-    "comfort_normal_max_lwt_c": 37.5,
-    "comfort_boost_lwt_c": 39.0,
+    "comfort_normal_max_lwt_c": 39.5,
+    "comfort_boost_lwt_c": 39.5,
     "comfort_base_shift_k": -5,
     "comfort_trim_cooldown_minutes": 180,
     "comfort_bticino_force_on_temp_c": 26.0,
@@ -104,6 +104,13 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "cron_comfort_steady_minutes": 5,
     "cron_summer_minutes": 15,
     "summer_dhw_temp_c": 45,
+    "legionella_enabled": True,
+    "legionella_night_hour": 4,
+    "legionella_interval_days": 7,
+    "legionella_idle_days_trigger": 5,
+    "legionella_target_temp_c": 60,
+    "legionella_max_runtime_min": 135,
+    "legionella_stall_minutes": 45,
     "defrost_clean_finish_enabled": True,
     "defrost_clean_finish_min_age_min": 30,
     "defrost_clean_finish_max_wait_min": 20,
@@ -166,8 +173,19 @@ DEFAULT_STATE: dict[str, Any] = {
     "comfort_applied_sp_c": None,
     "comfort_applied_shift_k": None,
     "comfort_last_defrost_utc": None,
+    "comfort_last_off_utc": None,
     "comfort_last_shift_dir": 0,
     "comfort_eta": None,
+    "dhw_last_legionella_ok_utc": None,
+    "dhw_idle_since_utc": None,
+    "legionella_status": "idle",
+    "legionella_started_utc": None,
+    "legionella_trigger_reason": None,
+    "legionella_max_temp_c": None,
+    "legionella_last_rise_utc": None,
+    "legionella_postponed_until_night_date": None,
+    "legionella_last_attempt_date": None,
+    "legionella_last_error": None,
     "quota_guard_active": False,
     "api_usage": {
         "date_utc": None,
@@ -795,14 +813,11 @@ def compute_comfort_desired_shift(
     current_shift: Optional[int] = None,
 ) -> tuple[str, int, float, int]:
     """
-    Computes the 3-phase Comfort H24 curve target:
-      - PREHEAT_NORMAL (gap > 1.5 C, comfort_boost_enabled=False): tracked LWT ramp
-        (keeps Target - LWT <= lead_k so WO1C 7312 integral never triggers electric rod,
-         while keeping Target - BUF >= ~3.3 K so compressor pushes hard without premature modulation)
+    Computes the 3-phase Comfort H24 curve target (Boost-with-rod removed; 7902=0 in hardware):
+      - PREHEAT_NORMAL (gap > 0.8 C): ramps LWT cleanly toward comfort_normal_max_lwt_c (default 39.5 C,
+        always <= 40.0 C for radiant floor limit 200E=40 C, safely below buffer limit 7204=43 C)
         with asymmetric deadband hysteresis on integer Shift to prevent ping-pong.
-      - PREHEAT_BOOST (gap > 1.5 C, comfort_boost_enabled=True): ramps LWT straight up to
-        comfort_boost_lwt_c (<= 40.0 C), allowing electric backup rod if enabled in box.
-      - APPROACH (0.3 < gap <= 1.5 C): smooth linear taper down to maintenance curve
+      - APPROACH (0.3 < gap <= 0.8 C): smooth linear taper down to maintenance curve
       - MAINTAIN (gap <= 0.3 C): base_shift (-5) + auto-trim_k (gentle +/-1 K)
       - OVERHEAT_PAUSE (T_in >= target + 1.8 C): temporary compressor standby
     Returns (phase, sp_int, actual_lwt_c, shift_int).
@@ -813,9 +828,7 @@ def compute_comfort_desired_shift(
     while maint_shift > -12 and compute_wo1c_lwt(oat_c, float(sp_int), slope, float(maint_shift)) > 40.0:
         maint_shift -= 1
     lwt_maint = compute_wo1c_lwt(oat_c, float(sp_int), slope, float(maint_shift))
-    boost_max = min(40.0, max(32.0, float(cfg.get("comfort_boost_lwt_c", 39.0))))
-    normal_max = min(boost_max, max(32.0, float(cfg.get("comfort_normal_max_lwt_c", 37.5))))
-    ramp_ceiling_lwt = max(lwt_maint + 2.0, min(boost_max, max(34.0, float(t_in_c) + 24.0)))
+    normal_max = min(40.0, max(32.0, float(cfg.get("comfort_normal_max_lwt_c", 39.5))))
     normal_ceiling_lwt = max(lwt_maint + 2.0, min(normal_max, max(34.0, float(t_in_c) + 24.0)))
 
     gap = float(target_temp_c) - float(t_in_c)
@@ -825,47 +838,23 @@ def compute_comfort_desired_shift(
     if gap <= 0.3:
         return "MAINTAIN", sp_int, round(lwt_maint, 1), maint_shift
 
-    if gap > 1.5:
-        if bool(cfg.get("comfort_boost_enabled", False)):
-            phase = "PREHEAT_BOOST"
-            desired_lwt = ramp_ceiling_lwt
-        else:
-            phase = "PREHEAT_NORMAL"
-            min_floor = max(22.0, min(normal_ceiling_lwt, float(cfg.get("comfort_normal_min_lwt_c", 24.5))))
-            lead_k = max(0.8, min(3.5, float(cfg.get("comfort_normal_lead_k", 1.8))))
-            if live_lwt_c is not None:
-                tracked_lwt = float(live_lwt_c) + lead_k
-                if live_buf_c is not None:
-                    tracked_lwt = max(tracked_lwt, float(live_buf_c) + lead_k + 1.2)
-                tracked_lwt = min(tracked_lwt, float(live_lwt_c) + lead_k + 0.1)
-                desired_lwt = max(min_floor, min(normal_ceiling_lwt, tracked_lwt))
-            else:
-                desired_lwt = max(min_floor, min(normal_ceiling_lwt, float(t_in_c) + 18.0))
+    min_floor = max(22.0, min(normal_ceiling_lwt, float(cfg.get("comfort_normal_min_lwt_c", 24.5))))
+    if gap > 0.8:
+        phase = "PREHEAT_NORMAL"
+        desired_lwt = max(min_floor, normal_ceiling_lwt)
     else:
         phase = "APPROACH"
-        frac = max(0.0, min(1.0, (gap - 0.3) / 1.2))
-        desired_lwt = lwt_maint + frac * max(0.0, boost_max - lwt_maint)
-        if not bool(cfg.get("comfort_boost_enabled", False)):
-            desired_lwt = min(desired_lwt, normal_max)
-            if live_lwt_c is not None:
-                lead_k = max(0.8, min(3.5, float(cfg.get("comfort_normal_lead_k", 1.8))))
-                normal_cap = max(lwt_maint, float(live_lwt_c) + lead_k)
-                if live_buf_c is not None:
-                    normal_cap = max(normal_cap, float(live_buf_c) + lead_k + 1.5)
-                desired_lwt = min(desired_lwt, normal_cap)
+        frac = max(0.0, min(1.0, (gap - 0.3) / 0.5))
+        desired_lwt = min(normal_max, lwt_maint + frac * max(0.0, normal_max - lwt_maint))
 
     best_shift = maint_shift
     best_lwt = lwt_maint
     best_err = float("inf")
-    lead_k_loop = max(0.8, min(3.5, float(cfg.get("comfort_normal_lead_k", 1.8))))
     for sh in range(-12, 10):
         cand_lwt = compute_wo1c_lwt(oat_c, float(sp_int), slope, float(sh))
         if cand_lwt > 40.05:
             continue
         err = abs(cand_lwt - desired_lwt)
-        if phase == "PREHEAT_NORMAL" and live_lwt_c is not None and float(live_lwt_c) >= (max(22.0, min(normal_ceiling_lwt, float(cfg.get("comfort_normal_min_lwt_c", 24.5)))) - 1.5):
-            if cand_lwt > float(live_lwt_c) + lead_k_loop + 0.25:
-                err += 0.6
         if phase == "PREHEAT_NORMAL" and current_shift is not None and sh > current_shift and cand_lwt >= desired_lwt - 0.3:
             err -= 0.05
         if err < best_err:
@@ -873,18 +862,16 @@ def compute_comfort_desired_shift(
             best_shift = sh
             best_lwt = cand_lwt
 
-    if phase == "PREHEAT_NORMAL" and current_shift is not None and live_lwt_c is not None:
+    if phase == "PREHEAT_NORMAL" and current_shift is not None:
         cur_sh = int(current_shift)
         cur_lwt_target = compute_wo1c_lwt(oat_c, float(sp_int), slope, float(cur_sh))
-        lead_k = max(0.8, min(3.5, float(cfg.get("comfort_normal_lead_k", 1.8))))
         if cur_lwt_target <= normal_ceiling_lwt + 0.55:
             if best_shift > cur_sh:
                 if desired_lwt < cur_lwt_target + 0.6:
                     best_shift = cur_sh
                     best_lwt = cur_lwt_target
             elif best_shift < cur_sh:
-                gap_above_live = cur_lwt_target - float(live_lwt_c)
-                if not (gap_above_live >= lead_k + 1.2 and desired_lwt <= cur_lwt_target - 0.8):
+                if desired_lwt > cur_lwt_target - 0.8:
                     best_shift = cur_sh
                     best_lwt = cur_lwt_target
 
@@ -1048,7 +1035,7 @@ def compute_comfort_warmup_eta(
         }
 
     h_tot = 0.210
-    k_rad = 0.44
+    k_rad = 0.36
     p_init = max(5.2, min(10.5, 8.2 + 0.35 * float(oat_c)))
     dhw_rem_init = 9.0 if (dhw_enabled and dhw_temp_c is not None and float(dhw_temp_c) < float(dhw_target_c) - 10.0) else 0.0
     boost_cap = min(40.0, max(32.0, float(boost_lwt_c)))
@@ -1089,10 +1076,10 @@ def compute_comfort_warmup_eta(
                     t_tgt + 0.6 * 1.83 * (max(1.0, t_tgt - oat_h) ** 0.8),
                 )
                 gap = t_tgt - t
-                if gap > 1.5:
+                if gap > 0.8:
                     lwt = max(lwt_maint, min(boost_cap, max(34.0, t + 24.0)))
                 else:
-                    frac = max(0.0, min(1.0, (gap - 0.3) / 1.2))
+                    frac = max(0.0, min(1.0, (gap - 0.3) / 0.5))
                     lwt = lwt_maint + frac * max(0.0, boost_cap - lwt_maint)
                 q_floor = max(0.0, k_rad * ((lwt - 1.8) - t))
                 q_del = min(p_max_net, q_floor)
@@ -1138,6 +1125,31 @@ def compute_comfort_warmup_eta(
     }
 
 
+def _is_dhw_charging_sample(sample: dict[str, Any]) -> bool:
+    """Returns True when the heat pump is actively charging DHW (to avoid false defrost detection on DHW switchover/throttle)."""
+    if sample.get("dhw_charging_active") is True:
+        return True
+    lwt = sample.get("pdc_supply_temp_c")
+    ewt = sample.get("pdc_return_temp_c")
+    buf = sample.get("buffer_temp_c")
+    dhw = sample.get("dhw_storage_temp_c")
+    dhw_sp = sample.get("dhw_setpoint_c")
+    if lwt is not None and buf is not None and (float(lwt) - float(buf)) >= 8.0 and float(lwt) >= 42.0:
+        return True
+    if (
+        lwt is not None
+        and ewt is not None
+        and buf is not None
+        and (float(buf) - float(lwt)) >= 6.0
+        and (float(lwt) - float(ewt)) >= 2.0
+        and dhw is not None
+        and dhw_sp is not None
+        and (float(dhw_sp) - float(dhw)) >= 3.0
+    ):
+        return True
+    return False
+
+
 def _is_defrost_or_post_defrost_sample(
     sample: dict[str, Any],
     oat: float,
@@ -1147,21 +1159,24 @@ def _is_defrost_or_post_defrost_sample(
     """
     Detects both explicit defrost (compressor_phase == 'defrost') and hidden/just-ended
     defrosts that fall between 5-min polls (including Silent Mode defrosts):
-      1) Thermal inversion at BPHE while compressor runs: LWT - EWT <= 0.5 K.
-      2) Hot suction gas from 4-way valve reversal: T_suc - OAT >= 8.0 K while compressor runs.
-      3) 4-way valve low-pressure drop while running in warm/steady state: P_hg <= 12.0 bar and LWT >= 18.0 C.
-      4) Within <= 10 min vs previous valid heating sample:
+      1) Excludes active DHW charging / switchover samples so DHW throttling never fakes a defrost.
+      2) Thermal inversion at BPHE while compressor runs (mod > 0, LWT < 45 C): LWT - EWT <= 0.5 K.
+      3) Hot suction gas from 4-way valve reversal: T_suc - OAT >= 8.0 K while compressor runs.
+      4) 4-way valve low-pressure drop while running in warm/steady state: P_hg <= 12.0 bar and LWT >= 18.0 C.
+      5) Within <= 10 min vs previous valid non-DHW heating sample:
          a) sharp sudden LWT drop >= 3.0 K, or
-         b) Silent Mode post-defrost signature: BUF drop >= 1.8 K AND T_suc jump >= 5.0 K.
+         b) BUF drop >= 1.2 K AND T_suc jump >= 4.0 K, or
+         c) BUF drop >= 1.5 K AND T_suc jump >= 2.5 K AND (LWT drop >= 0.8 K or mod >= 70%).
     """
     comp_phase_low = str(sample.get("compressor_phase") or "").lower()
     if "defrost" in comp_phase_low:
         return True
 
-    comp_active = sample.get("compressor_active")
     comp_mod = sample.get("compressor_modulation_percent")
-    is_running = (comp_active == 1) or (comp_mod is not None and float(comp_mod) > 0)
-    if not is_running:
+    mod_val = float(comp_mod) if comp_mod is not None else 0.0
+    comp_active = sample.get("compressor_active")
+    is_running = (comp_active == 1) or (mod_val > 0.0)
+    if not is_running or _is_dhw_charging_sample(sample):
         return False
 
     lwt = sample.get("pdc_supply_temp_c")
@@ -1170,7 +1185,7 @@ def _is_defrost_or_post_defrost_sample(
     buf = sample.get("buffer_temp_c")
     phg = sample.get("hot_gas_pressure_bar")
 
-    if lwt is not None and ewt is not None and (float(lwt) - float(ewt)) <= 0.5:
+    if mod_val > 0.0 and lwt is not None and ewt is not None and float(lwt) < 45.0 and (float(lwt) - float(ewt)) <= 0.5:
         return True
     if tsuc is not None and (float(tsuc) - float(oat)) >= 8.0:
         return True
@@ -1188,22 +1203,28 @@ def _is_defrost_or_post_defrost_sample(
             age_s = (now_utc - p_dt).total_seconds()
             if age_s <= 0:
                 continue
-            if age_s > 600.0:
+            if age_s > 630.0:
                 break
             p_lwt = prev.get("pdc_supply_temp_c")
             p_buf = prev.get("buffer_temp_c")
             p_tsuc = prev.get("suction_gas_temp_c")
             p_ph = str(prev.get("compressor_phase") or "").lower()
             if p_ph == "heating":
+                if _is_dhw_charging_sample(prev):
+                    break
                 if lwt is not None and p_lwt is not None and (float(p_lwt) - float(lwt)) >= 3.0:
                     return True
                 if (
                     buf is not None and p_buf is not None
                     and tsuc is not None and p_tsuc is not None
-                    and (float(p_buf) - float(buf)) >= 1.8
-                    and (float(tsuc) - float(p_tsuc)) >= 5.0
                 ):
-                    return True
+                    dbuf = float(p_buf) - float(buf)
+                    dtsuc = float(tsuc) - float(p_tsuc)
+                    dlwt = (float(p_lwt) - float(lwt)) if (lwt is not None and p_lwt is not None) else 0.0
+                    if dbuf >= 1.2 and dtsuc >= 4.0:
+                        return True
+                    if dbuf >= 1.5 and dtsuc >= 2.5 and (dlwt >= 0.8 or mod_val >= 70.0):
+                        return True
                 break
     return False
 
@@ -1249,10 +1270,19 @@ def _run_comfort_home_tick(
     force_temp = min(30.0, max(float(cfg.get("comfort_bticino_force_on_temp_c") or 26.0), target_t + 4.0))
 
     if st.get("state") != "COMFORT_ACTIVE" or not st.get("comfort_started_utc"):
+        prev_started = _parse_iso(st.get("comfort_started_utc"))
+        prev_start_t = st.get("comfort_start_temp_c")
+        keep_start = (
+            prev_started is not None
+            and (now_utc - prev_started).total_seconds() <= 96 * 3600
+            and prev_start_t is not None
+            and float(prev_start_t) < t_in_f - 1.0
+        )
         st["state"] = "COMFORT_ACTIVE"
         st["state_since_utc"] = now_iso
-        st["comfort_started_utc"] = now_iso
-        st["comfort_start_temp_c"] = t_in_f
+        if not keep_start:
+            st["comfort_started_utc"] = now_iso
+            st["comfort_start_temp_c"] = t_in_f
     st["bticino_allow_on_until_utc"] = None
 
     # 1. BTicino pure ON/OFF relay guard (wall-tamper re-assert every tick + 12h fail-safe renewal of 24h manual timer)
@@ -1340,7 +1370,10 @@ def _run_comfort_home_tick(
         desired_lwt = round(compute_wo1c_lwt(float(oat), float(sp_int), float(curve_slope), float(desired_shift)), 1)
     if phase == "PREHEAT_NORMAL" and not is_mode_switch:
         if desired_shift > live_shift:
-            curve_cd_ok = (last_curve_dt is None) or (curve_elapsed_min >= 10.0)
+            if in_defrost_or_recovery or comp_active != 1:
+                curve_cd_ok = False
+            else:
+                curve_cd_ok = (last_curve_dt is None) or (curve_elapsed_min >= 10.0)
         elif desired_shift < live_shift:
             if in_defrost_or_recovery or comp_active != 1:
                 curve_cd_ok = False
@@ -1389,7 +1422,7 @@ def _run_comfort_home_tick(
         need_dhw = (live_dhw is not None and int(round(float(live_dhw))) != effective_dhw_target)
         need_h24_sched = (not bool(st.get("comfort_schedule_24h_applied"))) and (prev_phase != "OVERHEAT_PAUSE")
         need_curve = (live_shift != desired_shift) and curve_cd_ok
-        if need_curve and phase == "PREHEAT_BOOST" and prev_phase == "PREHEAT_BOOST" and abs(desired_shift - live_shift) <= 1:
+        if need_curve and phase == "PREHEAT_NORMAL" and prev_phase == "PREHEAT_NORMAL" and desired_shift > live_shift and (desired_shift - live_shift) == 1:
             if curve_elapsed_min < 90.0 or (buf_live is not None and float(buf_live) < desired_lwt - 2.5):
                 need_curve = False
 
@@ -1466,7 +1499,6 @@ def _run_comfort_home_tick(
 
     phase_labels = {
         "PREHEAT_NORMAL": f"Rampa Efficiente — No Resistenza (LWT {desired_lwt:.1f}°C)",
-        "PREHEAT_BOOST": f"Rampa BOOST — Resistenza Ammessa (LWT {desired_lwt:.1f}°C)",
         "APPROACH": f"Avvicinamento Dolce (LWT {desired_lwt:.1f}°C)",
         "MAINTAIN": f"Mantenimento Efficiente (LWT {desired_lwt:.1f}°C, Trim {trim_k:+d}K)",
         "OVERHEAT_PAUSE": "Pausa Sovratemperatura",
@@ -1587,6 +1619,215 @@ def _run_summer_dhw_tick(
     )
     ops_txt = f" [{', '.join(v_ops)}]" if v_ops else ""
     st["last_action_reason"] = f"☀️ Estate Solo Acqua Calda: bollitore ACS a {dhw_target}°C, riscaldamento spento.{ops_txt}{bt_guard_note}"
+    return st
+
+
+def _run_legionella_manager(
+    cfg: dict[str, Any],
+    st: dict[str, Any],
+    sample: dict[str, Any],
+    now_utc: datetime,
+    now_local: datetime,
+    dry_run: bool,
+) -> dict[str, Any]:
+    """
+    Conditional Anti-Legionella manager (60 C via ViCare temp2 + oneTimeCharge):
+      1) Passive completion detection whenever DHW reaches >= 59.0 C (even manually).
+      2) Tracks prolonged DHW idle periods (>= legionella_idle_days_trigger, default 5d).
+      3) Strictly runs ONLY when house is occupied / DHW active (never in empty-house away mode).
+      4) First start after prolonged idle -> launches immediately (can be postponed to tonight via UI).
+      5) Weekly maintenance -> runs in the configured night window (default 04:00-05:00 local).
+      6) Anti-stall guard -> deactivates oneTimeCharge cleanly if stalled >= 45m above 54 C or > 135m.
+    """
+    now_iso = now_utc.isoformat()
+    today_loc = now_local.strftime("%Y-%m-%d")
+    op_mode = str(cfg.get("mode") or "away_antifrost")
+    dhw_temp_raw = sample.get("dhw_storage_temp_c")
+    dhw_temp = float(dhw_temp_raw) if dhw_temp_raw is not None else None
+    dhw_sp_raw = sample.get("dhw_setpoint_c")
+    dhw_sp = float(dhw_sp_raw) if dhw_sp_raw is not None else None
+    dhw_temp2_raw = sample.get("dhw_temp2_setpoint_c")
+    dhw_temp2 = float(dhw_temp2_raw) if dhw_temp2_raw is not None else None
+    otc_active = sample.get("dhw_onetime_charge_active")
+
+    target_c = int(round(float(cfg.get("legionella_target_temp_c") or 60)))
+    night_hour = int(cfg.get("legionella_night_hour") if cfg.get("legionella_night_hour") is not None else 4) % 24
+    interval_days = float(cfg.get("legionella_interval_days") or 7)
+    idle_trigger_days = float(cfg.get("legionella_idle_days_trigger") or 5)
+    max_runtime_min = float(cfg.get("legionella_max_runtime_min") or 135)
+    stall_min_limit = float(cfg.get("legionella_stall_minutes") or 45)
+    leg_enabled = bool(cfg.get("legionella_enabled", True))
+
+    cur_status = str(st.get("legionella_status") or "idle")
+
+    # 1. Passive completion detection (>= 59.0 C reached)
+    if dhw_temp is not None and dhw_temp >= 59.0:
+        st["dhw_last_legionella_ok_utc"] = now_iso
+        st["dhw_idle_since_utc"] = None
+        st["legionella_postponed_until_night_date"] = None
+        st["legionella_last_error"] = None
+        st["legionella_max_temp_c"] = round(dhw_temp, 1)
+        if cur_status in ("running", "pending_immediate", "postponed_tonight"):
+            st["legionella_status"] = "completed"
+            st["legionella_started_utc"] = None
+            st["legionella_last_rise_utc"] = None
+        return st
+
+    # 2. Track prolonged idle periods (away mode or DHW off/cold)
+    is_dhw_idle_now = (op_mode == "away_antifrost") or (
+        dhw_sp is not None and dhw_sp <= 15.0 and (dhw_temp is None or dhw_temp <= 20.0)
+    )
+    if is_dhw_idle_now:
+        if not st.get("dhw_idle_since_utc"):
+            st["dhw_idle_since_utc"] = now_iso
+
+    # 3. Determine whether house is occupied / DHW actively desired
+    is_occupied_dhw = (
+        (op_mode == "comfort_home" and bool(cfg.get("comfort_dhw_enabled", False)))
+        or (op_mode == "summer_dhw")
+        or (dhw_sp is not None and dhw_sp >= 35.0 and op_mode != "away_antifrost")
+    )
+
+    def _stop_onetime_charge() -> None:
+        if dry_run:
+            return
+        try:
+            v_conn = ViessmannConnector()
+            v_conn.connect()
+            if hasattr(v_conn, "set_dhw_onetime_charge"):
+                v_conn.set_dhw_onetime_charge(False)
+                record_api_usage(v_reads=1, v_writes=1, event_label="ap_legionella_stop", state_dict=st)
+        except Exception as exc:
+            logger.warning("Errore stop oneTimeCharge antilegionella: %s", exc)
+
+    def _start_onetime_charge(reason: str) -> bool:
+        if not dry_run:
+            try:
+                v_conn = ViessmannConnector()
+                v_conn.connect()
+                vr, vw = 1, 0
+                if dhw_temp2 is None or int(round(dhw_temp2)) != target_c:
+                    if hasattr(v_conn, "set_dhw_temp2"):
+                        v_conn.set_dhw_temp2(target_c)
+                        vr += 1
+                        vw += 1
+                ok_otc = True
+                if hasattr(v_conn, "set_dhw_onetime_charge"):
+                    ok_otc, _ = v_conn.set_dhw_onetime_charge(True)
+                    vw += 1
+                record_api_usage(v_reads=vr, v_writes=vw, event_label="ap_legionella_start", state_dict=st)
+                if not ok_otc:
+                    return False
+            except Exception as exc:
+                logger.warning("Errore avvio oneTimeCharge antilegionella: %s", exc)
+                st["legionella_last_error"] = str(exc)
+                return False
+        st["legionella_status"] = "running"
+        st["legionella_trigger_reason"] = reason
+        st["legionella_started_utc"] = now_iso
+        st["legionella_max_temp_c"] = round(dhw_temp, 1) if dhw_temp is not None else None
+        st["legionella_last_rise_utc"] = now_iso
+        st["legionella_last_attempt_date"] = today_loc
+        st["legionella_last_error"] = None
+        st["dhw_idle_since_utc"] = None
+        st["legionella_postponed_until_night_date"] = None
+        st["last_action_utc"] = now_iso
+        return True
+
+    if not is_occupied_dhw:
+        if cur_status == "running":
+            _stop_onetime_charge()
+            st["legionella_status"] = "idle"
+            st["legionella_started_utc"] = None
+            st["legionella_last_rise_utc"] = None
+        return st
+
+    # 4. Monitor active cycle & anti-stall / timeout guard
+    if cur_status == "running":
+        started_dt = _parse_iso(st.get("legionella_started_utc")) or now_utc
+        elapsed_min = (now_utc - started_dt).total_seconds() / 60.0
+        prev_max = st.get("legionella_max_temp_c")
+        if dhw_temp is not None:
+            if prev_max is None or dhw_temp >= float(prev_max) + 0.4:
+                st["legionella_max_temp_c"] = round(dhw_temp, 1)
+                st["legionella_last_rise_utc"] = now_iso
+        last_rise_dt = _parse_iso(st.get("legionella_last_rise_utc")) or started_dt
+        stall_min = (now_utc - last_rise_dt).total_seconds() / 60.0
+
+        # If ViCare explicitly confirms oneTimeCharge stopped after >= 15 min without reaching target
+        if otc_active is False and elapsed_min >= 15.0:
+            if dhw_temp is not None and dhw_temp >= 58.0:
+                st["dhw_last_legionella_ok_utc"] = now_iso
+                st["legionella_status"] = "completed"
+                st["legionella_last_error"] = None
+            else:
+                st["legionella_status"] = "stalled_timeout"
+                st["legionella_last_error"] = "Ciclo antilegionella terminato prima dei 59 °C"
+            st["legionella_started_utc"] = None
+            st["legionella_last_rise_utc"] = None
+            return st
+
+        is_stalled_high = (dhw_temp is not None and dhw_temp >= 54.0 and stall_min >= stall_min_limit)
+        if elapsed_min >= max_runtime_min or is_stalled_high:
+            _stop_onetime_charge()
+            st["legionella_status"] = "stalled_timeout"
+            st["legionella_started_utc"] = None
+            st["legionella_last_rise_utc"] = None
+            st["legionella_last_error"] = (
+                f"Stallo sopra 54°C ({stall_min:.0f}m senza salita)"
+                if is_stalled_high
+                else f"Timeout ciclo ({elapsed_min:.0f}m > {int(max_runtime_min)}m)"
+            )
+            st["last_action_utc"] = now_iso
+        return st
+
+    # 5. Evaluate automatic triggers when enabled and not running
+    if not leg_enabled:
+        return st
+
+    idle_dt = _parse_iso(st.get("dhw_idle_since_utc"))
+    idle_days = ((now_utc - idle_dt).total_seconds() / 86400.0) if idle_dt else 0.0
+    last_ok_dt = _parse_iso(st.get("dhw_last_legionella_ok_utc"))
+    days_since_ok = ((now_utc - last_ok_dt).total_seconds() / 86400.0) if last_ok_dt else None
+
+    needs_cycle = (days_since_ok is None) or (days_since_ok >= interval_days)
+    postponed_date = st.get("legionella_postponed_until_night_date")
+    is_postponed_waiting = bool(
+        cur_status == "postponed_tonight"
+        and postponed_date
+        and (today_loc < str(postponed_date) or (today_loc == str(postponed_date) and now_local.hour < night_hour))
+    )
+    postponed_due_now = bool(
+        cur_status == "postponed_tonight"
+        and postponed_date
+        and today_loc >= str(postponed_date)
+        and now_local.hour == night_hour
+    )
+
+    # Clear brief idle marker while house is occupied and not awaiting an immediate/postponed cycle
+    if idle_dt and idle_days < idle_trigger_days and not is_postponed_waiting:
+        st["dhw_idle_since_utc"] = None
+
+    # Trigger 1: Immediate sanitization on first DHW heat-up after prolonged idle (>= idle_trigger_days)
+    if (
+        idle_days >= idle_trigger_days
+        and needs_cycle
+        and not is_postponed_waiting
+        and st.get("legionella_last_attempt_date") != today_loc
+    ):
+        _start_onetime_charge("first_start_after_idle")
+        return st
+
+    # Trigger 2: Scheduled night maintenance (default 04:00-05:00 local) or postponed night run
+    if (
+        now_local.hour == night_hour
+        and (postponed_due_now or needs_cycle)
+        and st.get("legionella_last_attempt_date") != today_loc
+    ):
+        reason = "postponed_night" if postponed_due_now else "weekly_night"
+        _start_onetime_charge(reason)
+        return st
+
     return st
 
 
@@ -1835,7 +2076,7 @@ def run_autopilot_tick(
         t_in_c=float(t_in) if t_in is not None else None,
         target_temp_c=float(cfg.get("comfort_target_temp_c") or 21.0),
         oat_c=float(oat),
-        boost_lwt_c=float(cfg.get("comfort_boost_lwt_c") or 39.0),
+        boost_lwt_c=float(cfg.get("comfort_normal_max_lwt_c") or 39.5),
         dhw_temp_c=sample.get("dhw_storage_temp_c"),
         dhw_target_c=float(cfg.get("comfort_dhw_temp_c") or 45.0),
         started_utc=st.get("comfort_started_utc"),
@@ -1848,6 +2089,17 @@ def run_autopilot_tick(
     )
 
     if not cfg.get("enabled"):
+        dhw_t_dis = sample.get("dhw_storage_temp_c")
+        if dhw_t_dis is not None and float(dhw_t_dis) >= 59.0:
+            st["dhw_last_legionella_ok_utc"] = now_iso
+            st["dhw_idle_since_utc"] = None
+            st["legionella_postponed_until_night_date"] = None
+            st["legionella_last_error"] = None
+            st["legionella_max_temp_c"] = round(float(dhw_t_dis), 1)
+            if str(st.get("legionella_status") or "") in ("running", "pending_immediate", "postponed_tonight"):
+                st["legionella_status"] = "completed"
+                st["legionella_started_utc"] = None
+                st["legionella_last_rise_utc"] = None
         st["state"] = "DISABLED"
         st["active_mode_profile"] = "disabled"
         st["quota_guard_active"] = False
@@ -2584,9 +2836,21 @@ def run_autopilot_tick(
                     except Exception as me:
                         logger.warning("Aggiornamento thermal_model fallito: %s", me)
 
+    # Evaluate Anti-Legionella conditional manager (passive detection, idle tracking, night/first-start trigger, anti-stall)
+    _run_legionella_manager(
+        cfg=cfg,
+        st=st,
+        sample=sample,
+        now_utc=now_utc,
+        now_local=now_local,
+        dry_run=dry_run,
+    )
+
     # ---------------- DYNAMIC CRON FREQUENCY + QUOTA GUARD ----------------
     next_state = st["state"]
-    if mode == "comfort_home":
+    if st.get("legionella_status") == "running":
+        desired_cron = int(cfg.get("cron_comfort_startup_minutes") or 3)
+    elif mode == "comfort_home":
         started_dt = _parse_iso(st.get("comfort_started_utc")) or now_utc
         elapsed_h = (now_utc - started_dt).total_seconds() / 3600.0
         startup_h = float(cfg.get("comfort_startup_hours") or 5)

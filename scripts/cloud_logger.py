@@ -283,6 +283,9 @@ def log_sample(run_autopilot: bool = True) -> bool:
         viessmann_ok=viessmann_ok,
         bticino_ok=bticino_ok,
         stale_fallback=stale_fallback,
+        dhw_charging_active=v_data.get("dhw_charging_active"),
+        dhw_onetime_charge_active=v_data.get("dhw_onetime_charge_active"),
+        dhw_temp2_setpoint_c=v_data.get("dhw_temp2_setpoint_c"),
         active_preset="cloud_github_actions",
     )
 

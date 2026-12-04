@@ -10,13 +10,13 @@
   <title>Vitocal Remote - SCADA Mobile</title>
   
   <!-- PWA Manifest & Icons -->
-  <link rel="manifest" href="manifest.json?v=39">
-  <link rel="icon" type="image/png" sizes="192x192" href="icons/logo-app-192.png?v=39">
-  <link rel="apple-touch-icon" sizes="180x180" href="icons/logo-app-180.png?v=39">
-  <link rel="apple-touch-icon" sizes="192x192" href="icons/logo-app-192.png?v=39">
+  <link rel="manifest" href="manifest.json?v=40">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/logo-app-192.png?v=40">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/logo-app-180.png?v=40">
+  <link rel="apple-touch-icon" sizes="192x192" href="icons/logo-app-192.png?v=40">
 
   <!-- CSS Stylesheet -->
-  <link rel="stylesheet" href="css/styles.css?v=39">
+  <link rel="stylesheet" href="css/styles.css?v=40">
 
   <!-- Chart.js & Continuous Time Date Adapter (Offline First & PWA Ready) -->
   <script src="js/chart.min.js"></script>
@@ -26,11 +26,11 @@
 
   <!-- Full-Screen Boot Splash Screen -->
   <div id="appBootSplash" class="app-boot-splash" role="presentation" aria-hidden="true">
-    <img src="icons/splash-boot.jpg?v=39" alt="" class="app-boot-bg">
+    <img src="icons/splash-boot.jpg?v=40" alt="" class="app-boot-bg">
     <div class="app-boot-vignette"></div>
     <div class="app-boot-overlay">
       <div class="app-boot-brand-row">
-        <img src="icons/logo-app-192.png?v=39" alt="Vitocal" class="app-boot-avatar">
+        <img src="icons/logo-app-192.png?v=40" alt="Vitocal" class="app-boot-avatar">
         <div>
           <div class="app-boot-title">VITOCAL REMOTE</div>
           <div class="app-boot-sub">Casa in Montagna</div>
@@ -125,6 +125,13 @@
             </div>
           </div>
         </div>
+
+        <!-- Clean Animated Live Phase Strip (tap for parent-friendly popup) -->
+        <button type="button" class="home-live-phase-pill is-idle" id="homeLivePhaseCard">
+          <span class="home-phase-pulse-dot" aria-hidden="true"></span>
+          <span class="home-phase-text" id="homeLivePhaseText">🟢 Impianto monitorato — Tocca per dettagli</span>
+          <span class="home-phase-info-hint" aria-hidden="true">›</span>
+        </button>
       </div>
 
       <!-- Sending Progress Lock Banner & Confirmed Outcome Banner -->
@@ -135,6 +142,12 @@
       <div id="homeResultBanner" class="home-result-banner" style="display: none;">
         <span id="homeResultText"></span>
         <button type="button" class="home-result-close" id="btnCloseHomeResult" aria-label="Chiudi">✕</button>
+      </div>
+      <div id="homeLegionellaAlertBanner" class="home-legionella-banner" style="display: none;">
+        <div class="home-legionella-msg" id="homeLegionellaAlertText"></div>
+        <div class="home-legionella-actions" id="homeLegionellaAlertActions">
+          <button type="button" class="home-legionella-postpone-btn" id="btnHomeLegionellaPostpone">🌙 Rimanda a stanotte (04:00)</button>
+        </div>
       </div>
 
       <!-- Giant Parent-Proof Mode Buttons -->
@@ -213,23 +226,6 @@
                   <span class="home-step-value-sm" id="homeDhwTempVal">45 °C</span>
                   <button type="button" class="home-step-btn-sm" id="btnHomeDhwPlus" aria-label="Alza acqua calda">+</button>
                 </div>
-              </div>
-            </div>
-
-            <div class="home-boost-subblock">
-              <div class="home-dhw-row-top">
-                <label class="home-dhw-check-card home-boost-check-card" id="homeBoostCheckCard" for="chkHomeComfortBoost">
-                  <input type="checkbox" id="chkHomeComfortBoost" class="home-dhw-checkbox">
-                  <div class="home-dhw-subbtn-left">
-                    <span class="home-dhw-subbtn-title">⚡ Boost Rapido (Resistenza)</span>
-                    <span class="home-dhw-subbtn-hint" id="homeBoostSubHint">Spento — solo pompa di calore (consigliato)</span>
-                  </div>
-                  <span class="home-dirty-pill" id="homeComfortBoostDirtyTag" style="display: none;">Da inviare</span>
-                </label>
-                <button type="button" class="help-info-btn help-q-btn" data-help-key="home_comfort_boost" aria-label="Aiuto Boost Rapido">?</button>
-              </div>
-              <div class="home-boost-warn-strip" id="homeBoostCopWarning" style="display: none;">
-                ⚠️ <strong>Consumi molto più alti (COP 1):</strong> la resistenza elettrica rende 1:1 contro ~3:1 della pompa di calore. Attiva solo se hai fretta.
               </div>
             </div>
 
@@ -698,8 +694,8 @@
                 <input type="number" id="apCronSummer" class="form-input" min="5" max="60" step="1" value="15">
               </div>
               <div class="cmd-inline-field">
-                <label for="apComfortBoostLwt" class="label-with-help">Max LWT Boost Comfort (°C) <button type="button" class="help-info-btn" data-help-key="ap_comfort_strategy" aria-label="Spiegazione Comfort">i</button></label>
-                <input type="number" id="apComfortBoostLwt" class="form-input" min="32.0" max="40.0" step="0.5" value="39.0">
+                <label for="apComfortNormalMaxLwt" class="label-with-help">Max LWT Rampa Comfort (°C) <button type="button" class="help-info-btn" data-help-key="ap_comfort_strategy" aria-label="Spiegazione Comfort">i</button></label>
+                <input type="number" id="apComfortNormalMaxLwt" class="form-input" min="32.0" max="40.0" step="0.5" value="39.5">
               </div>
               <div class="cmd-inline-field">
                 <label for="apComfortBaseShift">Shift Base Mantenimento (K)</label>
@@ -717,8 +713,28 @@
                 <label for="apDefrostCleanFinishMaxWait">Clean-End Defrost Max Attesa (min)</label>
                 <input type="number" id="apDefrostCleanFinishMaxWait" class="form-input" min="5" max="30" step="5" value="20">
               </div>
+              <div class="cmd-inline-field">
+                <label for="apLegionellaNightHour" class="label-with-help">Ora Notturna Antilegionella <button type="button" class="help-info-btn" data-help-key="ap_legionella" aria-label="Spiegazione Antilegionella">i</button></label>
+                <input type="number" id="apLegionellaNightHour" class="form-input" min="0" max="23" step="1" value="4">
+              </div>
+              <div class="cmd-inline-field">
+                <label for="apLegionellaIntervalDays">Intervallo Antilegionella (gg)</label>
+                <input type="number" id="apLegionellaIntervalDays" class="form-input" min="3" max="30" step="1" value="7">
+              </div>
+              <div class="cmd-inline-field">
+                <label for="apLegionellaIdleDays">Soglia Fermo Lungo (gg)</label>
+                <input type="number" id="apLegionellaIdleDays" class="form-input" min="1" max="30" step="1" value="5">
+              </div>
             </div>
             <label class="ap-checkbox-row" style="margin-top: 8px; margin-bottom: 4px;">
+              <input type="checkbox" id="apLegionellaEnabled" checked>
+              <span>🦠 Antilegionella Automatica (60 °C al 1° avvio dopo lungo fermo + 1×/sett. di notte a casa abitata)</span>
+            </label>
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
+              <span id="apLegionellaStatusHint" class="cmd-quota-hint" style="margin:0;">🦠 Stato: in attesa dati...</span>
+              <button type="button" class="btn-mini-tool" id="btnTriggerLegionellaNow">🦠 Avvia Antilegionella (60 °C)</button>
+            </div>
+            <label class="ap-checkbox-row" style="margin-top: 4px; margin-bottom: 4px;">
               <input type="checkbox" id="apDefrostCleanFinishEnabled" checked>
               <span>Clean-End Guard: attendi fine defrost imminente a fine ciclo (evita defrost al prossimo avvio)</span>
             </label>
@@ -1296,16 +1312,6 @@
         </label>
       </div>
 
-      <div class="comfort-boost-modal-box">
-        <label class="comfort-boost-opt" id="comfortModalBoostCard" for="chkComfortModalBoost">
-          <input type="checkbox" id="chkComfortModalBoost">
-          <span>⚡ <strong>Boost Rapido</strong> (può usare resistenza elettrica)</span>
-        </label>
-        <div class="home-boost-warn-strip" id="comfortModalBoostWarn" style="display: none;">
-          ⚠️ <strong>Consumi molto più alti (COP 1):</strong> resistenza 1:1 invece di ~3:1 della PdC. Lascia spento per scaldare in modo efficiente.
-        </div>
-      </div>
-
       <p id="comfortActRouteHint" class="modal-hint" style="margin-top: 10px; margin-bottom: 12px;"></p>
       <div class="modal-actions">
         <button type="button" class="btn-action btn-secondary" id="btnCancelComfortModal" style="margin-top: 0;">Annulla</button>
@@ -1528,12 +1534,12 @@
   <div id="toast"></div>
 
   <!-- Scripts -->
-  <script src="js/synoptic.js?v=39"></script>
-  <script src="js/charts.js?v=39"></script>
-  <script src="js/analytics.js?v=39"></script>
-  <script src="js/commands.js?v=39"></script>
-  <script src="js/help.js?v=39"></script>
-  <script src="js/invite.js?v=39"></script>
-  <script src="js/app.js?v=39"></script>
+  <script src="js/synoptic.js?v=40"></script>
+  <script src="js/charts.js?v=40"></script>
+  <script src="js/analytics.js?v=40"></script>
+  <script src="js/commands.js?v=40"></script>
+  <script src="js/help.js?v=40"></script>
+  <script src="js/invite.js?v=40"></script>
+  <script src="js/app.js?v=40"></script>
 </body>
 </html>

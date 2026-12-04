@@ -38,6 +38,24 @@ function markFrozenBlackoutSamples(samples) {
 }
 window.markFrozenBlackoutSamples = markFrozenBlackoutSamples;
 
+const ROD_L1_ARMED_MS = Date.parse("2026-12-04T16:40:00Z");
+
+function isDhwChargingSampleJs(s) {
+  if (!s) return false;
+  if (s.dhw_charging_active === true) return true;
+  const lwt = s.pdc_supply_temp_c != null ? Number(s.pdc_supply_temp_c) : null;
+  const ewt = s.pdc_return_temp_c != null ? Number(s.pdc_return_temp_c) : null;
+  const buf = s.buffer_temp_c != null ? Number(s.buffer_temp_c) : null;
+  const dhw = s.dhw_storage_temp_c != null ? Number(s.dhw_storage_temp_c) : null;
+  const dhwSp = s.dhw_setpoint_c != null ? Number(s.dhw_setpoint_c) : null;
+  if (lwt != null && buf != null && (lwt - buf) >= 8.0 && lwt >= 42.0) return true;
+  if (lwt != null && ewt != null && buf != null && (buf - lwt) >= 6.0 && (lwt - ewt) >= 2.0 && dhw != null && dhwSp != null && (dhwSp - dhw) >= 3.0) {
+    return true;
+  }
+  return false;
+}
+window.isDhwChargingSampleJs = isDhwChargingSampleJs;
+
 function _isDefrostSampleAnalytics(items, idx, blackoutFlags) {
   if (!items || idx < 0 || idx >= items.length) return false;
   if (blackoutFlags && blackoutFlags[idx]) return false;
@@ -47,8 +65,9 @@ function _isDefrostSampleAnalytics(items, idx, blackoutFlags) {
   if (phase === "unreachable") return false;
   if (phase.includes("defrost")) return true;
 
-  const isRunning = (s.compressor_active === 1) || ((Number(s.compressor_modulation_percent) || 0) > 0);
-  if (!isRunning) return false;
+  const mod = Number(s.compressor_modulation_percent) || 0;
+  const isRunning = (s.compressor_active === 1) || (mod > 0);
+  if (!isRunning || isDhwChargingSampleJs(s)) return false;
 
   const lwt = s.pdc_supply_temp_c != null ? Number(s.pdc_supply_temp_c) : null;
   const ewt = s.pdc_return_temp_c != null ? Number(s.pdc_return_temp_c) : null;
@@ -57,7 +76,7 @@ function _isDefrostSampleAnalytics(items, idx, blackoutFlags) {
   const buf = s.buffer_temp_c != null ? Number(s.buffer_temp_c) : null;
   const phg = s.hot_gas_pressure_bar != null ? Number(s.hot_gas_pressure_bar) : null;
 
-  if (lwt != null && ewt != null && (lwt - ewt) <= 0.5) return true;
+  if (mod > 0 && lwt != null && ewt != null && lwt < 45.0 && (lwt - ewt) <= 0.5) return true;
   if (tsuc != null && oat != null && (tsuc - oat) >= 8.0) return true;
   if (phg != null && phg <= 12.0 && lwt != null && lwt >= 18.0) return true;
 
@@ -68,20 +87,115 @@ function _isDefrostSampleAnalytics(items, idx, blackoutFlags) {
     if (!ps || ps.viessmann_ok === false) continue;
     const ageMs = curTs - new Date(ps.timestamp_utc).getTime();
     if (ageMs <= 0) continue;
-    if (ageMs > 10 * 60 * 1000) break;
+    if (ageMs > 10.5 * 60 * 1000) break;
     if (String(ps.compressor_phase || "").toLowerCase() === "heating") {
+      if (isDhwChargingSampleJs(ps)) break;
       const pLwt = ps.pdc_supply_temp_c != null ? Number(ps.pdc_supply_temp_c) : null;
       const pBuf = ps.buffer_temp_c != null ? Number(ps.buffer_temp_c) : null;
       const pTsuc = ps.suction_gas_temp_c != null ? Number(ps.suction_gas_temp_c) : null;
       if (lwt != null && pLwt != null && (pLwt - lwt) >= 3.0) return true;
-      if (buf != null && pBuf != null && tsuc != null && pTsuc != null && (pBuf - buf) >= 1.8 && (tsuc - pTsuc) >= 5.0) {
-        return true;
+      if (buf != null && pBuf != null && tsuc != null && pTsuc != null) {
+        const dbuf = pBuf - buf;
+        const dtsuc = tsuc - pTsuc;
+        const dlwt = (pLwt != null && lwt != null) ? (pLwt - lwt) : 0;
+        if (dbuf >= 1.2 && dtsuc >= 4.0) return true;
+        if (dbuf >= 1.5 && dtsuc >= 2.5 && (dlwt >= 0.8 || mod >= 70)) return true;
       }
       break;
     }
   }
   return false;
 }
+
+function detectOilRecoveryEventsJs(items, blackoutFlags, defFlags) {
+  const events = [];
+  if (!items || !items.length) return events;
+  const tsList = items.map(s => new Date(s.timestamp_utc).getTime());
+  for (let i = 0; i < items.length; i++) {
+    if (blackoutFlags && blackoutFlags[i]) continue;
+    if (defFlags && defFlags[i]) continue;
+    const s = items[i];
+    if (!s || s.viessmann_ok === false || isDhwChargingSampleJs(s)) continue;
+    if (String(s.compressor_phase || "").toLowerCase() !== "heating") continue;
+    const curTs = tsList[i];
+
+    // No defrost or off/preparing in previous 16 min
+    let abortNear = false;
+    for (let p = i - 1; p >= 0; p--) {
+      const ageMs = curTs - tsList[p];
+      if (ageMs > 16 * 60 * 1000) break;
+      if ((defFlags && defFlags[p]) || ["off", "pause", "preparing", "standby"].includes(String((items[p] && items[p].compressor_phase) || "").toLowerCase())) {
+        abortNear = true;
+        break;
+      }
+    }
+    if (abortNear) continue;
+
+    let ps = null;
+    for (let p = i - 1; p >= 0; p--) {
+      if (blackoutFlags && blackoutFlags[p]) continue;
+      const ageMs = curTs - tsList[p];
+      if (ageMs <= 0) continue;
+      if (ageMs > 10.5 * 60 * 1000) break;
+      if (String((items[p] && items[p].compressor_phase) || "").toLowerCase() === "heating" && !isDhwChargingSampleJs(items[p])) {
+        ps = items[p];
+      }
+      break;
+    }
+    if (!ps) continue;
+
+    let nextIsDef = false;
+    for (let n = i + 1; n < Math.min(items.length, i + 3); n++) {
+      if ((tsList[n] - curTs) <= 10.5 * 60 * 1000 && defFlags && defFlags[n]) {
+        nextIsDef = true;
+        break;
+      }
+    }
+    if (nextIsDef) continue;
+
+    let ns = null;
+    for (let n = i + 1; n < items.length; n++) {
+      if (blackoutFlags && blackoutFlags[n]) continue;
+      if ((tsList[n] - curTs) > 10.5 * 60 * 1000) break;
+      if (String((items[n] && items[n].compressor_phase) || "").toLowerCase() === "heating") {
+        ns = items[n];
+        break;
+      }
+    }
+
+    const mod = Number(s.compressor_modulation_percent) || 0;
+    const pmod = Number(ps.compressor_modulation_percent) || 0;
+    const lwt = s.pdc_supply_temp_c != null ? Number(s.pdc_supply_temp_c) : null;
+    const plwt = ps.pdc_supply_temp_c != null ? Number(ps.pdc_supply_temp_c) : null;
+    const buf = s.buffer_temp_c != null ? Number(s.buffer_temp_c) : null;
+    const pbuf = ps.buffer_temp_c != null ? Number(ps.buffer_temp_c) : null;
+    const thg = s.hot_gas_temp_c != null ? Number(s.hot_gas_temp_c) : null;
+    const pthg = ps.hot_gas_temp_c != null ? Number(ps.hot_gas_temp_c) : null;
+    const phg = s.hot_gas_pressure_bar != null ? Number(s.hot_gas_pressure_bar) : null;
+    const pphg = ps.hot_gas_pressure_bar != null ? Number(ps.hot_gas_pressure_bar) : null;
+
+    let kind = null;
+    if (pmod <= 60 && mod >= 68 && (mod - pmod) >= 15) {
+      if (lwt != null && plwt != null && (lwt - plwt) >= 0.8 && buf != null && pbuf != null && (buf - pbuf) >= -0.2) {
+        if ((thg != null && pthg != null && (thg - pthg) >= 4.0) || (phg != null && pphg != null && (phg - pphg) >= 0.7)) {
+          if (!ns || (Number(ns.compressor_modulation_percent) || 0) <= mod - 12) {
+            kind = "OIL_PEAK";
+          }
+        }
+      }
+    }
+    if (!kind && pmod <= 58 && mod <= 58 && thg != null && pthg != null && (thg - pthg) >= 8.0) {
+      if (buf != null && pbuf != null && (buf - pbuf) >= 0.5 && lwt != null && plwt != null && (lwt - plwt) >= 0.5) {
+        kind = "OIL_WAKE";
+      }
+    }
+    if (kind) {
+      events.push({ idx: i, ts: curTs, kind });
+    }
+  }
+  return events;
+}
+window.detectOilRecoveryEventsJs = detectOilRecoveryEventsJs;
 
 function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25, freezeThreshold = 5.0) {
   if (!samples || samples.length === 0) {
@@ -322,14 +436,23 @@ function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25,
     }
   }
 
-  // Add backup electric heatingRod energy if S1/S2 incremented in this window (3 kW per stage)
-  const r1Arr = windowItems.filter(s => s.heating_rod_level1_s != null).map(s => Number(s.heating_rod_level1_s));
-  const r2Arr = windowItems.filter(s => s.heating_rod_level2_s != null).map(s => Number(s.heating_rod_level2_s));
-  const dr1s = r1Arr.length >= 2 ? Math.max(0, r1Arr[r1Arr.length - 1] - r1Arr[0]) : 0;
-  const dr2s = r2Arr.length >= 2 ? Math.max(0, r2Arr[r2Arr.length - 1] - r2Arr[0]) : 0;
-  const rodElecKwh = ((dr1s + dr2s) / 3600.0) * 3.0;
+  // Add backup electric heatingRod energy ONLY for samples after STB reset / L1 wiring (2026-12-04T16:40Z)
+  let drArmedS = 0;
+  for (let i = 1; i < windowItems.length; i++) {
+    if (blackoutFlags[i] || blackoutFlags[i - 1]) continue;
+    const tCur = new Date(windowItems[i].timestamp_utc).getTime();
+    if (tCur < ROD_L1_ARMED_MS) continue;
+    const s1a = windowItems[i - 1].heating_rod_level1_s;
+    const s1b = windowItems[i].heating_rod_level1_s;
+    const s2a = windowItems[i - 1].heating_rod_level2_s;
+    const s2b = windowItems[i].heating_rod_level2_s;
+    if (s1a != null && s1b != null && Number(s1b) > Number(s1a)) drArmedS += (Number(s1b) - Number(s1a));
+    if (s2a != null && s2b != null && Number(s2b) > Number(s2a)) drArmedS += (Number(s2b) - Number(s2a));
+  }
+  const rodElecKwh = (drArmedS / 3600.0) * 3.0;
   integElecKwh += rodElecKwh;
   integThermalNetKwh += rodElecKwh;
+  const oilEvents = detectOilRecoveryEventsJs(windowItems, blackoutFlags, isDefFlags);
 
   const totalElecKwh = parseFloat(integElecKwh.toFixed(2));
   const totalThermalNetKwh = parseFloat(Math.max(0, integThermalNetKwh).toFixed(1));
@@ -407,6 +530,7 @@ function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25,
     realNetCop,
     defrostEpisodes,
     defrostMinutes: Math.round(defrostMinutes),
+    oilRecoveries: oilEvents.length,
     rodElecKwh: parseFloat(rodElecKwh.toFixed(2)),
     dailyBreakdown,
     avgPowerKw,
@@ -445,7 +569,7 @@ function getEmptyAnalytics(hours) {
     durAvg: "0", durMin: "0", durMax: "0", avgMod: "0", maxMod: "0",
     lowPct: "0", midPct: "0", highPct: "0", isShortCycling: false,
     score: 100, verdict: "In attesa di dati...", diagnosis: "Nessun dato registrato nel periodo.",
-    totalElecKwh: 0, totalThermalNetKwh: 0, realNetCop: 0, defrostEpisodes: 0, defrostMinutes: 0, rodElecKwh: 0, dailyBreakdown: [],
+    totalElecKwh: 0, totalThermalNetKwh: 0, realNetCop: 0, defrostEpisodes: 0, defrostMinutes: 0, oilRecoveries: 0, rodElecKwh: 0, dailyBreakdown: [],
     avgPowerKw: 0, estimatedCostEur: 0, projectedDailyCost: 0,
     minIndoor: "--", minBuffer: "--", minOutdoor: "--", safetyMargin: 0,
     safetyStatus: "safe", safetyVerdict: "Dati insufficienti", safetyAdvice: "", cycles: []

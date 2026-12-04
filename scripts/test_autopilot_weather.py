@@ -1057,16 +1057,16 @@ def test_24_cold_drop_lift_no_false_trigger_and_prefers_shift(cfg_file: Path, st
 
 
 def test_25_comfort_home_three_phases_autotrim_and_overheat(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
-    cfg = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_boost_enabled=True, comfort_target_temp_c=21.0, comfort_boost_lwt_c=39.0, comfort_base_shift_k=-5)
+    cfg = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_boost_enabled=False, comfort_target_temp_c=21.0, comfort_normal_max_lwt_c=39.5, comfort_base_shift_k=-5)
     autopilot.save_config(cfg)
 
     ph1, sp1, lwt1, sh1 = autopilot.compute_comfort_desired_shift(t_in_c=8.0, target_temp_c=21.0, oat_c=2.0, cfg=cfg, trim_k=0)
-    assert ph1 == "PREHEAT_BOOST" and sp1 == 21 and 33.0 <= lwt1 <= 40.0
+    assert ph1 == "PREHEAT_NORMAL" and sp1 == 21 and 33.0 <= lwt1 <= 40.0
 
     ph2, sp2, lwt2, sh2 = autopilot.compute_comfort_desired_shift(t_in_c=16.0, target_temp_c=21.0, oat_c=2.0, cfg=cfg, trim_k=0)
-    assert ph2 == "PREHEAT_BOOST" and 37.5 <= lwt2 <= 40.0, f"Expected boost near 39 C at 16 C, got {lwt2}"
+    assert ph2 == "PREHEAT_NORMAL" and 37.5 <= lwt2 <= 40.0, f"Expected direct ramp near 39.5 C at 16 C, got {lwt2}"
 
-    ph3, sp3, lwt3, sh3 = autopilot.compute_comfort_desired_shift(t_in_c=20.0, target_temp_c=21.0, oat_c=2.0, cfg=cfg, trim_k=0)
+    ph3, sp3, lwt3, sh3 = autopilot.compute_comfort_desired_shift(t_in_c=20.4, target_temp_c=21.0, oat_c=2.0, cfg=cfg, trim_k=0)
     assert ph3 == "APPROACH" and lwt3 < lwt2 and lwt3 <= 40.0
 
     ph4, sp4, lwt4, sh4 = autopilot.compute_comfort_desired_shift(t_in_c=21.0, target_temp_c=21.0, oat_c=2.0, cfg=cfg, trim_k=0)
@@ -1250,9 +1250,9 @@ def test_28_summer_dhw_and_away_resets_dhw_10c(cfg_file: Path, st_file: Path, wx
 
 
 def test_29_comfort_warmup_eta_ranges(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
-    eta_cold = autopilot.compute_comfort_warmup_eta(t_in_c=8.0, target_temp_c=21.0, oat_c=2.0, boost_lwt_c=39.0, dhw_temp_c=11.4, dhw_target_c=45.0)
+    eta_cold = autopilot.compute_comfort_warmup_eta(t_in_c=8.0, target_temp_c=21.0, oat_c=2.0, boost_lwt_c=39.5, dhw_temp_c=11.4, dhw_target_c=45.0)
     assert eta_cold["at_target"] is False
-    assert 35.0 <= eta_cold["hours_min"] <= 65.0
+    assert 55.0 <= eta_cold["hours_min"] <= 85.0, f"Unexpected ETA min with calibrated k_rad=0.36: {eta_cold}"
     assert eta_cold["hours_max"] >= eta_cold["hours_min"]
 
     eta_warm = autopilot.compute_comfort_warmup_eta(t_in_c=20.8, target_temp_c=21.0, oat_c=2.0)
@@ -1834,13 +1834,13 @@ def test_40_heating_sync_clears_offline_reason_on_recovery(cfg_file: Path, st_fi
 def test_41_comfort_startup_grace_and_no_shift_pingpong(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
     tz = _rome_tz()
     t_start = datetime(2026, 12, 1, 8, 31, tzinfo=tz).astimezone(timezone.utc)
-    autopilot.save_config(dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_boost_enabled=True, comfort_target_temp_c=21.0))
+    autopilot.save_config(dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_boost_enabled=False, comfort_target_temp_c=21.0))
     autopilot.save_state({
         **autopilot.DEFAULT_STATE,
         "state": "COMFORT_ACTIVE",
         "active_mode_profile": "comfort_home",
         "comfort_started_utc": t_start.isoformat(),
-        "comfort_phase": "PREHEAT_BOOST",
+        "comfort_phase": "PREHEAT_NORMAL",
         "comfort_last_bticino_refresh_utc": t_start.isoformat(),
         "comfort_last_curve_write_utc": t_start.isoformat(),
     })
@@ -2032,8 +2032,8 @@ def test_44_comfort_normal_ramp_anti_pingpong_and_defrost_freeze(cfg_file: Path,
         def set_dhw_temperature(self, v): return True, "OK"
         def set_mode(self, m): return True, "OK"
 
-    # 1) LWT=28.0, BUF=26.5 -> desired_lwt ~ 29.8 C (at OAT=0.1, SP=21 -> shift=-6 is 30.3 C; shift=-8 is 28.3 C)
-    # Current shift=-8 (target 28.3 C) -> must step UP quickly (cooldown >= 10m) to avoid premature modulation
+    # 1) LWT=28.0, BUF=26.5 -> without throttling on cold BUF, Comfort v40 targets ~35.0 C at t_in=11.0 (OAT=0.1, SP=21 -> shift=-1).
+    # Current shift=-8 (target 28.3 C) -> must step UP cleanly to reach direct ramp target.
     s_up = {
         **_sample(t0, t_in=11.0, oat=0.1, buf=26.5),
         "pdc_supply_temp_c": 28.0,
@@ -2083,17 +2083,16 @@ def test_44_comfort_normal_ramp_anti_pingpong_and_defrost_freeze(cfg_file: Path,
         autopilot.run_autopilot_tick(s_rec, dry_run=False, now_utc_override=t_rec, weather_cache_file=wx_file)
     assert curve_writes == [], f"Must freeze step-down for 15m post-defrost, got {curve_writes}"
 
-    # 4) Silent Mode cap after recovery (> 15m post-defrost, > 35m post-up): LWT stalled 3.5 K below Target -> MUST step down cleanly
+    # 4) After defrost recovery (> 15m post-defrost), direct Comfort ramp no longer throttles down to live_lwt + 1.8 K:
+    #    at t_in=11.0 -> target 35.0 C (Shift -1). With live Shift=-2 (34.3 C) and cold puffer 28.5 C, must NOT step down below -2.
     t_silent = t_def + timedelta(minutes=25)
-    # Shift=-2 at OAT=0.1, SP=21 -> target ~34.3 C; LWT stalled at 30.2 C (gap 4.1 K >= 3.0 K)
     autopilot.save_state({**autopilot.load_state(), "comfort_last_curve_write_utc": t0.isoformat(), "comfort_last_shift_dir": 1})
     s_silent = {**s_up, "timestamp_utc": t_silent.isoformat(), "pdc_supply_temp_c": 30.2, "buffer_temp_c": 28.5, "heating_curve_shift": -2}
     with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
          patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
          patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
         r_sil = autopilot.run_autopilot_tick(s_silent, dry_run=False, now_utc_override=t_silent, weather_cache_file=wx_file)
-    assert len(curve_writes) == 1 and curve_writes[0] < -2, f"Expected Silent Mode step-down when gap >= 3.0K, got {curve_writes}"
-    assert r_sil["comfort_last_shift_dir"] == -1
+    assert all(w >= -2 for w in curve_writes), f"v40 direct ramp must not throttle Shift down during heatup, got {curve_writes}"
 
 
 def test_45_comfort_boost_flag_default_off_toggle_and_resets(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
@@ -2120,28 +2119,23 @@ def test_45_comfort_boost_flag_default_off_toggle_and_resets(cfg_file: Path, st_
          patch.object(cloud_commander, "log_sample", return_value=True), \
          patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")), \
          patch.object(cloud_commander.time, "sleep", return_value=None):
-        # 1) Activate Comfort without comfort_boost_enabled -> defaults to False (PREHEAT_NORMAL)
+        # 1) Activate Comfort -> PREHEAT_NORMAL and comfort_boost_enabled always False
         r1 = cloud_commander.execute_command("autopilot_activate_comfort", {"comfort_target_temp_c": 21.0, "comfort_dhw_temp_c": 45}, write_receipt_file=False)
         assert r1["success"] is True
         assert autopilot.load_config()["comfort_boost_enabled"] is False
         assert autopilot.load_state()["comfort_phase"] == "PREHEAT_NORMAL"
-        shift_norm = shifts_written[-1]
 
-        # 2) Toggle Boost ON live -> immediate jump to PREHEAT_BOOST with higher shift
+        # 2) Even if a legacy client passes comfort_boost_enabled=True, v40 forces it False (resistance reserved for emergencies & legionella)
         r2 = cloud_commander.execute_command("autopilot_update_comfort_targets", {"comfort_boost_enabled": True}, write_receipt_file=False)
         assert r2["success"] is True
-        assert autopilot.load_config()["comfort_boost_enabled"] is True
-        assert autopilot.load_state()["comfort_phase"] == "PREHEAT_BOOST"
-        assert shifts_written[-1] > shift_norm, f"Expected higher shift in BOOST vs NORMAL: {shifts_written}"
+        assert autopilot.load_config()["comfort_boost_enabled"] is False
+        assert autopilot.load_state()["comfort_phase"] == "PREHEAT_NORMAL"
 
-        # 3) Switching to Casa Vuota resets comfort_boost_enabled to False
+        # 3) Switching to Casa Vuota & Estate keeps comfort_boost_enabled False
         r3 = cloud_commander.execute_command("autopilot_activate_away", {"t_min_c": 7.5, "t_max_c": 8.8}, write_receipt_file=False)
         assert r3["success"] is True
         assert autopilot.load_config()["comfort_boost_enabled"] is False
 
-        # 4) Re-enable Boost then switch to Estate -> also resets comfort_boost_enabled to False
-        cloud_commander.execute_command("autopilot_activate_comfort", {"comfort_target_temp_c": 21.0, "comfort_boost_enabled": True}, write_receipt_file=False)
-        assert autopilot.load_config()["comfort_boost_enabled"] is True
         r4 = cloud_commander.execute_command("autopilot_activate_summer", {"summer_dhw_temp_c": 45}, write_receipt_file=False)
         assert r4["success"] is True
         assert autopilot.load_config()["comfort_boost_enabled"] is False
@@ -2156,30 +2150,25 @@ def test_46_audit_strategy_shows_comfort_ramp_and_pingpong(cfg_file: Path, st_fi
 
 
 def test_47_comfort_approach_no_jump_when_boost_disabled(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
-    cfg_norm = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_boost_enabled=False, comfort_normal_lead_k=1.8)
-    cfg_boost = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_boost_enabled=True)
+    cfg_norm = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_boost_enabled=False, comfort_normal_max_lwt_c=39.5)
 
-    # 1) At 19.6 -> 21.0 C (gap=1.4 C): Normale must NOT jump up to ~38 C
+    # 1) At 19.6 -> 21.0 C (gap=1.4 C > 0.8 C): stays in PREHEAT_NORMAL with direct ramp up to 39.5 C ceiling
     ph_n, _, lwt_n, _ = autopilot.compute_comfort_desired_shift(
-        t_in_c=19.6, target_temp_c=21.0, oat_c=0.0, cfg=cfg_norm, live_lwt_c=32.0, live_buf_c=30.2
+        t_in_c=19.6, target_temp_c=21.0, oat_c=0.0, cfg=cfg_norm, live_lwt_c=38.0, live_buf_c=36.5
     )
-    ph_b, _, lwt_b, _ = autopilot.compute_comfort_desired_shift(
-        t_in_c=19.6, target_temp_c=21.0, oat_c=0.0, cfg=cfg_boost, live_lwt_c=32.0, live_buf_c=30.2
-    )
-    assert ph_n == "APPROACH" and lwt_n <= 34.5, f"Expected no upward jump in APPROACH Normale, got {lwt_n}"
-    assert ph_b == "APPROACH" and lwt_b >= 37.0, f"Expected full boost curve in APPROACH Boost, got {lwt_b}"
+    assert ph_n == "PREHEAT_NORMAL" and 37.5 <= lwt_n <= 40.0, f"Expected direct PREHEAT_NORMAL at gap 1.4 C, got {ph_n} {lwt_n}"
 
-    # 2) At 13.6 -> 15.0 C (gap=1.4 C): Normale must NOT jump to ~37 C
+    # 2) At 14.3 -> 15.0 C (gap=0.7 C <= 0.8 C): enters APPROACH smoothly tapered toward target curve
     ph_15, _, lwt_15, _ = autopilot.compute_comfort_desired_shift(
-        t_in_c=13.6, target_temp_c=15.0, oat_c=0.0, cfg=cfg_norm, live_lwt_c=26.0, live_buf_c=24.5
+        t_in_c=14.3, target_temp_c=15.0, oat_c=0.0, cfg=cfg_norm, live_lwt_c=33.0, live_buf_c=31.0
     )
-    assert ph_15 == "APPROACH" and lwt_15 <= 28.5, f"Expected capped APPROACH for 15C target, got {lwt_15}"
+    assert ph_15 == "APPROACH" and lwt_15 <= 39.6, f"Expected APPROACH for 15C target gap 0.7C, got {ph_15} {lwt_15}"
 
-    # 3) Near arrival (20.6 -> 21.0 C, gap=0.4 C): still tapers smoothly down toward lwt_maint (~31.3 C)
+    # 3) Near arrival (20.6 -> 21.0 C, gap=0.4 C): tapers cleanly down toward lwt_maint
     ph_arr, _, lwt_arr, _ = autopilot.compute_comfort_desired_shift(
         t_in_c=20.6, target_temp_c=21.0, oat_c=0.0, cfg=cfg_norm, live_lwt_c=35.0, live_buf_c=33.2
     )
-    assert ph_arr == "APPROACH" and lwt_arr <= 33.5, f"Expected smooth taper near target, got {lwt_arr}"
+    assert ph_arr == "APPROACH" and lwt_arr <= 34.5, f"Expected smooth taper near target, got {lwt_arr}"
 
 
 def test_48_comfort_hidden_defrost_freezes_shift_and_caps_stepdown(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
@@ -2265,44 +2254,43 @@ def test_48_comfort_hidden_defrost_freezes_shift_and_caps_stepdown(cfg_file: Pat
     assert curve_writes == [], f"Sudden LWT drop -3.6K must freeze curve, got {curve_writes}"
     assert r3["comfort_last_defrost_utc"] == t3.isoformat()
 
-    # 4) Steady Silent Mode (>15m post-defrost, >35m post-write, Tsuc=-9C): max -1 K step-down per write (never -2 -> -6)
+    # 4) Downward shift cap in PREHEAT_NORMAL (>15m post-defrost, >35m post-write): max -1 K step-down per write (never -2 -> -5)
     t4 = t3 + timedelta(hours=1)
+    autopilot.save_config(dict(cfg, comfort_base_shift_k=-8, comfort_normal_max_lwt_c=31.0))
     autopilot.save_state({
         **autopilot.load_state(),
         "comfort_last_defrost_utc": (t4 - timedelta(minutes=30)).isoformat(),
         "comfort_last_curve_write_utc": (t4 - timedelta(minutes=45)).isoformat(),
         "comfort_last_shift_dir": 1,
     })
-    s_sil = {**s_hid1, "timestamp_utc": t4.isoformat(), "pdc_supply_temp_c": 28.0, "pdc_return_temp_c": 25.0, "buffer_temp_c": 26.5, "suction_gas_temp_c": -9.0, "heating_curve_shift": -2}
+    s_sil = {**s_hid1, "timestamp_utc": t4.isoformat(), "pdc_supply_temp_c": 28.0, "pdc_return_temp_c": 25.0, "buffer_temp_c": 29.5, "suction_gas_temp_c": -9.0, "heating_curve_shift": -2}
     with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
          patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
          patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
         autopilot.run_autopilot_tick(s_sil, dry_run=False, now_utc_override=t4, weather_cache_file=wx_file)
     assert curve_writes == [-3], f"Expected max -1 K downward step (-2 -> -3), got {curve_writes}"
 
-    # 5) Steady PREHEAT_NORMAL at LWT=31.1, BUF=29.7, OAT=0.1 keeps Target - LWT <= 2.0 K (Shift=-4 -> 32.3 C, NOT -3 -> 33.3 C)
+    # 5) v40 direct ramp removes live_lwt + 1.8 K throttle: at LWT=31.1, BUF=29.7, OAT=0.1, targets >=34.0 C directly
     ph5, _, lwt5, sh5 = autopilot.compute_comfort_desired_shift(
         t_in_c=11.0, target_temp_c=21.0, oat_c=0.1, cfg=cfg, live_lwt_c=31.1, live_buf_c=29.7, current_shift=-4
     )
-    assert ph5 == "PREHEAT_NORMAL" and sh5 == -4 and (lwt5 - 31.1) <= 2.0, f"Expected Shift=-4 (T-L <= 2.0K), got Shift={sh5}, LWT={lwt5}"
+    assert ph5 == "PREHEAT_NORMAL" and sh5 > -4 and lwt5 >= 34.0, f"Expected unthrottled direct ramp (>=34.0C), got Shift={sh5}, LWT={lwt5}"
 
 
-def test_49_comfort_normal_ceiling_375_and_post_off_restart_freeze(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+def test_49_comfort_normal_ceiling_395_and_post_off_restart_freeze(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
     cfg_norm = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_target_temp_c=21.0, comfort_boost_enabled=False, comfort_normal_max_lwt_c=37.5)
-    cfg_boost = dict(cfg_norm, comfort_boost_enabled=True, comfort_boost_lwt_c=39.0)
+    cfg_395 = dict(cfg_norm, comfort_normal_max_lwt_c=39.5)
 
-    # 1) 02/12 19:55 scenario: Shift=+3 -> 38.7 C pushes BUF to 39.9 C / LWT 41.2 C (near 40C hardware cutout).
-    # PREHEAT_NORMAL must respect comfort_normal_max_lwt_c=37.5 C and step down from Shift=+3 to Shift=+2 (37.7 C).
+    # 1) Custom 37.5 C ceiling respected when configured; default 39.5 C reaches Shift=+3 (38.7 C) directly
     ph_n, _, lwt_n, sh_n = autopilot.compute_comfort_desired_shift(
         t_in_c=14.5, target_temp_c=21.0, oat_c=1.6, cfg=cfg_norm, live_lwt_c=41.2, live_buf_c=39.9, current_shift=3
     )
     assert ph_n == "PREHEAT_NORMAL" and sh_n == 2 and lwt_n <= 37.8, f"Expected step-down to Shift=+2 (<=37.8C), got Shift={sh_n}, LWT={lwt_n}"
 
-    # PREHEAT_BOOST still reaches 39.0 C ceiling
     ph_b, _, lwt_b, sh_b = autopilot.compute_comfort_desired_shift(
-        t_in_c=14.5, target_temp_c=21.0, oat_c=1.6, cfg=cfg_boost, live_lwt_c=41.2, live_buf_c=39.9, current_shift=3
+        t_in_c=14.5, target_temp_c=21.0, oat_c=1.6, cfg=cfg_395, live_lwt_c=41.2, live_buf_c=39.9, current_shift=3
     )
-    assert ph_b == "PREHEAT_BOOST" and sh_b == 3 and lwt_b >= 38.5, f"Expected BOOST to stay at 38.7C, got Shift={sh_b}, LWT={lwt_b}"
+    assert ph_b == "PREHEAT_NORMAL" and sh_b == 3 and lwt_b >= 38.5, f"Expected 39.5 C ceiling to hold Shift=+3 (38.7C), got Shift={sh_b}, LWT={lwt_b}"
 
     # 2) 02/12 18:55 -> 19:01 post-OFF restart recovery freeze:
     # Compressor was OFF at 18:55, restarts at 19:01 with LWT=33.6, BUF=31.5, Shift=+3 -> must freeze curve for 15m (no +3->+2->+3 ping-pong)
@@ -2445,6 +2433,241 @@ def test_50_silent_mode_hidden_defrost_and_no_oil_recovery_false_positive(cfg_fi
     ), "13:01 oil-recovery spike must NOT trigger hidden defrost"
 
 
+def test_51_comfort_brief_manual_pause_resumes_from_live_tin(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    tz = _rome_tz()
+    t0 = datetime(2026, 12, 4, 18, 0, tzinfo=tz).astimezone(timezone.utc)
+    t_resume = t0 + timedelta(hours=2)
+    autopilot.save_config(dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_target_temp_c=21.0))
+    # Simulate Comfort had started from 10.5 C two days ago, then paused briefly (state temporarily IDLE/DISABLED)
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE,
+        "state": "DISABLED",
+        "active_mode_profile": "disabled",
+        "comfort_started_utc": (t_resume - timedelta(hours=40)).isoformat(),
+        "comfort_start_temp_c": 10.5,
+        "dhw_idle_since_utc": (t_resume - timedelta(hours=2)).isoformat(),
+    })
+    s_live = {
+        **_sample(t_resume, t_in=19.4, oat=3.0, buf=35.0),
+        "dhw_storage_temp_c": 46.0,
+        "indoor_setpoint_bticino_c": 26.0,
+        "grundfos_pump_active": 1,
+        "compressor_active": 1,
+        "compressor_phase": "heating",
+        "pdc_supply_temp_c": 37.0,
+        "active_mode": "dhwAndHeating",
+        "normal_setpoint_c": 21,
+        "reduced_setpoint_c": 21,
+        "dhw_setpoint_c": 47,
+        "heating_curve_shift": 2,
+    }
+    res = autopilot.run_autopilot_tick(s_live, dry_run=True, now_utc_override=t_resume, weather_cache_file=wx_file)
+    # 1) Comfort does NOT restart from 0: preserves 10.5 C start anchor and computes ETA from live 19.4 C
+    assert res["state"] == "COMFORT_ACTIVE"
+    assert abs(float(res["comfort_start_temp_c"]) - 10.5) < 0.05
+    assert res["comfort_eta"]["progress_pct"] >= 80
+    assert res["comfort_eta"]["hours_min"] < 22.0
+    # 2) Brief 2h pause does NOT trigger Anti-Legionella and clears idle marker once Comfort DHW active
+    assert res["legionella_status"] == "idle"
+    assert res["dhw_idle_since_utc"] is None
+
+
+def test_52_defrost_v2_hidden_events_and_zero_dhw_false_positives(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    t0 = datetime(2026, 12, 3, 20, 31, tzinfo=timezone.utc)  # 21:31 CET
+    prev_def = {
+        "timestamp_utc": (t0 - timedelta(minutes=5)).isoformat(),
+        "compressor_active": 1,
+        "compressor_modulation_percent": 55.0,
+        "compressor_phase": "heating",
+        "pdc_supply_temp_c": 39.1,
+        "pdc_return_temp_c": 35.8,
+        "buffer_temp_c": 37.5,
+        "suction_gas_temp_c": -6.0,
+        "hot_gas_pressure_bar": 22.9,
+        "dhw_charging_active": False,
+    }
+    hidden_2131 = {
+        "timestamp_utc": t0.isoformat(),
+        "compressor_active": 1,
+        "compressor_modulation_percent": 65.0,
+        "compressor_phase": "heating",
+        "pdc_supply_temp_c": 36.2,
+        "pdc_return_temp_c": 33.4,
+        "buffer_temp_c": 36.0,
+        "suction_gas_temp_c": 1.0,
+        "hot_gas_pressure_bar": 22.6,
+        "dhw_charging_active": False,
+    }
+    assert autopilot._is_defrost_or_post_defrost_sample(
+        hidden_2131, 0.7, t0, [prev_def, hidden_2131]
+    ), "Hidden post-defrost (21:31: LWT -2.9K, BUF -1.5K, Tsuc +7K) must be detected by Defrost v2"
+
+    # DHW charging transition (e.g., 58.6 C -> 33.5 C when switching back to floor heating) must NEVER flag defrost
+    dhw_prev = {
+        **prev_def,
+        "pdc_supply_temp_c": 57.5,
+        "pdc_return_temp_c": 54.0,
+        "buffer_temp_c": 31.3,
+        "dhw_charging_active": True,
+    }
+    dhw_switch = {
+        **hidden_2131,
+        "pdc_supply_temp_c": 33.5,
+        "pdc_return_temp_c": 31.5,
+        "buffer_temp_c": 31.4,
+        "suction_gas_temp_c": 1.0,
+        "dhw_charging_active": True,
+    }
+    assert not autopilot._is_dhw_charging_sample(hidden_2131)
+    assert autopilot._is_dhw_charging_sample(dhw_prev)
+    assert not autopilot._is_defrost_or_post_defrost_sample(
+        dhw_switch, 3.0, t0, [dhw_prev, dhw_switch]
+    ), "DHW transition cooling LWT must NEVER trigger false defrost"
+
+
+def test_53_oil_recovery_detection_without_false_positives(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    from scripts import audit_strategy
+    base_ts = datetime(2026, 12, 4, 9, 0, tzinfo=timezone.utc)
+    # Index 3: OIL_PEAK (50 -> 88 -> 52%, LWT +1.0 K, Phg +0.8 bar); Index 7: defrost (excluded)
+    specs = [
+        (50, "heating", 38.0, 36.5, 58.0, 22.8),
+        (50, "heating", 38.0, 36.5, 58.0, 22.8),
+        (50, "heating", 38.0, 36.5, 58.0, 22.8),
+        (88, "heating", 39.2, 36.9, 64.0, 23.7),  # OIL_PEAK
+        (52, "heating", 38.5, 36.7, 60.0, 23.0),
+        (50, "heating", 38.0, 36.5, 58.0, 22.8),
+        (50, "heating", 38.0, 36.5, 58.0, 22.8),
+        (82, "defrost", 38.0, 36.5, 58.0, 22.8),  # defrost must NOT count as oil recovery
+        (50, "heating", 38.0, 36.5, 58.0, 22.8),
+    ]
+    window = []
+    for idx, (mod, ph, lwt, buf, thg, phg) in enumerate(specs):
+        dt = base_ts + timedelta(minutes=5 * idx)
+        window.append((dt, {
+            "timestamp_utc": dt.isoformat(),
+            "compressor_active": 1,
+            "compressor_modulation_percent": float(mod),
+            "compressor_phase": ph,
+            "pdc_supply_temp_c": lwt,
+            "pdc_return_temp_c": lwt - 3.0,
+            "buffer_temp_c": buf,
+            "hot_gas_temp_c": thg,
+            "suction_gas_temp_c": -3.0,
+            "hot_gas_pressure_bar": phg,
+            "external_temp_c": 3.0,
+            "viessmann_ok": True,
+        }))
+    oil_ev = audit_strategy.detect_oil_recovery_events(window, [False] * len(window), {7})
+    assert len(oil_ev) == 1 and oil_ev[0][1] == "OIL_PEAK", f"Expected 1 OIL_PEAK excluding defrost, got {oil_ev}"
+
+
+def test_54_conditional_legionella_manager_full_lifecycle(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    tz = _rome_tz()
+    now_loc = datetime(2026, 12, 10, 14, 0, tzinfo=tz)
+    now_utc = now_loc.astimezone(timezone.utc)
+
+    # 1) Passive detection even when autopilot DISABLED (59.2 C updates last OK without commands)
+    autopilot.save_config(dict(autopilot.DEFAULT_CONFIG, enabled=False))
+    autopilot.save_state({**autopilot.DEFAULT_STATE})
+    st_dis = autopilot.run_autopilot_tick(
+        {**_sample(now_utc, t_in=19.0, oat=3.0, buf=30.0), "dhw_storage_temp_c": 59.2},
+        dry_run=False, now_utc_override=now_utc, weather_cache_file=wx_file,
+    )
+    assert st_dis["dhw_last_legionella_ok_utc"] == now_utc.isoformat()
+
+    # 2) Never triggers when house is EMPTY (away_antifrost), even after 10 days idle
+    otc_calls: list[bool] = []
+    t2_calls: list[int] = []
+
+    class DummyVi:
+        def connect(self): return None
+        def set_dhw_temp2(self, t): t2_calls.append(int(t)); return True, "OK"
+        def set_dhw_onetime_charge(self, active): otc_calls.append(bool(active)); return True, "OK"
+        def set_mode(self, m): return True, "OK"
+        def set_heating_curve(self, **kw): return True, "OK"
+        def set_normal_temperature(self, v): return True, "OK"
+        def set_reduced_temperature(self, v): return True, "OK"
+        def set_dhw_temperature(self, v): return True, "OK"
+        def set_heating_schedule_simple(self, **kw): return True, "OK"
+
+    class DummyBT:
+        def set_thermostat_setpoint(self, **kw): return True, "OK"
+        def set_thermostat_mode(self, m): return True, "OK"
+
+    autopilot.save_config(dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="away_antifrost"))
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE,
+        "state": "IDLE",
+        "dhw_idle_since_utc": (now_utc - timedelta(days=10)).isoformat(),
+        "dhw_last_legionella_ok_utc": (now_utc - timedelta(days=20)).isoformat(),
+    })
+    with patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        st_away = autopilot.run_autopilot_tick(
+            {**_sample(now_utc, t_in=10.0, oat=3.0, buf=12.0), "dhw_storage_temp_c": 12.0, "dhw_setpoint_c": 10.0, "indoor_setpoint_bticino_c": 7.0, "active_mode": "standby"},
+            dry_run=False, now_utc_override=now_utc, weather_cache_file=wx_file,
+        )
+    assert otc_calls == [], f"Legionella must NEVER run in away_antifrost, got {otc_calls}"
+    assert st_away["legionella_status"] == "idle"
+
+    # 3) First DHW startup after >= 5 days idle triggers immediately with temp2=60 & oneTimeCharge(True)
+    cfg_comf = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_dhw_enabled=True, comfort_target_temp_c=21.0, comfort_dhw_temp_c=47)
+    st_pre_idle = {
+        **autopilot.DEFAULT_STATE,
+        "state": "COMFORT_ACTIVE",
+        "active_mode_profile": "comfort_home",
+        "comfort_started_utc": (now_utc - timedelta(minutes=10)).isoformat(),
+        "comfort_schedule_24h_applied": True,
+        "comfort_last_bticino_refresh_utc": now_utc.isoformat(),
+        "dhw_idle_since_utc": (now_utc - timedelta(days=6)).isoformat(),
+        "dhw_last_legionella_ok_utc": (now_utc - timedelta(days=14)).isoformat(),
+    }
+    s_dhw = {
+        **_sample(now_utc, t_in=16.0, oat=3.0, buf=32.0),
+        "dhw_storage_temp_c": 14.0,
+        "indoor_setpoint_bticino_c": 26.0, "grundfos_pump_active": 1, "active_mode": "dhwAndHeating",
+        "normal_setpoint_c": 21, "reduced_setpoint_c": 21, "dhw_setpoint_c": 47, "heating_curve_shift": 2,
+    }
+    with patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        st_first = autopilot._run_legionella_manager(cfg_comf, dict(st_pre_idle), s_dhw, now_utc, now_loc, dry_run=False)
+    assert t2_calls == [60] and otc_calls == [True]
+    assert st_first["legionella_status"] == "running" and st_first["legionella_trigger_reason"] == "first_start_after_idle"
+
+    # 4) Anti-stall guard stops cycle cleanly if stalled >= 45m above 54 C
+    otc_calls.clear()
+    st_stall_in = {
+        **st_first,
+        "legionella_started_utc": (now_utc - timedelta(minutes=70)).isoformat(),
+        "legionella_max_temp_c": 56.2,
+        "legionella_last_rise_utc": (now_utc - timedelta(minutes=50)).isoformat(),
+    }
+    with patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()):
+        st_stall_out = autopilot._run_legionella_manager(
+            cfg_comf, st_stall_in, {**s_dhw, "dhw_storage_temp_c": 56.1}, now_utc, now_loc, dry_run=False
+        )
+    assert otc_calls == [False] and st_stall_out["legionella_status"] == "stalled_timeout"
+
+    # 5) Weekly night run at 04:00 local (even when postponed at 02:00 same morning)
+    otc_calls.clear()
+    t_night_loc = datetime(2026, 12, 11, 4, 5, tzinfo=tz)
+    t_night_utc = t_night_loc.astimezone(timezone.utc)
+    st_post = {
+        **autopilot.DEFAULT_STATE,
+        "legionella_status": "postponed_tonight",
+        "legionella_postponed_until_night_date": "2026-12-11",
+        "legionella_last_attempt_date": None,
+        "dhw_last_legionella_ok_utc": (t_night_utc - timedelta(days=8)).isoformat(),
+    }
+    with patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()):
+        st_night_out = autopilot._run_legionella_manager(
+            cfg_comf, st_post, {**s_dhw, "dhw_storage_temp_c": 46.0, "dhw_temp2_setpoint_c": 60.0}, t_night_utc, t_night_loc, dry_run=False
+        )
+    assert otc_calls == [True] and st_night_out["legionella_status"] == "running" and st_night_out["legionella_trigger_reason"] == "postponed_night"
+
+
 def main() -> int:
     print("=" * 72)
     print("  VITOCAL REMOTE - TEST SUITE METEO & CASI LIMITE AUTOPILOTA")
@@ -2494,12 +2717,16 @@ def main() -> int:
         ("42. Traduzione logbook WO1C distingue SEK_PUMPE1 (acqua) e PRIMAERQUELLE1 (ventola)", test_42_wo1c_logbook_actor_translation),
         ("43. Fascia H24 continua 00:00-24:00 (con fallback 23:50) e auto-upgrade one-shot Comfort", test_43_schedule_24h_with_fallback_and_comfort_upgrade),
         ("44. Rampa Normale PREHEAT_NORMAL: anti-ping-pong, freeze defrost/+15m & discesa Silent", test_44_comfort_normal_ramp_anti_pingpong_and_defrost_freeze),
-        ("45. Flag Boost Comfort: default OFF, toggle live & reset su Casa Vuota/Estate", test_45_comfort_boost_flag_default_off_toggle_and_resets),
+        ("45. Boost rimosso (v40): comfort_boost_enabled forzato False su tutti i comandi", test_45_comfort_boost_flag_default_off_toggle_and_resets),
         ("46. Audit strategy stampa Rampa, PingPong Shift & SpintaRampa", test_46_audit_strategy_shows_comfort_ramp_and_pingpong),
-        ("47. APPROACH in Normale evita salto verso 38C (target 21C & 15C)", test_47_comfort_approach_no_jump_when_boost_disabled),
+        ("47. Rampa diretta v40 (PREHEAT_NORMAL >0.8C) & APPROACH <=0.8C lineare", test_47_comfort_approach_no_jump_when_boost_disabled),
         ("48. Defrost nascosto tra poll: freeze 15m, cap -1K & guardia 7312 <=2K", test_48_comfort_hidden_defrost_freezes_shift_and_caps_stepdown),
-        ("49. Tetto PREHEAT_NORMAL 37.5C (anti-40C) & freeze 15m post-riavvio OFF", test_49_comfort_normal_ceiling_375_and_post_off_restart_freeze),
+        ("49. Tetto 37.5C opzionale vs default 39.5C & freeze 15m post-riavvio OFF", test_49_comfort_normal_ceiling_395_and_post_off_restart_freeze),
         ("50. Defrost nascosti Silent Mode (11/11) & zero falsi su recupero olio", test_50_silent_mode_hidden_defrost_and_no_oil_recovery_false_positive),
+        ("51. Ripresa Comfort dopo pausa manuale: usa T live & preserva ancora start", test_51_comfort_brief_manual_pause_resumes_from_live_tin),
+        ("52. Defrost v2 cattura defrost nascosti (21:31) & zero falsi in carica ACS", test_52_defrost_v2_hidden_events_and_zero_dhw_false_positives),
+        ("53. Rilevamento recupero olio (OIL_PEAK) esclusi gli spunti da defrost", test_53_oil_recovery_detection_without_false_positives),
+        ("54. Antilegionella condizionale 60C: passiva, mai away, idle 5gg, stallo 45m, 04:00", test_54_conditional_legionella_manager_full_lifecycle),
     ]
     for title, fn in cases:
         _run_case(title, fn)

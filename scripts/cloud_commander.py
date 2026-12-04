@@ -226,7 +226,7 @@ def _validate_command(command: str, params: dict[str, Any]) -> dict[str, Any]:
                 raise ValueError("Temperatura acqua sanitaria fuori range (35 – 58 °C).")
             clean["comfort_dhw_temp_c"] = d_c
         clean["comfort_dhw_enabled"] = bool(params.get("comfort_dhw_enabled", False))
-        clean["comfort_boost_enabled"] = bool(params.get("comfort_boost_enabled", False))
+        clean["comfort_boost_enabled"] = False
         if "comfort_dhw_auto_on_utc" in params:
             raw_iso = params.get("comfort_dhw_auto_on_utc")
             if raw_iso is None or str(raw_iso).strip() == "" or clean["comfort_dhw_enabled"]:
@@ -257,7 +257,7 @@ def _validate_command(command: str, params: dict[str, Any]) -> dict[str, Any]:
             if clean["comfort_dhw_enabled"]:
                 clean["comfort_dhw_auto_on_utc"] = None
         if "comfort_boost_enabled" in params:
-            clean["comfort_boost_enabled"] = bool(params["comfort_boost_enabled"])
+            clean["comfort_boost_enabled"] = False
         if params.get("comfort_normal_lead_k") is not None:
             lk = round(float(params["comfort_normal_lead_k"]), 1)
             if not (0.8 <= lk <= 3.5):
@@ -300,6 +300,35 @@ def _validate_command(command: str, params: dict[str, Any]) -> dict[str, Any]:
 
     if command == "cronjob_test":
         return {"roundtrip_2m": bool(params.get("roundtrip_2m", False))}
+
+    if command == "legionella_postpone_night":
+        return {}
+
+    if command == "legionella_trigger_now":
+        return {}
+
+    if command == "legionella_update_config":
+        clean: dict[str, Any] = {}
+        if "legionella_enabled" in params:
+            clean["legionella_enabled"] = bool(params["legionella_enabled"])
+        if params.get("legionella_night_hour") is not None:
+            nh = int(params["legionella_night_hour"])
+            if not (0 <= nh <= 23):
+                raise ValueError("Ora notturna antilegionella fuori range (0 – 23).")
+            clean["legionella_night_hour"] = nh
+        if params.get("legionella_interval_days") is not None:
+            iv = int(params["legionella_interval_days"])
+            if not (3 <= iv <= 30):
+                raise ValueError("Intervallo antilegionella fuori range (3 – 30 giorni).")
+            clean["legionella_interval_days"] = iv
+        if params.get("legionella_idle_days_trigger") is not None:
+            idl = int(params["legionella_idle_days_trigger"])
+            if not (1 <= idl <= 30):
+                raise ValueError("Soglia fermo lungo fuori range (1 – 30 giorni).")
+            clean["legionella_idle_days_trigger"] = idl
+        if not clean:
+            raise ValueError("Specificare almeno un parametro antilegionella.")
+        return clean
 
     raise ValueError(f"Comando sconosciuto: '{command}'")
 
@@ -353,6 +382,7 @@ def _validate_autopilot_params(params: dict[str, Any], force_enable: bool = Fals
         "comfort_dhw_temp_c": (35, 58, int),
         "comfort_normal_lead_k": (0.8, 3.5, float),
         "comfort_normal_min_lwt_c": (22.0, 32.0, float),
+        "comfort_normal_max_lwt_c": (32.0, 40.0, float),
         "comfort_boost_lwt_c": (32.0, 40.0, float),
         "comfort_base_shift_k": (-10, 5, int),
         "comfort_trim_cooldown_minutes": (60, 480, int),
@@ -362,6 +392,9 @@ def _validate_autopilot_params(params: dict[str, Any], force_enable: bool = Fals
         "cron_comfort_steady_minutes": (2, 30, int),
         "cron_summer_minutes": (5, 60, int),
         "summer_dhw_temp_c": (35, 58, int),
+        "legionella_night_hour": (0, 23, int),
+        "legionella_interval_days": (3, 30, int),
+        "legionella_idle_days_trigger": (1, 30, int),
         "defrost_clean_finish_min_age_min": (20, 42, int),
         "defrost_clean_finish_max_wait_min": (5, 30, int),
         "defrost_clean_finish_oat_max_c": (0.0, 8.0, float),
@@ -386,11 +419,13 @@ def _validate_autopilot_params(params: dict[str, Any], force_enable: bool = Fals
         "predictive_prearm_enabled",
         "weather_defer_enabled",
         "comfort_dhw_enabled",
-        "comfort_boost_enabled",
+        "legionella_enabled",
         "defrost_clean_finish_enabled",
     ):
         if bool_key in params:
             clean[bool_key] = bool(params[bool_key])
+    if "comfort_boost_enabled" in params:
+        clean["comfort_boost_enabled"] = False
 
     for tkey in ("cop_window_start", "cop_window_end", "weather_search_start", "weather_search_end"):
         if params.get(tkey) is not None:
@@ -847,7 +882,7 @@ def execute_command(
             cfg["enabled"] = True
             cfg["mode"] = "comfort_home"
             cfg["comfort_dhw_enabled"] = bool(clean_params.get("comfort_dhw_enabled", False))
-            cfg["comfort_boost_enabled"] = bool(clean_params.get("comfort_boost_enabled", False))
+            cfg["comfort_boost_enabled"] = False
             if cfg["comfort_dhw_enabled"]:
                 cfg["comfort_dhw_auto_on_utc"] = None
             elif "comfort_dhw_auto_on_utc" in clean_params:
@@ -943,7 +978,7 @@ def execute_command(
                 t_in_c=t_in_f,
                 target_temp_c=target_t,
                 oat_c=oat_f,
-                boost_lwt_c=float(saved_cfg.get("comfort_boost_lwt_c") or 39.0),
+                boost_lwt_c=float(saved_cfg.get("comfort_normal_max_lwt_c") or 39.5),
                 dhw_temp_c=v_tel.get("dhw_storage_temp_c"),
                 dhw_target_c=float(dhw_t),
                 started_utc=now_iso,
@@ -954,9 +989,8 @@ def execute_command(
             st["last_action_utc"] = now_iso
             auto_on_tag = f" + ⏰ Auto ON" if (not dhw_on and saved_cfg.get("comfort_dhw_auto_on_utc")) else ""
             acs_txt = f"ACS ON {dhw_t}°C" if dhw_on else f"ACS OFF (10°C{auto_on_tag})"
-            boost_txt = "BOOST ⚡ (Resistenza ammessa)" if saved_cfg.get("comfort_boost_enabled") else "Normale (No Resistenza)"
             st["last_action_reason"] = (
-                f"🔥 Riscaldamento Casa H24 ATTIVATO ({boost_txt}, T_casa {t_in_f:.1f}°C → {target_t:.1f}°C, "
+                f"🔥 Riscaldamento Casa H24 ATTIVATO (Solo PdC, T_casa {t_in_f:.1f}°C → {target_t:.1f}°C, "
                 f"{acs_txt}, Curva SP={sp_int}°C Shift={desired_shift:+d} → LWT {desired_lwt:.1f}°C)."
             )
             startup_cron = int(saved_cfg.get("cron_comfort_startup_minutes") or 3)
@@ -1058,7 +1092,7 @@ def execute_command(
                     t_in_c=t_in_f,
                     target_temp_c=new_t,
                     oat_c=oat_f,
-                    boost_lwt_c=float(saved_cfg.get("comfort_boost_lwt_c") or 39.0),
+                    boost_lwt_c=float(saved_cfg.get("comfort_normal_max_lwt_c") or 39.5),
                     dhw_temp_c=v_tel.get("dhw_storage_temp_c"),
                     dhw_target_c=float(new_dhw),
                     started_utc=st.get("comfort_started_utc"),
@@ -1068,8 +1102,7 @@ def execute_command(
                 )
                 st["last_action_utc"] = now_iso
                 acs_txt = f"ACS ON {new_dhw}°C" if dhw_on else "ACS OFF (10°C)"
-                boost_txt = "BOOST ⚡ ON" if saved_cfg.get("comfort_boost_enabled") else "Normale (No Resistenza)"
-                st["last_action_reason"] = f"🌡️ Aggiornato Comfort ({boost_txt}): Casa {new_t:.1f}°C, {acs_txt} (LWT {desired_lwt:.1f}°C)."
+                st["last_action_reason"] = f"🌡️ Aggiornato Comfort: Casa {new_t:.1f}°C, {acs_txt} (LWT {desired_lwt:.1f}°C)."
                 record_api_usage(v_reads=v_reads, v_writes=v_writes, b_reads=b_reads, b_writes=b_writes, gh_runs=1 if is_gha else 0, event_label="cmd:autopilot_update_comfort_targets", state_dict=st)
                 state_already_recorded = True
                 save_state(st)
@@ -1182,6 +1215,81 @@ def execute_command(
                 save_state(st)
                 success = True
                 messages.append(st["last_action_reason"])
+
+        elif command == "legionella_postpone_night":
+            from scripts.autopilot import load_config, load_state, save_state, record_api_usage, _get_rome_tz
+            cfg = load_config()
+            st = load_state()
+            ok_d, msg_d = v_conn.set_dhw_onetime_charge(False)
+            v_writes += 1
+            now_utc = datetime.now(timezone.utc)
+            now_loc = now_utc.astimezone(_get_rome_tz())
+            night_h = int(cfg.get("legionella_night_hour") if cfg.get("legionella_night_hour") is not None else 4) % 24
+            target_date = now_loc.date() if now_loc.hour < night_h else (now_loc.date() + timedelta(days=1))
+            st["legionella_status"] = "postponed_tonight"
+            st["legionella_postponed_until_night_date"] = target_date.strftime("%Y-%m-%d")
+            st["legionella_last_attempt_date"] = None
+            st["legionella_started_utc"] = None
+            st["legionella_last_rise_utc"] = None
+            st["legionella_last_error"] = None
+            st["dhw_idle_since_utc"] = None
+            st["last_action_utc"] = now_utc.isoformat()
+            st["last_action_reason"] = f"🌙 Antilegionella rimandata a stanotte alle {night_h:02d}:00."
+            record_api_usage(v_reads=v_reads, v_writes=v_writes, gh_runs=1 if is_gha else 0, event_label="cmd:legionella_postpone_night", state_dict=st)
+            state_already_recorded = True
+            save_state(st)
+            success = ok_d
+            messages.extend([msg_d, st["last_action_reason"]])
+
+        elif command == "legionella_trigger_now":
+            from scripts.autopilot import load_config, load_state, save_state, record_api_usage, _get_rome_tz
+            cfg = load_config()
+            st = load_state()
+            target_c = int(round(float(cfg.get("legionella_target_temp_c") or 60)))
+            v_tel = v_conn.get_telemetry() or {}
+            v_reads += 1
+            t2_live = v_tel.get("dhw_temp2_setpoint_c")
+            ok_t2, msg_t2 = (True, f"Temp. 2 già a {target_c}°C.")
+            if t2_live is None or int(round(float(t2_live))) != target_c:
+                ok_t2, msg_t2 = v_conn.set_dhw_temp2(target_c)
+                v_reads += 1
+                v_writes += 1
+            ok_otc, msg_otc = v_conn.set_dhw_onetime_charge(True)
+            v_writes += 1
+            now_utc = datetime.now(timezone.utc)
+            now_loc = now_utc.astimezone(_get_rome_tz())
+            now_iso = now_utc.isoformat()
+            if ok_otc:
+                st["legionella_status"] = "running"
+                st["legionella_trigger_reason"] = "manual"
+                st["legionella_started_utc"] = now_iso
+                st["legionella_max_temp_c"] = v_tel.get("dhw_storage_temp_c")
+                st["legionella_last_rise_utc"] = now_iso
+                st["legionella_last_attempt_date"] = now_loc.strftime("%Y-%m-%d")
+                st["legionella_postponed_until_night_date"] = None
+                st["legionella_last_error"] = None
+                st["dhw_idle_since_utc"] = None
+                st["last_action_utc"] = now_iso
+                st["last_action_reason"] = f"🦠 Ciclo Antilegionella ({target_c}°C) avviato manualmente."
+            record_api_usage(v_reads=v_reads, v_writes=v_writes, gh_runs=1 if is_gha else 0, event_label="cmd:legionella_trigger_now", state_dict=st)
+            state_already_recorded = True
+            save_state(st)
+            success = ok_t2 and ok_otc
+            messages.extend([msg_t2, msg_otc])
+
+        elif command == "legionella_update_config":
+            from scripts.autopilot import load_config, save_config, load_state, save_state
+            cfg = load_config()
+            cfg.update(clean_params)
+            saved_cfg = save_config(cfg)
+            st = load_state()
+            nh = int(saved_cfg.get("legionella_night_hour", 4))
+            iv = int(saved_cfg.get("legionella_interval_days", 7))
+            en_txt = "ATTIVA" if saved_cfg.get("legionella_enabled", True) else "DISATTIVA"
+            st["last_action_reason"] = f"🦠 Antilegionella {en_txt} (ogni {iv} gg alle {nh:02d}:00)."
+            save_state(st)
+            success = True
+            messages.append(st["last_action_reason"])
 
     except Exception as exc:
         logger.error("Errore esecuzione comando '%s': %s", command, exc)

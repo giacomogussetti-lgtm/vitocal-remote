@@ -126,6 +126,87 @@ def eval_wo1c_7209_sample(
     }
 
 
+def is_dhw_sample(rec: dict) -> bool:
+    if rec.get("dhw_charging_active") is True:
+        return True
+    lw, ew, bf = rec.get("pdc_supply_temp_c"), rec.get("pdc_return_temp_c"), rec.get("buffer_temp_c")
+    dw, dsp = rec.get("dhw_storage_temp_c"), rec.get("dhw_setpoint_c")
+    if lw is not None and bf is not None and (float(lw) - float(bf)) >= 8.0 and float(lw) >= 42.0:
+        return True
+    if lw is not None and ew is not None and bf is not None and (float(bf) - float(lw)) >= 6.0 and (float(lw) - float(ew)) >= 2.0:
+        if dw is not None and dsp is not None and (float(dsp) - float(dw)) >= 3.0:
+            return True
+    return False
+
+
+def detect_oil_recovery_events(
+    window: list[tuple[datetime, dict]],
+    blackout_flags: list[bool],
+    def_idx_all: set[int],
+) -> list[tuple[datetime, str, dict]]:
+    oil_recovery_events: list[tuple[datetime, str, dict]] = []
+    for wi, (dt, s) in enumerate(window):
+        if blackout_flags[wi] or wi in def_idx_all or is_dhw_sample(s):
+            continue
+        if str(s.get("compressor_phase") or "").lower() != "heating":
+            continue
+        abort_near = False
+        for pi in range(wi - 1, -1, -1):
+            p_dt, p_s = window[pi]
+            if (dt - p_dt).total_seconds() > 960.0:
+                break
+            if pi in def_idx_all or str(p_s.get("compressor_phase") or "").lower() in ("off", "pause", "preparing", "standby"):
+                abort_near = True
+                break
+        if abort_near:
+            continue
+        prev_pair = None
+        for pi in range(wi - 1, -1, -1):
+            if blackout_flags[pi]:
+                continue
+            p_dt, p_s = window[pi]
+            age_s = (dt - p_dt).total_seconds()
+            if age_s <= 0:
+                continue
+            if age_s > 630.0:
+                break
+            if str(p_s.get("compressor_phase") or "").lower() == "heating" and not is_dhw_sample(p_s):
+                prev_pair = (p_dt, p_s)
+            break
+        if not prev_pair:
+            continue
+        _, ps = prev_pair
+        if any(ni in def_idx_all for ni in range(wi + 1, min(len(window), wi + 3)) if (window[ni][0] - dt).total_seconds() <= 630.0):
+            continue
+        nxt_s = None
+        for ni in range(wi + 1, len(window)):
+            if blackout_flags[ni]:
+                continue
+            if (window[ni][0] - dt).total_seconds() > 630.0:
+                break
+            if str(window[ni][1].get("compressor_phase") or "").lower() == "heating":
+                nxt_s = window[ni][1]
+                break
+        mod_o = float(s.get("compressor_modulation_percent") or 0)
+        pmod_o = float(ps.get("compressor_modulation_percent") or 0)
+        lwt_o, plwt_o = s.get("pdc_supply_temp_c"), ps.get("pdc_supply_temp_c")
+        buf_o, pbuf_o = s.get("buffer_temp_c"), ps.get("buffer_temp_c")
+        thg_o, pthg_o = s.get("hot_gas_temp_c"), ps.get("hot_gas_temp_c")
+        phg_o, pphg_o = s.get("hot_gas_pressure_bar"), ps.get("hot_gas_pressure_bar")
+        oil_kind = None
+        if pmod_o <= 60 and mod_o >= 68 and (mod_o - pmod_o) >= 15:
+            if lwt_o is not None and plwt_o is not None and (float(lwt_o) - float(plwt_o)) >= 0.8 and buf_o is not None and pbuf_o is not None and (float(buf_o) - float(pbuf_o)) >= -0.2:
+                if (thg_o is not None and pthg_o is not None and (float(thg_o) - float(pthg_o)) >= 4.0) or (phg_o is not None and pphg_o is not None and (float(phg_o) - float(pphg_o)) >= 0.7):
+                    if nxt_s is None or float(nxt_s.get("compressor_modulation_percent") or 0) <= mod_o - 12:
+                        oil_kind = "OIL_PEAK"
+        if not oil_kind and pmod_o <= 58 and mod_o <= 58 and thg_o is not None and pthg_o is not None and (float(thg_o) - float(pthg_o)) >= 8.0:
+            if buf_o is not None and pbuf_o is not None and (float(buf_o) - float(pbuf_o)) >= 0.5 and lwt_o is not None and plwt_o is not None and (float(lwt_o) - float(plwt_o)) >= 0.5:
+                oil_kind = "OIL_WAKE"
+        if oil_kind:
+            oil_recovery_events.append((dt, oil_kind, s))
+    return oil_recovery_events
+
+
 def _parse_ts(ts: Optional[str]) -> Optional[datetime]:
     if not ts:
         return None
@@ -296,18 +377,23 @@ def main() -> int:
     if cur_def:
         defrost_episodes.append(cur_def)
 
+    def _is_dhw_run(rec: dict) -> bool:
+        return is_dhw_sample(rec)
+
     hidden_defrost_samples = []
+    hidden_defrost_idx_set = set()
     for wi, (dt, s) in enumerate(window):
         if blackout_flags[wi] or "defrost" in str(s.get("compressor_phase") or "").lower():
             continue
-        is_run = (s.get("compressor_active") == 1) or ((s.get("compressor_modulation_percent") or 0) > 0)
-        if not is_run:
+        mod_h = float(s.get("compressor_modulation_percent") or 0)
+        is_run = (s.get("compressor_active") == 1) or (mod_h > 0)
+        if not is_run or _is_dhw_run(s):
             continue
         lwt_h, ewt_h = s.get("pdc_supply_temp_c"), s.get("pdc_return_temp_c")
         tsuc_h, oat_h = s.get("suction_gas_temp_c"), s.get("external_temp_c")
         buf_h, phg_h = s.get("buffer_temp_c"), s.get("hot_gas_pressure_bar")
         is_hid = (
-            (lwt_h is not None and ewt_h is not None and (float(lwt_h) - float(ewt_h)) <= 0.5)
+            (mod_h > 0 and lwt_h is not None and ewt_h is not None and float(lwt_h) < 45.0 and (float(lwt_h) - float(ewt_h)) <= 0.5)
             or (tsuc_h is not None and oat_h is not None and (float(tsuc_h) - float(oat_h)) >= 8.0)
             or (phg_h is not None and float(phg_h) <= 12.0 and lwt_h is not None and float(lwt_h) >= 18.0)
         )
@@ -319,23 +405,25 @@ def main() -> int:
                 age_s = (dt - p_dt).total_seconds()
                 if age_s <= 0:
                     continue
-                if age_s > 600.0:
+                if age_s > 630.0:
                     break
                 if str(p_s.get("compressor_phase") or "").lower() == "heating":
+                    if _is_dhw_run(p_s):
+                        break
                     p_lwt = p_s.get("pdc_supply_temp_c")
                     p_buf = p_s.get("buffer_temp_c")
                     p_tsuc = p_s.get("suction_gas_temp_c")
                     if lwt_h is not None and p_lwt is not None and (float(p_lwt) - float(lwt_h)) >= 3.0:
                         is_hid = True
-                    elif (
-                        buf_h is not None and p_buf is not None
-                        and tsuc_h is not None and p_tsuc is not None
-                        and (float(p_buf) - float(buf_h)) >= 1.8
-                        and (float(tsuc_h) - float(p_tsuc)) >= 5.0
-                    ):
-                        is_hid = True
+                    elif buf_h is not None and p_buf is not None and tsuc_h is not None and p_tsuc is not None:
+                        dbuf = float(p_buf) - float(buf_h)
+                        dtsuc = float(tsuc_h) - float(p_tsuc)
+                        dlwt = (float(p_lwt) - float(lwt_h)) if (p_lwt is not None and lwt_h is not None) else 0.0
+                        if (dbuf >= 1.2 and dtsuc >= 4.0) or (dbuf >= 1.5 and dtsuc >= 2.5 and (dlwt >= 0.8 or mod_h >= 70.0)):
+                            is_hid = True
                     break
         if is_hid:
+            hidden_defrost_idx_set.add(wi)
             # Skip if already within 600s of an explicit defrost episode sample
             near_exp = any(abs((dt - d_dt).total_seconds()) <= 600 for d_dt, _ in defrost_samples)
             if not near_exp:
@@ -351,6 +439,13 @@ def main() -> int:
     if cur_hid:
         hidden_defrost_episodes.append(cur_hid)
 
+    # Oil-recovery pulse detection (OIL_PEAK + OIL_WAKE, zero overlap with defrosts/DHW)
+    def_idx_all = {
+        wi for wi, (_, s) in enumerate(window)
+        if not blackout_flags[wi] and "defrost" in str(s.get("compressor_phase") or "").lower()
+    } | hidden_defrost_idx_set
+    oil_recovery_events = detect_oil_recovery_events(window, blackout_flags, def_idx_all)
+
     def_lwt_mins = [s["pdc_supply_temp_c"] for _, s in defrost_samples if s.get("pdc_supply_temp_c") is not None]
     def_buf_mins = [s["buffer_temp_c"] for _, s in defrost_samples if s.get("buffer_temp_c") is not None]
     def_lwt_min = min(def_lwt_mins) if def_lwt_mins else None
@@ -365,7 +460,9 @@ def main() -> int:
         else ""
     )
     hid_str = f" (+{len(hidden_defrost_episodes)} nascosti tra poll)" if hidden_defrost_episodes else ""
+    oil_desc = ", ".join(dt_o.astimezone(CET).strftime("%d/%m %H:%M") for dt_o, _, _ in oil_recovery_events) if oil_recovery_events else "nessuno"
     print(f"Defrost / Frost : {len(defrost_episodes)} episodi distinti{hid_str} ({len(defrost_samples)} campioni){bphe_str} | antigelo HW={len(frost_samples)}")
+    print(f"Recupero Olio   : {len(oil_recovery_events)} episodi ({oil_desc})")
     if blackout_spans:
         bo_desc = ", ".join(
             f"{b0.astimezone(CET).strftime('%d/%m %H:%M')}->{b1.astimezone(CET).strftime('%H:%M')} ({max(1, int((b1 - b0).total_seconds() // 60))}m, {cnt} samp)"
@@ -681,6 +778,10 @@ def main() -> int:
     )
     if c_eta and not c_eta.get("at_target"):
         print(f"  Stima ETA Casa  : {c_eta.get('summary', '--')} (progresso {c_eta.get('progress_pct', 0)}%)")
+    leg_st = st.get("legionella_status") or "idle"
+    leg_ok = st.get("dhw_last_legionella_ok_utc") or "--"
+    leg_idle = st.get("dhw_idle_since_utc") or "--"
+    print(f"  Antilegionella  : stato={leg_st} | ultimo OK={leg_ok} | fermo ACS dal={leg_idle}")
 
     if comfort_pts:
         print(f"  Sessioni Comfort: {len(c_segs)} rilevate nella finestra ({len(comfort_pts)} campioni)")

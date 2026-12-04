@@ -225,6 +225,7 @@ class ViessmannConnector:
             "reduced_setpoint_c": self._safe_call(lambda: cir.getReducedTemperature()) if cir else None,
             "comfort_setpoint_c": self._safe_call(lambda: cir.getComfortTemperature()) if cir else None,
             "dhw_setpoint_c": get_raw_prop("heating.dhw.temperature.main"),
+            "dhw_temp2_setpoint_c": get_raw_prop("heating.dhw.temperature.temp2"),
             # Heating Curve
             "heating_curve_slope": self._safe_call(lambda: cir.getHeatingCurveSlope()) if cir else None,
             "heating_curve_shift": self._safe_call(lambda: cir.getHeatingCurveShift()) if cir else None,
@@ -233,6 +234,8 @@ class ViessmannConnector:
             "active_program": self._safe_call(lambda: cir.getActiveProgram()) if cir else None,
             "frost_protection_active": self._safe_call(lambda: cir.getFrostProtectionActive()) if cir else None,
             "dhw_active": self._safe_call(lambda: hp.getDomesticHotWaterActive()),
+            "dhw_charging_active": get_raw_prop("heating.dhw.charging", "active"),
+            "dhw_onetime_charge_active": get_raw_prop("heating.dhw.oneTimeCharge", "active"),
             # Compressor Status & Modulation
             "compressor_active": self._safe_call(lambda: comp.getActive()) if comp else None,
             "compressor_phase": get_raw_prop("heating.compressors.0", "phase"),
@@ -427,6 +430,37 @@ class ViessmannConnector:
                 "Temperatura Bollitore ACS",
                 tolerance=1.0,
             )
+        except Exception as e:
+            return False, str(e)
+
+    def set_dhw_temp2(self, temp: float) -> tuple[bool, str]:
+        """Sets DHW Temperature 2 (used by oneTimeCharge / anti-legionella, 10..60 C)."""
+        if not self.heat_pump:
+            return False, "Pompa di calore non connessa."
+        temp_int = int(round(float(temp)))
+        if not (10 <= temp_int <= 60):
+            return False, "Temperatura ACS Temp. 2 fuori range consentito (10–60 °C)."
+        try:
+            logger.info("Invio setpoint ACS Temp. 2: %d °C", temp_int)
+            if hasattr(self.heat_pump, "setDomesticHotWaterTemperature2"):
+                self.heat_pump.setDomesticHotWaterTemperature2(temp_int)
+            else:
+                self.device_config.service.setProperty(
+                    self.device_config.accessor,
+                    "heating.dhw.temperature.temp2",
+                    "setTargetTemperature",
+                    {"temperature": temp_int},
+                )
+            getter = getattr(self.heat_pump, "getDomesticHotWaterConfiguredTemperature2", None)
+            if callable(getter):
+                return self._verify_temperature_readback(
+                    getter,
+                    float(temp_int),
+                    "Temperatura Bollitore ACS Temp. 2",
+                    tolerance=1.0,
+                )
+            self.clear_cache()
+            return True, f"Temperatura Bollitore ACS Temp. 2 impostata a {temp_int} °C."
         except Exception as e:
             return False, str(e)
 

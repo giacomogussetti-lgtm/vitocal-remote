@@ -13,15 +13,15 @@ const HELP_CATALOG = {
   },
   home_mode_comfort: {
     title: "🔥 Riscaldamento Casa & Stima Tempo",
-    what: "Accende il riscaldamento a pavimento 24 ore su 24 portando e mantenendo la casa alla temperatura scelta (consigliato 20.5 – 21.5 °C). Di default usa solo la pompa di calore ad alta efficienza, senza sprecare corrente con la resistenza elettrica.",
+    what: "Accende il riscaldamento a pavimento 24 ore su 24 portando e mantenendo la casa alla temperatura scelta (consigliato 20.5 – 21.5 °C). Usa solo la pompa di calore ad alta efficienza; la resistenza elettrica resta riservata alle emergenze antigelo e all'antilegionella dell'acqua calda.",
     impact: "Quando premi «Accendi Riscaldamento», ti chiede anche cosa fare con l'acqua calda (accenderla in automatico 2 ore prima dell'arrivo, subito, o a mano). Qui sotto trovi la stima aggiornata di quante ore servono con il meteo dei prossimi giorni.",
     tip: "Con casa fredda (~8 °C) servono circa 2 giorni: guarda la stima qui sotto per sapere quando accendere prima di partire!"
   },
-  home_comfort_boost: {
-    title: "⚡ Boost Rapido (Resistenza Elettrica)",
-    what: "Spunta opzionale (spenta di default) che abilita la rampa aggressiva: la pompa di calore spinge al massimo fin da subito e può far intervenire la resistenza elettrica di supporto.",
-    impact: "ATTENZIONE AI CONSUMI: la resistenza elettrica ha rendimento 1:1 (COP 1), cioè consuma circa 3 volte più elettricità della pompa di calore (COP ~3) per dare lo stesso calore. Quando è spenta, l'Autopilota fa comunque spingere forte il compressore tenendo però la curva appena sopra l'acqua reale per evitare la resistenza.",
-    tip: "Lasciala SPENTA per i normali pre-riscaldamenti; usala solo se arrivi all'ultimo momento e serve massima velocità."
+  ap_legionella: {
+    title: "🦠 Antilegionella Automatica (60 °C)",
+    what: "Porta il bollitore dell'acqua calda a 60 °C per eliminare i batteri Legionella, SOLO quando la casa è abitata e l'acqua calda è accesa (mai a casa vuota).",
+    impact: "Dopo un lungo fermo (≥ 5 giorni), parte subito alla prima accensione dell'acqua calda per avere subito la doccia sicura (con possibilità di rimandare a stanotte se usate induzione o forno). In mantenimento ripete 1 volta a settimana alle 04:00 di notte.",
+    tip: "La resistenza elettrica da ~3 kW interviene solo nel tratto finale (55–60 °C) a compressore spento."
   },
   home_comfort_dhw: {
     title: "🚿 Acqua Calda (Docce & Sanitari)",
@@ -313,6 +313,26 @@ const HELP_CATALOG = {
   }
 };
 
+function showCustomHelpModal(entry) {
+  const modal = document.getElementById("helpInfoModal");
+  if (!entry || !modal) return;
+  const titleEl = document.getElementById("helpModalTitle");
+  const whatEl = document.getElementById("helpModalWhat");
+  const impactEl = document.getElementById("helpModalImpact");
+  const tipEl = document.getElementById("helpModalTip");
+  const dynEl = document.getElementById("helpModalDynamicBox");
+  if (titleEl) titleEl.textContent = entry.title || "ℹ️ Stato Impianto";
+  if (whatEl) whatEl.textContent = entry.what || "";
+  if (impactEl) impactEl.textContent = entry.impact || "";
+  if (tipEl) tipEl.textContent = entry.tip || "";
+  if (dynEl) {
+    dynEl.style.display = "none";
+    dynEl.innerHTML = "";
+  }
+  modal.classList.add("open");
+  modal.setAttribute("aria-hidden", "false");
+}
+
 function openHelpModal(helpKey) {
   const entry = HELP_CATALOG[helpKey];
   const modal = document.getElementById("helpInfoModal");
@@ -379,5 +399,6 @@ function initHelpSystem() {
 
 window.HELP_CATALOG = HELP_CATALOG;
 window.openHelpModal = openHelpModal;
+window.showCustomHelpModal = showCustomHelpModal;
 window.closeHelpModal = closeHelpModal;
 window.initHelpSystem = initHelpSystem;

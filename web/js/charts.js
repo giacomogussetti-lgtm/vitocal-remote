@@ -60,26 +60,69 @@ window.computeR410aCondTempC = computeR410aCondTempC;
  * reverse-cycle defrost penalty (draws electricity while extracting heat from buffer),
  * and Grundfos/electronic auxiliaries.
  */
-function estimateSamplePower(sample) {
-  if (!sample) return { pElecKw: 0, pThermalKw: 0, cop: null, isDefrost: false };
+const ROD_L1_ARMED_MS_CHART = Date.parse("2026-12-04T16:40:00Z");
+
+function isDhwChargingSampleChart(s) {
+  if (!s) return false;
+  if (typeof window.isDhwChargingSampleJs === "function") return window.isDhwChargingSampleJs(s);
+  if (s.dhw_charging_active === true) return true;
+  const lwt = s.pdc_supply_temp_c != null ? Number(s.pdc_supply_temp_c) : null;
+  const ewt = s.pdc_return_temp_c != null ? Number(s.pdc_return_temp_c) : null;
+  const buf = s.buffer_temp_c != null ? Number(s.buffer_temp_c) : null;
+  const dhw = s.dhw_storage_temp_c != null ? Number(s.dhw_storage_temp_c) : null;
+  const dhwSp = s.dhw_setpoint_c != null ? Number(s.dhw_setpoint_c) : null;
+  if (lwt != null && buf != null && (lwt - buf) >= 8.0 && lwt >= 42.0) return true;
+  if (lwt != null && ewt != null && buf != null && (buf - lwt) >= 6.0 && (lwt - ewt) >= 2.0 && dhw != null && dhwSp != null && (dhwSp - dhw) >= 3.0) {
+    return true;
+  }
+  return false;
+}
+
+function computeHeatingRodInterval(sample, prevSample) {
+  const zero = { deltaS1: 0, deltaS2: 0, deltaS: 0, dutyPct: 0, isArmed: false, on: false };
+  if (!sample || !prevSample || sample.viessmann_ok === false || prevSample.viessmann_ok === false) return zero;
+  const tCur = sample.timestamp_utc ? new Date(sample.timestamp_utc).getTime() : NaN;
+  const tPrev = prevSample.timestamp_utc ? new Date(prevSample.timestamp_utc).getTime() : NaN;
+  if (isNaN(tCur) || isNaN(tPrev)) return zero;
+  const dtSec = (tCur - tPrev) / 1000.0;
+  if (dtSec <= 10 || dtSec > 1800) return zero;
+  const d1 = (sample.heating_rod_level1_s != null && prevSample.heating_rod_level1_s != null)
+    ? Math.max(0, Number(sample.heating_rod_level1_s) - Number(prevSample.heating_rod_level1_s))
+    : 0;
+  const d2 = (sample.heating_rod_level2_s != null && prevSample.heating_rod_level2_s != null)
+    ? Math.max(0, Number(sample.heating_rod_level2_s) - Number(prevSample.heating_rod_level2_s))
+    : 0;
+  const deltaS = d1 + d2;
+  const dutyPct = clamp(Math.round((Math.max(d1, d2) / dtSec) * 100), 0, 100);
+  const isArmed = tCur >= ROD_L1_ARMED_MS_CHART;
+  return { deltaS1: d1, deltaS2: d2, deltaS, dutyPct, isArmed, on: deltaS > 0 };
+}
+
+function estimateSamplePower(sample, prevSample = null) {
+  if (!sample) return { pElecKw: 0, pThermalKw: 0, cop: null, isDefrost: false, rodKw: 0 };
   const gfKw = sample.grundfos_pump_active === 1 ? 0.030 : 0.0;
   const standbyKw = 0.020 + gfKw;
+  const rod = prevSample ? computeHeatingRodInterval(sample, prevSample) : { dutyPct: 0, isArmed: false };
+  const rodKw = (rod.isArmed && rod.dutyPct > 0) ? (3.0 * (rod.dutyPct / 100.0)) : 0.0;
   const isComp = sample.compressor_active === 1 || (Number(sample.compressor_modulation_percent) || 0) > 0;
-  if (!isComp) return { pElecKw: standbyKw, pThermalKw: 0, cop: null, isDefrost: false };
+  if (!isComp) {
+    const pEl = standbyKw + rodKw;
+    return { pElecKw: pEl, pThermalKw: rodKw, cop: rodKw > 0.05 ? (rodKw / pEl) : null, isDefrost: false, rodKw };
+  }
 
   const phase = String(sample.compressor_phase || "").toLowerCase();
   const isDefrost = phase.includes("defrost");
   const mod = Math.max(0, Math.min(100, Number(sample.compressor_modulation_percent) || 0));
 
   if (isDefrost) {
-    // Reverse-cycle defrost: draws ~1.35 kW_e while extracting ~3.5 kW_t from the 200L buffer
-    return { pElecKw: 1.35 + gfKw, pThermalKw: -3.5, cop: 0, isDefrost: true };
+    // Reverse-cycle defrost: draws ~1.35 kW_e while extracting ~3.5 kW_t from the buffer
+    return { pElecKw: 1.35 + gfKw + rodKw, pThermalKw: -3.5 + rodKw, cop: 0, isDefrost: true, rodKw };
   }
 
   const pCond = sample.hot_gas_pressure_bar != null ? Number(sample.hot_gas_pressure_bar) : 17.0;
   const pressFactor = clamp(0.82 + 0.18 * ((pCond - 14.0) / 6.0), 0.72, 1.25);
   const fanKw = 0.045 * ((Number(sample.primary_pump_rotation_percent) || 0) / 100.0);
-  const pElecKw = 0.10 + 3.10 * (mod / 100.0) * pressFactor + fanKw + gfKw;
+  const hpElecKw = 0.10 + 3.10 * (mod / 100.0) * pressFactor + fanKw + gfKw;
 
   // Dynamic EN 14511 / R410A Carnot-calibrated COP from real condensing/evaporating temperatures
   const lwt = sample.pdc_supply_temp_c != null ? Number(sample.pdc_supply_temp_c) : 25.0;
@@ -95,7 +138,11 @@ function estimateSamplePower(sample) {
   // Calibrated Second-Law efficiency consistent with constant-flow hydraulic dT across 38..88% load
   const partLoadEff = mod <= 55 ? 0.42 : (mod <= 75 ? 0.41 : 0.39);
   const dynCop = clamp(carnotCop * partLoadEff, 1.7, 5.0);
-  return { pElecKw, pThermalKw: (pElecKw - gfKw) * dynCop, cop: dynCop, isDefrost: false };
+  const hpThermalKw = (hpElecKw - gfKw) * dynCop;
+  const pElecKw = hpElecKw + rodKw;
+  const pThermalKw = hpThermalKw + rodKw;
+  const totalCop = pElecKw > 0.05 ? (pThermalKw / pElecKw) : dynCop;
+  return { pElecKw, pThermalKw, cop: totalCop, isDefrost: false, rodKw };
 }
 window.estimateSamplePower = estimateSamplePower;
 
@@ -418,7 +465,7 @@ const CHANNEL_DEFS = [
     active: false,
     defaultInLegend: false,
     keywords: "potenza resa termica kw calore",
-    computed: (s) => s ? Number(estimateSamplePower(s).pThermalKw.toFixed(2)) : null,
+    computed: (s, idx, arr) => s ? Number(estimateSamplePower(s, (Array.isArray(arr) && idx > 0) ? arr[idx - 1] : null).pThermalKw.toFixed(2)) : null,
   },
   {
     key: "_elec_power_kw",
@@ -431,26 +478,30 @@ const CHANNEL_DEFS = [
     active: false,
     defaultInLegend: false,
     keywords: "potenza elettrica assorbita kw consumo",
-    computed: (s) => s ? Number(estimateSamplePower(s).pElecKw.toFixed(2)) : null,
+    computed: (s, idx, arr) => s ? Number(estimateSamplePower(s, (Array.isArray(arr) && idx > 0) ? arr[idx - 1] : null).pElecKw.toFixed(2)) : null,
   },
   { key: "cop_total", label: "COP Totale Macchina", unit: "COP", color: "#14b8a6", yAxis: "yOther", group: "system", borderWidth: 1.8, active: false, defaultInLegend: false, keywords: "cop totale rendimento" },
   { key: "cop_dhw", label: "COP Sanitario ACS", unit: "COP", color: "#a78bfa", yAxis: "yOther", group: "system", borderWidth: 1.8, active: false, defaultInLegend: false, keywords: "cop acs sanitario" },
   { key: "heating_curve_slope", label: "Curva Inclinazione (Slope)", unit: "", color: "#38bdf8", yAxis: "yOther", group: "system", stepped: true, borderWidth: 1.7, active: false, defaultInLegend: false, keywords: "curva slope inclinazione" },
   {
-    key: "_heating_rod_total_h",
-    label: "Resistenza Backup (S1+S2)",
-    unit: "h",
-    color: "#ef4444",
+    key: "_heating_rod_duty_pct",
+    label: "Resistenza Elettrica ON/OFF",
+    unit: "%",
+    color: "#f43f5e",
+    backgroundColor: "rgba(244, 63, 94, 0.18)",
+    fill: true,
     yAxis: "yOther",
     group: "system",
     stepped: true,
-    borderWidth: 1.9,
+    borderWidth: 2.0,
     active: false,
     defaultInLegend: false,
-    keywords: "resistenza elettrica backup s1 s2 runtime",
-    computed: (s) => (s && (s.heating_rod_level1_s != null || s.heating_rod_level2_s != null))
-      ? Number(((Number(s.heating_rod_level1_s || 0) + Number(s.heating_rod_level2_s || 0)) / 3600.0).toFixed(2))
-      : null,
+    keywords: "resistenza elettrica backup s1 s2 on off duty runtime",
+    computed: (s, idx, arr) => {
+      if (!s || s.heating_rod_level1_s == null) return null;
+      const prev = (Array.isArray(arr) && idx > 0) ? arr[idx - 1] : null;
+      return computeHeatingRodInterval(s, prev).dutyPct;
+    },
   },
   { key: "compressor_hours", label: "Ore Compressore", unit: "h", color: "#cbd5e1", yAxis: "yOther", group: "system", borderWidth: 1.7, active: false, defaultInLegend: false, keywords: "ore compressore totali runtime" },
   { key: "compressor_starts", label: "Avvii Compressore", unit: "avvii", color: "#94a3b8", yAxis: "yOther", group: "system", stepped: true, borderWidth: 1.7, active: false, defaultInLegend: false, keywords: "avvii starts compressore accensioni" },
@@ -708,7 +759,8 @@ function computeRunEnergyMetrics(startIdx, endIdx, durationMin, chronoFiltered) 
       const isOfflineSample = !rawS || rawS.viessmann_ok === false || String(rawS.compressor_phase || "").toLowerCase() === "unreachable" || (rawS.pdc_supply_temp_c == null && rawS.compressor_modulation_percent == null);
       const refS = (isOfflineSample && lastValidSample) ? lastValidSample : rawS;
       if (!isOfflineSample && rawS) lastValidSample = rawS;
-      const pwr = estimateSamplePower(refS);
+      const prevRef = (k > startIdx && chronoFiltered[k - 1]) ? chronoFiltered[k - 1].sample : null;
+      const pwr = estimateSamplePower(refS, prevRef);
       let dtMs = 60000;
       if (k < endIdx && k + 1 < chronoFiltered.length) {
         dtMs = clamp(chronoFiltered[k + 1].ts - chronoFiltered[k].ts, 15000, 15 * 60 * 1000);
@@ -780,7 +832,8 @@ function computeSpanEnergyStats(chrono, blackoutFlags, vMin, vMax, runStates = n
 
     const dtMs = segEnd - segStart;
     const dtH = dtMs / 3600000.0;
-    const pwr = estimateSamplePower(refS);
+    const prevRef = (i > 0 && !bo[i - 1] && chrono[i - 1]) ? chrono[i - 1].sample : null;
+    const pwr = estimateSamplePower(refS, prevRef);
     elecKwh += pwr.pElecKw * dtH;
     thermalKwh += pwr.pThermalKw * dtH;
     const isComp = (refS.compressor_active === 1) || ((Number(refS.compressor_modulation_percent) || 0) > 0);
@@ -1002,8 +1055,9 @@ function classifyDefrostSample(chronoFiltered, idx, blackoutFlags) {
   if (phase === "unreachable") return null;
   if (phase.includes("defrost")) return { hidden: false };
 
-  const isRunning = (s.compressor_active === 1) || ((Number(s.compressor_modulation_percent) || 0) > 0);
-  if (!isRunning) return null;
+  const mod = Number(s.compressor_modulation_percent) || 0;
+  const isRunning = (s.compressor_active === 1) || (mod > 0);
+  if (!isRunning || isDhwChargingSampleChart(s)) return null;
 
   const lwt = s.pdc_supply_temp_c != null ? Number(s.pdc_supply_temp_c) : null;
   const ewt = s.pdc_return_temp_c != null ? Number(s.pdc_return_temp_c) : null;
@@ -1012,7 +1066,7 @@ function classifyDefrostSample(chronoFiltered, idx, blackoutFlags) {
   const buf = s.buffer_temp_c != null ? Number(s.buffer_temp_c) : null;
   const phg = s.hot_gas_pressure_bar != null ? Number(s.hot_gas_pressure_bar) : null;
 
-  if (lwt != null && ewt != null && (lwt - ewt) <= 0.5) return { hidden: true };
+  if (mod > 0 && lwt != null && ewt != null && lwt < 45.0 && (lwt - ewt) <= 0.5) return { hidden: true };
   if (tsuc != null && oat != null && (tsuc - oat) >= 8.0) return { hidden: true };
   if (phg != null && phg <= 12.0 && lwt != null && lwt >= 18.0) return { hidden: true };
 
@@ -1021,21 +1075,152 @@ function classifyDefrostSample(chronoFiltered, idx, blackoutFlags) {
     if (Array.isArray(blackoutFlags) && blackoutFlags[p]) continue;
     const ageMs = curTs - chronoFiltered[p].ts;
     if (ageMs <= 0) continue;
-    if (ageMs > 10 * 60 * 1000) break;
+    if (ageMs > 10.5 * 60 * 1000) break;
     const ps = chronoFiltered[p].sample;
     if (!ps || ps.viessmann_ok === false) continue;
     if (String(ps.compressor_phase || "").toLowerCase() === "heating") {
+      if (isDhwChargingSampleChart(ps)) break;
       const pLwt = ps.pdc_supply_temp_c != null ? Number(ps.pdc_supply_temp_c) : null;
       const pBuf = ps.buffer_temp_c != null ? Number(ps.buffer_temp_c) : null;
       const pTsuc = ps.suction_gas_temp_c != null ? Number(ps.suction_gas_temp_c) : null;
       if (lwt != null && pLwt != null && (pLwt - lwt) >= 3.0) return { hidden: true };
-      if (buf != null && pBuf != null && tsuc != null && pTsuc != null && (pBuf - buf) >= 1.8 && (tsuc - pTsuc) >= 5.0) {
-        return { hidden: true };
+      if (buf != null && pBuf != null && tsuc != null && pTsuc != null) {
+        const dbuf = pBuf - buf;
+        const dtsuc = tsuc - pTsuc;
+        const dlwt = (pLwt != null && lwt != null) ? (pLwt - lwt) : 0;
+        if (dbuf >= 1.2 && dtsuc >= 4.0) return { hidden: true };
+        if (dbuf >= 1.5 && dtsuc >= 2.5 && (dlwt >= 0.8 || mod >= 70)) return { hidden: true };
       }
       break;
     }
   }
   return null;
+}
+
+function detectOilRecoveryEvents(chronoFiltered, blackoutFlags) {
+  if (!chronoFiltered || !chronoFiltered.length) return [];
+  const bo = Array.isArray(blackoutFlags) ? blackoutFlags : getBlackoutFlags(chronoFiltered);
+  const raw = chronoFiltered.map(it => it.sample);
+  const defFlags = chronoFiltered.map((_, i) => Boolean(classifyDefrostSample(chronoFiltered, i, bo)));
+  if (typeof window.detectOilRecoveryEventsJs === "function") {
+    return window.detectOilRecoveryEventsJs(raw, bo, defFlags).map(ev => ({
+      ts: chronoFiltered[ev.idx].ts,
+      kind: ev.kind,
+      sample: chronoFiltered[ev.idx].sample,
+    }));
+  }
+  return [];
+}
+
+const OPERATING_PHASE_META = {
+  heating: { key: "heating", icon: "🏠", short: "Casa", full: "🏠 Riscaldamento Casa", color: "#f59e0b", pillBg: "rgba(180, 83, 9, 0.25)", pillBorder: "rgba(245, 158, 11, 0.72)" },
+  dhw: { key: "dhw", icon: "🚿", short: "Acqua", full: "🚿 Riscaldamento Acqua", color: "#06b6d4", pillBg: "rgba(8, 145, 178, 0.25)", pillBorder: "rgba(6, 182, 212, 0.72)" },
+  legionella: { key: "legionella", icon: "🦠", short: "Antilegionella", full: "🦠 Antilegionella (60°C)", color: "#d946ef", pillBg: "rgba(162, 28, 175, 0.28)", pillBorder: "rgba(217, 70, 239, 0.80)" },
+  standby: { key: "standby", icon: "⏸", short: "Riposo", full: "⏸ Riposo / Standby", color: "#64748b", pillBg: "rgba(51, 65, 85, 0.22)", pillBorder: "rgba(148, 163, 184, 0.45)" },
+};
+
+function classifySampleOperatingPhase(s) {
+  if (!s || s.viessmann_ok === false || String(s.compressor_phase || "").toLowerCase() === "unreachable") {
+    return null;
+  }
+  const compRun = s.compressor_active === 1 || (Number(s.compressor_modulation_percent) || 0) > 0;
+  const isDhw = isDhwChargingSampleChart(s);
+  const dhwT = s.dhw_storage_temp_c != null ? Number(s.dhw_storage_temp_c) : 0;
+  const dhwSp = s.dhw_setpoint_c != null ? Number(s.dhw_setpoint_c) : 0;
+  if (s.dhw_onetime_charge_active === true || (isDhw && (dhwT >= 54.0 || dhwSp >= 58.0))) {
+    return "legionella";
+  }
+  if (isDhw) return "dhw";
+  if (compRun || s.grundfos_pump_active === 1) return "heating";
+  return "standby";
+}
+
+function buildOperatingPhaseRuns(chronoFiltered, blackoutFlags) {
+  const runs = [];
+  if (!chronoFiltered || !chronoFiltered.length) return runs;
+  const bo = Array.isArray(blackoutFlags) ? blackoutFlags : getBlackoutFlags(chronoFiltered);
+  const maxGapMs = 25 * 60 * 1000;
+  let cur = null;
+  for (let i = 0; i < chronoFiltered.length; i++) {
+    if (bo[i]) {
+      if (cur) { runs.push(cur); cur = null; }
+      continue;
+    }
+    const ph = classifySampleOperatingPhase(chronoFiltered[i].sample);
+    const ts = chronoFiltered[i].ts;
+    if (!ph) {
+      if (cur) { runs.push(cur); cur = null; }
+      continue;
+    }
+    if (cur && cur.phase === ph && (ts - cur.endTs) <= maxGapMs) {
+      cur.endTs = ts;
+      cur.endIdx = i;
+    } else {
+      if (cur) runs.push(cur);
+      cur = { phase: ph, startTs: ts, endTs: ts, startIdx: i, endIdx: i, segStart: ts, segEnd: ts };
+    }
+  }
+  if (cur) runs.push(cur);
+
+  for (let i = 0; i < runs.length; i++) {
+    const r = runs[i];
+    if (i > 0 && r.startIdx === runs[i - 1].endIdx + 1 && (r.startTs - runs[i - 1].endTs) <= maxGapMs) {
+      const mid = (runs[i - 1].endTs + r.startTs) / 2;
+      runs[i - 1].segEnd = mid;
+      r.segStart = mid;
+    } else if (r.startTs === r.endTs) {
+      r.segStart = r.startTs - 150000;
+      r.segEnd = r.endTs + 150000;
+    }
+    r.meta = OPERATING_PHASE_META[r.phase] || OPERATING_PHASE_META.standby;
+  }
+  return runs;
+}
+
+function buildHeatingRodRuns(chronoFiltered, blackoutFlags) {
+  const runs = [];
+  if (!chronoFiltered || chronoFiltered.length < 2) return runs;
+  const bo = Array.isArray(blackoutFlags) ? blackoutFlags : getBlackoutFlags(chronoFiltered);
+  const maxGapMs = 20 * 60 * 1000;
+  let cur = null;
+  for (let i = 1; i < chronoFiltered.length; i++) {
+    if (bo[i] || bo[i - 1]) {
+      if (cur) { runs.push(cur); cur = null; }
+      continue;
+    }
+    const iv = computeHeatingRodInterval(chronoFiltered[i].sample, chronoFiltered[i - 1].sample);
+    if (!iv.on) {
+      if (cur) { runs.push(cur); cur = null; }
+      continue;
+    }
+    const segS = (chronoFiltered[i - 1].ts + chronoFiltered[i].ts) / 2;
+    const segE = chronoFiltered[i].ts;
+    if (cur && (segS - cur.segEnd) <= maxGapMs) {
+      cur.segEnd = segE;
+      cur.totalSec += iv.deltaS;
+      cur.dutyMax = Math.max(cur.dutyMax, iv.dutyPct);
+    } else {
+      if (cur) runs.push(cur);
+      cur = { segStart: segS, segEnd: segE, totalSec: iv.deltaS, dutyMax: iv.dutyPct, armed: iv.isArmed };
+    }
+  }
+  if (cur) runs.push(cur);
+  return runs;
+}
+
+function drawOilDropMarker(ctx, px, py) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(px, py - 7);
+  ctx.bezierCurveTo(px + 5.5, py - 1, px + 5.5, py + 5.5, px, py + 6.5);
+  ctx.bezierCurveTo(px - 5.5, py + 5.5, px - 5.5, py - 1, px, py - 7);
+  ctx.closePath();
+  ctx.fillStyle = "#f59e0b";
+  ctx.fill();
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = "#fef3c7";
+  ctx.stroke();
+  ctx.restore();
 }
 
 function detectDefrostEvents(chronoFiltered, blackoutFlags) {
@@ -1202,6 +1387,81 @@ const activityBandsPlugin = {
       }
     }
 
+    // Minimal Operating Phase strip (zoom-adaptive labels; full label on zoom or hover)
+    const phaseRuns = chart._phaseRuns || [];
+    for (let i = 0; i < phaseRuns.length; i++) {
+      const pr = phaseRuns[i];
+      if (pr.segEnd < viewMin || pr.segStart > viewMax) continue;
+      let x1 = xScale.getPixelForValue(pr.segStart);
+      let x2 = xScale.getPixelForValue(pr.segEnd);
+      if (x2 - x1 < 3) {
+        const mid = (x1 + x2) / 2;
+        x1 = mid - 1.5;
+        x2 = mid + 1.5;
+      }
+      const visLeft = Math.max(area.left + 2, x1);
+      const visRight = Math.min(area.right - 2, x2);
+      const visW = visRight - visLeft;
+      ctx.fillStyle = pr.meta.color;
+      ctx.fillRect(x1, area.top + 25, x2 - x1, 3);
+      if (pr.phase !== "standby" && visW >= 24) {
+        const fullLbl = `${pr.meta.icon} ${pr.meta.short}`;
+        const pillText = visW >= 82 ? fullLbl : pr.meta.icon;
+        ctx.font = "700 9.5px -apple-system, BlinkMacSystemFont, sans-serif";
+        const pw = ctx.measureText(pillText).width + 10;
+        if (visW >= pw + 4) {
+          const cx = (visLeft + visRight) / 2;
+          const py = area.top + 30;
+          const ph = 14;
+          drawRoundedRect(ctx, cx - pw / 2, py, pw, ph, 4);
+          ctx.fillStyle = pr.meta.pillBg;
+          ctx.fill();
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = pr.meta.pillBorder;
+          ctx.stroke();
+          ctx.fillStyle = "#f8fafc";
+          ctx.fillText(pillText, cx, py + ph / 2 + 0.5);
+        }
+      }
+    }
+
+    // Heating Rod ON/OFF bottom band (S1/S2 active)
+    const rodRuns = chart._rodRuns || [];
+    for (let i = 0; i < rodRuns.length; i++) {
+      const rr = rodRuns[i];
+      if (rr.segEnd < viewMin || rr.segStart > viewMax) continue;
+      let x1 = xScale.getPixelForValue(rr.segStart);
+      let x2 = xScale.getPixelForValue(rr.segEnd);
+      if (x2 - x1 < 4) {
+        const mid = (x1 + x2) / 2;
+        x1 = mid - 2;
+        x2 = mid + 2;
+      }
+      const w = x2 - x1;
+      ctx.fillStyle = "rgba(244, 63, 94, 0.14)";
+      ctx.fillRect(x1, area.top, w, area.bottom - area.top);
+      ctx.fillStyle = "#f43f5e";
+      ctx.fillRect(x1, area.bottom - 5, w, 5);
+      const visLeft = Math.max(area.left + 2, x1);
+      const visRight = Math.min(area.right - 2, x2);
+      const visW = visRight - visLeft;
+      if (visW >= 54) {
+        const lbl = `⚡ Res. ON`;
+        const pw = ctx.measureText(lbl).width + 8;
+        if (visW >= pw + 4) {
+          const cx = (visLeft + visRight) / 2;
+          drawRoundedRect(ctx, cx - pw / 2, area.bottom - 20, pw, 13, 4);
+          ctx.fillStyle = "rgba(15, 23, 42, 0.90)";
+          ctx.fill();
+          ctx.strokeStyle = "#f43f5e";
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.fillStyle = "#fda4af";
+          ctx.fillText(lbl, cx, area.bottom - 13);
+        }
+      }
+    }
+
     // Blackout / Offline cloud intervals
     for (let i = 0; i < offlineRuns.length; i++) {
       const r = offlineRuns[i];
@@ -1287,8 +1547,20 @@ const telemetryAnnotationsPlugin = {
       const px = xScale.getPixelForValue(df.ts);
       if (px - lastDefrostX < 22) continue;
       lastDefrostX = px;
-      ctx.fillStyle = df.hidden ? "rgba(125, 211, 252, 0.80)" : "rgba(56, 189, 248, 0.96)";
-      ctx.fillText("❄️", px, area.top + 31);
+      ctx.fillStyle = df.hidden ? "rgba(125, 211, 252, 0.85)" : "rgba(56, 189, 248, 0.98)";
+      ctx.fillText("❄️", px, area.top + 52);
+    }
+
+    // 2b. Oil-recovery high-frequency pulse markers (amber oil droplet)
+    const oilEvents = chart._oilEvents || [];
+    let lastOilX = -999;
+    for (let i = 0; i < oilEvents.length; i++) {
+      const ev = oilEvents[i];
+      if (ev.ts < viewMin || ev.ts > viewMax) continue;
+      const px = xScale.getPixelForValue(ev.ts);
+      if (px - lastOilX < 22) continue;
+      lastOilX = px;
+      drawOilDropMarker(ctx, px, area.top + 52);
     }
 
     // 3. Setpoint-saturation stop markers
@@ -1705,12 +1977,23 @@ function renderScrubHud(entry) {
   const metaParts = [];
   if (blockTxt) metaParts.push(`<span style="color:#fde047;">${blockTxt}</span>`);
   if (!(st && st.offline)) {
-    const pInst = estimateSamplePower(s);
+    const chronoIdx = telemetryChart._activityChrono ? telemetryChart._activityChrono.indexOf(entry) : -1;
+    const prevS = (chronoIdx > 0 && telemetryChart._activityChrono[chronoIdx - 1]) ? telemetryChart._activityChrono[chronoIdx - 1].sample : null;
+    const opPhaseKey = classifySampleOperatingPhase(s);
+    const opPhaseMeta = opPhaseKey ? OPERATING_PHASE_META[opPhaseKey] : null;
+    if (opPhaseMeta) {
+      metaParts.push(`<span style="color:${opPhaseMeta.color};font-weight:700;">${opPhaseMeta.full}</span>`);
+    }
+    const pInst = estimateSamplePower(s, prevS);
     const isCompRun = s.compressor_active === 1 || (Number(s.compressor_modulation_percent) || 0) > 0;
     if (isCompRun && !pInst.isDefrost && pInst.cop != null) {
       metaParts.push(`<span style="color:#34d399;">⚡ P_in ${pInst.pElecKw.toFixed(2)}kW · 🔥 ${pInst.pThermalKw.toFixed(2)}kW · COP ${pInst.cop.toFixed(2)}</span>`);
     } else if (pInst.isDefrost) {
       metaParts.push(`<span style="color:#38bdf8;">⚡ P_in ${pInst.pElecKw.toFixed(2)}kW · Defrost -3.5kWₜ</span>`);
+    }
+    const rodIv = prevS ? computeHeatingRodInterval(s, prevS) : { on: false };
+    if (rodIv.on) {
+      metaParts.push(`<span style="color:#fb7185;font-weight:700;">⚡ Res. ON (+${rodIv.deltaS}s · ${rodIv.dutyPct}%)</span>`);
     }
     if (s.pdc_supply_temp_c != null && s.pdc_return_temp_c != null) {
       const dtPrim = (Number(s.pdc_supply_temp_c) - Number(s.pdc_return_temp_c)).toFixed(1);
@@ -1722,12 +2005,15 @@ function renderScrubHud(entry) {
       metaParts.push(`<span>ΔLWT−Buf ${Number(dtSb) >= 0 ? "+" : ""}${dtSb}K</span>`);
     }
     const phase = String(s.compressor_phase || "").toLowerCase();
-    const chronoIdx = telemetryChart._activityChrono ? telemetryChart._activityChrono.indexOf(entry) : -1;
     const defCls = chronoIdx >= 0 ? classifyDefrostSample(telemetryChart._activityChrono, chronoIdx, telemetryChart._blackoutFlags) : null;
     if (phase.includes("defrost")) {
       metaParts.push('<span style="color:#38bdf8;font-weight:700;">❄️ DEFROST</span>');
     } else if (defCls && defCls.hidden) {
       metaParts.push('<span style="color:#7dd3fc;font-weight:700;">❄️ DEFROST (stimato)</span>');
+    }
+    const nearOil = (telemetryChart._oilEvents || []).find(ev => Math.abs(ev.ts - targetTs) <= 6 * 60 * 1000);
+    if (nearOil) {
+      metaParts.push('<span style="color:#fbbf24;font-weight:700;">💧 Recupero Olio</span>');
     }
   }
   if (s.indoor_temp_bticino_c != null) {
@@ -1880,6 +2166,9 @@ function updateChartData(samples) {
   telemetryChart._compRuns = buildCompressorOnRuns(runStates, chronoAll);
   telemetryChart._setpointCutoffs = detectSetpointCutoffEvents(chronoAll, runStates);
   telemetryChart._defrostEvents = detectDefrostEvents(chronoAll, blackoutFlags);
+  telemetryChart._oilEvents = detectOilRecoveryEvents(chronoAll, blackoutFlags);
+  telemetryChart._phaseRuns = buildOperatingPhaseRuns(chronoAll, blackoutFlags);
+  telemetryChart._rodRuns = buildHeatingRodRuns(chronoAll, blackoutFlags);
   telemetryChart.data.datasets = getDatasets(chronoAll, blackoutFlags, offlineRuns);
 
   if (xZoomRange && panLimits.min !== undefined && panLimits.max !== undefined) {
@@ -2081,10 +2370,20 @@ function updateVisibleWindowStats() {
   const defrostsAll = (telemetryChart && Array.isArray(telemetryChart._defrostEvents))
     ? telemetryChart._defrostEvents
     : detectDefrostEvents(chrono, boAll);
+  const oilAll = (telemetryChart && Array.isArray(telemetryChart._oilEvents))
+    ? telemetryChart._oilEvents
+    : detectOilRecoveryEvents(chrono, boAll);
+  const rodRunsAll = (telemetryChart && Array.isArray(telemetryChart._rodRuns))
+    ? telemetryChart._rodRuns
+    : buildHeatingRodRuns(chrono, boAll);
 
   const spanStats = computeSpanEnergyStats(chrono, boAll, vMin, vMax, bridgedAll);
   const visibleCompRuns = compRunsAll.filter(r => r.endTs >= vMin && r.startTs <= vMax);
   const visibleDefrosts = defrostsAll.filter(df => df.endTs >= vMin && df.ts <= vMax);
+  const visibleOils = oilAll.filter(ev => ev.ts >= vMin && ev.ts <= vMax);
+  const visibleRodSec = rodRunsAll
+    .filter(r => r.segEnd >= vMin && r.segStart <= vMax)
+    .reduce((acc, r) => acc + (r.totalSec || 0), 0);
   const visibleCutoffs = cutoffsAll.filter(ev => ev.ts >= vMin && ev.ts <= vMax);
   let totalOfflineMin = 0;
   for (const r of offlineRunsAll) {
@@ -2135,6 +2434,13 @@ function updateVisibleWindowStats() {
     const hidCount = visibleDefrosts.filter(df => df.hidden).length;
     const hidNote = hidCount > 0 ? ` <small style="opacity:0.8;">(${hidCount} stim.)</small>` : "";
     parts.push(`<span class="chart-stat-item chart-stat-pill" style="color:#38bdf8;">❄️ Defrost: <strong>${visibleDefrosts.length}</strong>${hidNote}</span>`);
+  }
+  if (visibleOils.length > 0) {
+    parts.push(`<span class="chart-stat-item chart-stat-pill" style="color:#fbbf24;">💧 Olio: <strong>${visibleOils.length}</strong></span>`);
+  }
+  if (visibleRodSec > 0) {
+    const rodMin = Math.max(1, Math.round(visibleRodSec / 60));
+    parts.push(`<span class="chart-stat-item chart-stat-pill" style="color:#fb7185;">⚡ Res.: <strong>${formatDurationCompact(rodMin)}</strong></span>`);
   }
   if (visibleCutoffs.length > 0) {
     parts.push(`<span class="chart-stat-item chart-stat-pill" style="color:#fca5a5;">🎯 Stop SP: <strong>${visibleCutoffs.length}</strong></span>`);
@@ -2190,6 +2496,9 @@ function buildChart() {
   const compRuns = buildCompressorOnRuns(runStates, chronoAll);
   const cutoffs = detectSetpointCutoffEvents(chronoAll, runStates);
   const defrosts = detectDefrostEvents(chronoAll, blackoutFlags);
+  const oilEvents = detectOilRecoveryEvents(chronoAll, blackoutFlags);
+  const phaseRuns = buildOperatingPhaseRuns(chronoAll, blackoutFlags);
+  const rodRuns = buildHeatingRodRuns(chronoAll, blackoutFlags);
 
   if (telemetryChart) {
     telemetryChart.destroy();
@@ -2279,12 +2588,26 @@ function buildChart() {
                 const sp = s.indoor_setpoint_bticino_c != null ? `${Number(s.indoor_setpoint_bticino_c).toFixed(1)}°C` : "--";
                 const gfTxt = s.grundfos_pump_active === 1 ? "GF ON" : (s.grundfos_pump_active === 0 ? "GF OFF" : "GF --");
                 lines.push(`🏠 Casa: ${tin} / SP ${sp} → ${gfTxt}`);
-                const pInst = estimateSamplePower(s);
+                const rawIdx = telemetryChart._activityChrono ? telemetryChart._activityChrono.indexOf(rawEntry) : -1;
+                const prevS = (rawIdx > 0 && telemetryChart._activityChrono[rawIdx - 1]) ? telemetryChart._activityChrono[rawIdx - 1].sample : null;
+                const opPhaseKey = classifySampleOperatingPhase(s);
+                if (opPhaseKey && OPERATING_PHASE_META[opPhaseKey]) {
+                  lines.push(`🎯 Fase: ${OPERATING_PHASE_META[opPhaseKey].full}`);
+                }
+                const pInst = estimateSamplePower(s, prevS);
                 const isCompRun = s.compressor_active === 1 || (Number(s.compressor_modulation_percent) || 0) > 0;
                 if (isCompRun && !pInst.isDefrost && pInst.cop != null) {
                   lines.push(`⚡ Istant.: P_in ${pInst.pElecKw.toFixed(2)} kWₑ · Resa ${pInst.pThermalKw.toFixed(2)} kWₜ · COP ${pInst.cop.toFixed(2)}`);
                 } else if (pInst.isDefrost) {
                   lines.push(`⚡ Istant.: P_in ${pInst.pElecKw.toFixed(2)} kWₑ · Defrost -3.50 kWₜ`);
+                }
+                const rodIv = prevS ? computeHeatingRodInterval(s, prevS) : { on: false };
+                if (rodIv.on) {
+                  lines.push(`⚡ Resistenza S1/S2: ON (+${rodIv.deltaS}s · ${rodIv.dutyPct}%)`);
+                }
+                const nearOil = (telemetryChart._oilEvents || []).find(ev => Math.abs(ev.ts - targetTs) <= 6 * 60 * 1000);
+                if (nearOil) {
+                  lines.push(`💧 Recupero Olio Compressore (${nearOil.kind})`);
                 }
                 if (s.pdc_supply_temp_c != null && s.pdc_return_temp_c != null) {
                   const dtPrim = (Number(s.pdc_supply_temp_c) - Number(s.pdc_return_temp_c)).toFixed(1);
@@ -2381,6 +2704,9 @@ function buildChart() {
   telemetryChart._compRuns = compRuns;
   telemetryChart._setpointCutoffs = cutoffs;
   telemetryChart._defrostEvents = defrosts;
+  telemetryChart._oilEvents = oilEvents;
+  telemetryChart._phaseRuns = phaseRuns;
+  telemetryChart._rodRuns = rodRuns;
   telemetryChart._activeHoverX = null;
 
   applyYScaleOptions(telemetryChart);

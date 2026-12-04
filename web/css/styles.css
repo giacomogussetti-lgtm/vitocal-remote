@@ -3129,6 +3129,149 @@ nav.bottom-nav {
   border-left: 1px dashed rgba(148, 163, 184, 0.22);
 }
 
+.home-live-phase-pill {
+  width: 100%;
+  margin-top: 8px;
+  padding: 7px 11px;
+  border-radius: 11px;
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  background: rgba(15, 23, 42, 0.58);
+  color: #e2e8f0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.2s ease, background 0.2s ease;
+}
+.home-live-phase-pill:active {
+  transform: scale(0.985);
+}
+.home-phase-pulse-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #34d399;
+}
+.home-phase-text {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.home-phase-info-hint {
+  color: #94a3b8;
+  font-size: 1rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+@keyframes homePhasePulse {
+  0% { box-shadow: 0 0 0 0 var(--phase-glow, rgba(245, 158, 11, 0.55)); opacity: 1; }
+  70% { box-shadow: 0 0 0 7px rgba(0, 0, 0, 0); opacity: 0.85; }
+  100% { box-shadow: 0 0 0 0 rgba(0, 0, 0, 0); opacity: 1; }
+}
+.home-live-phase-pill.is-heating {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: linear-gradient(135deg, rgba(180, 83, 9, 0.20), rgba(15, 23, 42, 0.65));
+  color: #fde68a;
+  --phase-glow: rgba(245, 158, 11, 0.55);
+}
+.home-live-phase-pill.is-heating .home-phase-pulse-dot {
+  background: #f59e0b;
+  animation: homePhasePulse 2.1s infinite;
+}
+.home-live-phase-pill.is-dhw {
+  border-color: rgba(6, 182, 212, 0.48);
+  background: linear-gradient(135deg, rgba(8, 145, 178, 0.22), rgba(15, 23, 42, 0.65));
+  color: #a5f3fc;
+  --phase-glow: rgba(6, 182, 212, 0.55);
+}
+.home-live-phase-pill.is-dhw .home-phase-pulse-dot {
+  background: #06b6d4;
+  animation: homePhasePulse 2.0s infinite;
+}
+.home-live-phase-pill.is-legionella {
+  border-color: rgba(217, 70, 239, 0.55);
+  background: linear-gradient(135deg, rgba(162, 28, 175, 0.26), rgba(15, 23, 42, 0.68));
+  color: #f5d0fe;
+  --phase-glow: rgba(217, 70, 239, 0.6);
+}
+.home-live-phase-pill.is-legionella .home-phase-pulse-dot {
+  background: #e879f9;
+  animation: homePhasePulse 1.6s infinite;
+}
+.home-live-phase-pill.is-defrost {
+  border-color: rgba(56, 189, 248, 0.5);
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.22), rgba(15, 23, 42, 0.65));
+  color: #bae6fd;
+  --phase-glow: rgba(56, 189, 248, 0.55);
+}
+.home-live-phase-pill.is-defrost .home-phase-pulse-dot {
+  background: #38bdf8;
+  animation: homePhasePulse 1.5s infinite;
+}
+.home-live-phase-pill.is-oil {
+  border-color: rgba(251, 191, 36, 0.48);
+  background: linear-gradient(135deg, rgba(217, 119, 6, 0.20), rgba(15, 23, 42, 0.65));
+  color: #fef3c7;
+  --phase-glow: rgba(251, 191, 36, 0.55);
+}
+.home-live-phase-pill.is-oil .home-phase-pulse-dot {
+  background: #fbbf24;
+  animation: homePhasePulse 1.7s infinite;
+}
+.home-live-phase-pill.is-offline {
+  border-color: rgba(148, 163, 184, 0.42);
+  color: #cbd5e1;
+}
+.home-live-phase-pill.is-offline .home-phase-pulse-dot {
+  background: #94a3b8;
+}
+
+.home-legionella-banner {
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(217, 70, 239, 0.55);
+  background: linear-gradient(135deg, rgba(162, 28, 175, 0.22), rgba(30, 41, 59, 0.92));
+  color: #fae8ff;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.home-legionella-banner.is-info {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(14, 116, 144, 0.18);
+  color: #bae6fd;
+}
+.home-legionella-banner.is-warn {
+  border-color: rgba(245, 158, 11, 0.55);
+  background: rgba(180, 83, 9, 0.22);
+  color: #fde68a;
+}
+.home-legionella-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.home-legionella-postpone-btn {
+  padding: 7px 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(232, 121, 249, 0.65);
+  background: rgba(15, 23, 42, 0.85);
+  color: #f5d0fe;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 .home-house-col-lbl {
   font-size: 0.72rem;
   font-weight: 700;
@@ -3816,53 +3959,7 @@ nav.bottom-nav {
   cursor: pointer;
 }
 
-.home-boost-subblock {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 8px;
-  border-top: 1px dashed rgba(148, 163, 184, 0.22);
-}
-.home-boost-check-card.is-on {
-  border-color: rgba(245, 158, 11, 0.85);
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.22), rgba(180, 83, 9, 0.12));
-}
-.home-boost-check-card .home-dhw-checkbox {
-  accent-color: #f59e0b;
-}
-.home-boost-warn-strip {
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: rgba(245, 158, 11, 0.14);
-  border: 1px solid rgba(245, 158, 11, 0.55);
-  color: #fde68a;
-  font-size: 0.74rem;
-  line-height: 1.35;
-}
-.comfort-boost-modal-box {
-  margin-top: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.comfort-boost-opt {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 11px;
-  border-radius: 11px;
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  background: rgba(15, 23, 42, 0.65);
-  color: #e2e8f0;
-  font-size: 0.8rem;
-  cursor: pointer;
-  transition: border-color 0.2s, background 0.2s;
-}
-.comfort-boost-opt.is-on {
-  border-color: rgba(245, 158, 11, 0.85);
-  background: rgba(245, 158, 11, 0.14);
-  color: #fef3c7;
-}
+/* Boost UI removed in v40: resistance is reserved exclusively for WO1C emergencies and 60C DHW */
 .comfort-boost-opt input[type="checkbox"] {
   width: 20px;
   height: 20px;

@@ -55,4 +55,7 @@ class TelemetrySample(BaseModel):
     viessmann_ok: Optional[bool] = None
     bticino_ok: Optional[bool] = None
     stale_fallback: Optional[bool] = None
+    dhw_charging_active: Optional[bool] = None
+    dhw_onetime_charge_active: Optional[bool] = None
+    dhw_temp2_setpoint_c: Optional[float] = None
     active_preset: Optional[str] = "manual"

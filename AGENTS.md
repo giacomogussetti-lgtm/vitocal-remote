@@ -7,21 +7,21 @@
 
 ## 1. CONTESTO DELL'IMPIANTO FISICO (Abitazione di Montagna - Zona Climatica E)
 L'abitazione è una seconda casa di montagna non presidiata nei giorni feriali (abitata tipicamente nelle festività principali), soggetta a rigide temperature invernali e rischio gelo per radiante e tubazioni.
-- **Disposizione edificio & involucro**: IDU e Puffer 200 L si trovano nel box al piano terra; sopra il box insistono due appartamenti intermedi e al 3° livello (ultimo piano mansardato) si trova l'appartamento gestito (~120 m², privo di cappotto termico, pareti perimetrali e tetto esposti all'esterno).
+- **Disposizione edificio & involucro**: IDU e Puffer inerziale parallelo da **150 L** (verificato a vista il 04/12) si trovano nel box al piano terra; sopra il box insistono due appartamenti intermedi e al 3° livello (ultimo piano mansardato) si trova l'appartamento gestito (~120 m², privo di cappotto termico, pareti perimetrali e tetto esposti all'esterno).
 - **Unità Esterna (ODU)**: posizionata su terrapieno dietro al box, rialzata rispetto all'IDU di circa $\Delta H \approx 7\text{ m} \pm 2.5\text{ m}$.
-L'impianto è idraulicamente disaccoppiato in due sottosistemi tramite un **Puffer parallelo da 200 litri**:
+L'impianto è idraulicamente disaccoppiato in due sottosistemi tramite un **Puffer parallelo da 150 litri**:
 
 1. **Circuito Primario (PdC <-> Puffer)**:
-   * **Pompa di Calore**: Viessmann Vitocal 111-S split (AWBT-E-AC 111.A16, 11 kW nominali, refrigerante R410A) con bollitore ACS integrato e resistenza elettrica di backup integrata (`heatingRod` a 2 stadi).
-   * **Centralina**: Vitotronic 200 tipo WO1C collegata a Vitoconnect Optolink ViCare.
+   * **Pompa di Calore**: Viessmann Vitocal 111-S split (AWBT-E-AC 111.A16, 11 kW nominali, refrigerante R410A) con bollitore ACS integrato e resistenza elettrica di backup integrata (`L1` cablato singolo stadio da `~3 kW` dal `04/12`, `L2/L3` liberi senza ponticelli, `STB` riarmato, controllo carichi Gewiss `GW96916`/`GWD6916` tarato a **`6.0 kW`**).
+   * **Centralina**: Vitotronic 200 tipo WO1C collegata a Vitoconnect Optolink ViCare. **Parametri reali `Cod.1` verificati il `04/12`**: `7900=3, 7902=0, 7905=3, 7907=1, 790A=0, 790B=500, 6000=470, 6015=1, 6006=600, 6007=40, 6008=100` *(da portare a `50`)*`, 600C=600, 600D=30, 601E=0, 6040=1, 7200=1, 7203=50, 7204=430, 7209=0`.
    * **Dispositivo reale nel cloud Viessmann**: `CU401B_S_64` (Device tipo `heating`, 193 features hardware).
-   * **Regolazione**: Curva climatica con Inclinazione (Slope) = 0.6, Livello (Shift) = 0, mandata max 40 °C. Setpoint Normale/Ridotta = 12 °C (o 10 °C baseline).
+   * **Regolazione**: Curva climatica con Inclinazione (Slope) = 0.6, Livello (Shift) = 0, mandata max 40 °C (`200E`), puffer max `43 °C` (`7204=430`). Setpoint Normale/Ridotta = 12 °C (o 10 °C baseline).
 2. **Circuito Secondario (Puffer <-> Pavimento)**:
-   * **Rilancio**: Circolatore Grundfos (modello esatto da confermare a vista, tipo UPM3/ALPHA1 L, attualmente su curva Radiante) che pesca dal puffer 200 L e alimenta direttamente l'intero pavimento radiante (~120 m², **unica zona aperta senza testine né valvole di zona**).
+   * **Rilancio**: Circolatore **Grundfos `ALPHA1 L 25-60 130`** (verificato a vista il 04/12) su curva **Pavimento Radiante a Pressione Costante** (`ΔT` medio `LWT-EWT = 2.68 K`, `LWT-BUF = 1.29 K`, `BUF-EWT = 1.39 K` validato su `104` campioni), che pesca dal puffer 150 L e alimenta direttamente l'intero pavimento radiante (~120 m², **unica zona aperta senza testine né valvole di zona**).
    * **Termostato Ambiente**: BTicino Smarther (modello `BNS`, firmware 40) installato in "Corridoio".
    * **Comando**: Il consenso ON/OFF del termostato comanda direttamente il circolatore di rilancio.
 3. **Criticità Termodinamica & Regola di Rigore**:
-   * Se la Grundfos è spenta, la PdC da 11 kW satura rapidamente i soli 200 L di puffer e lavora a cicli brevi ad alto consumo.
+   * Se la Grundfos è spenta, la PdC da 11 kW satura rapidamente i soli 150 L di puffer e lavora a cicli brevi ad alto consumo.
    * Il sistema software orchestra cicli sincronizzati lunghi nelle ore calde ad alto COP + scarico finale del puffer.
    * **Regola ferrea (Zero Supposizioni)**: non trattare come certezze grandezze idrauliche non misurate (es. rapporto esatto di portata secondario/primario o curva esatta pompa non ancora letta da etichetta). Prima di ogni tuning strategico eseguire `python scripts/audit_strategy.py`.
 
@@ -355,11 +355,16 @@ Se l'utente apre una nuova chat (specialmente in un nuovo giorno) e chiede di co
         - **Sinottico Target Casa Reale & Cassetto Meteo Mode-Aware (`web/js/synoptic.js`, `web/js/commands.js`, `web/js/app.js`)**: risolto il bug per cui `comfort_home` e `summer_dhw` mostravano ancora sul Sinottico e nelle quick-cards il Target `7.5–8.8 °C` e la finestra COP `11:00–16:00` di `away_antifrost` (`Target Casa Reale` ora mostra `→ 21.0 °C` / `COMFORT (RAMPA)` o `OFF (Estate)`; `autopilotSynopticBanner` e `btnActivateFullAutoAway` riflettono il profilo reale attivo; `updateConnectionHealthUI` tratta `COMFORT_ACTIVE` come marcia attiva).
         - **Separazione Visiva & Logica Ventola ODU vs Circolatore Acqua IDU (`synoptic.js`, `autopilot.py`, `ui/synoptic_widget.py`, `help.js`)**: basandosi sul manuale ufficiale `Vitotronic 200-WO1C Service Instructions.pdf` (`6150133 GB`), la pompa sul tubo acqua IDU→Puffer nel Sinottico è tornata **`POMPA IDU / Circolatore IDU`** (animata dal circuito idraulico anche in defrost), mentre **`Ventola ODU`** mostra `heating.primaryCircuit.sensors.rotation` sulla ventola evaporatore dentro al box PdC (fermandosi allo `0%` durante il defrost). In `scripts/autopilot.py`, `_decode_wo1c_logbook` distingue `PRIMAERQUELLE1` → `"Ventola ODU (Evaporatore)"` e `SEK_PUMPE1` → `"Circolatore IDU (Acqua)"`. Service Worker **`vitocal-remote-v37`**.
 
-## 5. STATO CORRENTE & HANDOFF RAPIDO PER NUOVE SESSIONI (03/12/2026)
+## 5. STATO CORRENTE & HANDOFF RAPIDO PER NUOVE SESSIONI (04/12/2026)
 Questa sezione riassume esattamente dov'è arrivato il progetto, cosa è già live in produzione e cosa è eventualmente rimasto da testare sul campo:
 
-- **Versione PWA Live su GitHub Pages (`https://giacomogussetti-lgtm.github.io/vitocal-remote/`)**: **`vitocal-remote-v39`** (deploy `deploy_pwa.yml`).
-  * **Ultimi passi completati (`v25 → v39`)**:
+- **Versione PWA Live su GitHub Pages (`https://giacomogussetti-lgtm.github.io/vitocal-remote/`)**: **`vitocal-remote-v40`** (deploy `deploy_pwa.yml`).
+  * **Ultimi passi completati (`v40` — 04/12/2026)**:
+    - **Verifiche Hardware in Box (`04/12`)**: Puffer confermato **`150 L`**; circolatore **`Grundfos ALPHA1 L 25-60 130`** su curva Pavimento Radiante a pressione costante (`ΔT LWT-EWT = 2.68 K` su `104` campioni, già ottimale); resistenza spostata su **`L1`** (singolo stadio `~3 kW`), **`STB` riarmato**, controllo carichi Gewiss (`GW96916`/`GWD6916`) portato a **`6.0 kW`**; parametri WO1C `Cod.1` letti e allineati (**`601E=0`**, **`6040=1`**, **`7204=430`**, `7900=3, 7902=0, 7907=1`). **Da fare in box domani**: aggiornare **`6008: 100 → 50`** (`5.0 K`), fotografare **`Fig. 33`** live (Hz, pressioni, `SEK_PUMPE1 %`) e annotare **kW live sul Gewiss con `S1` attivo**.
+    - **Comfort H24 Senza Boost (`scripts/autopilot.py`, `scripts/cloud_commander.py`, PWA)**: rimosso `PREHEAT_BOOST` / toggle Boost (resistenza riservata esclusivamente a emergenze WO1C e Antilegionella `60 °C`); rampa diretta fino a **`comfort_normal_max_lwt_c = 39.5 °C`** (sicuro con `7204=430` e `7902=0`), rimosso cap `live_lwt + 1.8 K`, `APPROACH` stretto a `gap <= 0.8 °C`, ETA calibrata `k_rad = 0.36`, preservazione `comfort_start_temp_c` su brevi pause manuali (≤ 96h).
+    - **Defrost v2, Recupero Olio, Resistenza ON/OFF & Fasi Operative (`models/telemetry.py`, `api/viessmann.py`, `scripts/cloud_logger.py`, `scripts/audit_strategy.py`, `web/js/analytics.js`, `web/js/charts.js`)**: esposti `dhw_charging_active`, `dhw_onetime_charge_active`, `dhw_temp2_setpoint_c` + `set_dhw_temp2()`; Defrost v2 esclude cariche ACS e cattura sbrinamenti nascosti (`17:10`, `21:31`, `01:45`); rilevamento **Recupero Olio** (`OIL_PEAK`/`OIL_WAKE`, `3/3` su 4.905 campioni reali con 0 falsi positivi) + marker goccia d'olio ambra in `charts.js`; resistenza ON/OFF (`_heating_rod_duty_pct` + fascia inferiore + `+3.0 kW` elettrici solo post-riarmo STB `>= 2026-12-04T16:40:00Z`); nastro minimale Fasi Operative (`🏠 Casa`, `🚿 Acqua`, `🦠 Antilegionella`, `⏸ Riposo`).
+    - **Antilegionella Condizionale (`60 °C`) & Tab `🏠 Casa` (`v40`)**: `_run_legionella_manager` rileva passivamente `≥ 59.0 °C` anche ad autopilota spento, non parte MAI in `away_antifrost`, parte al 1° avvio dopo fermo `≥ 5 gg` (con alert genitori + tasto `🌙 Rimanda a stanotte (04:00)`) o settimanalmente alle `04:00`, con guardia anti-stallo (`45 min` piatti sopra `54 °C` o `135 min`); aggiunta pillola animata live della fase operativa in `🏠 Casa` con popup esplicativo (`54/54` test PASS, Service Worker **`vitocal-remote-v40`**).
+  * **Passi precedenti (`v25 → v39`)**:
     0. **Audit `03/12` (53h Comfort) + Sinottico Live `P_in / Resa / COP`, KPI Grafici Span-Reactive & Defrost Silent `11/11` (`vitocal-remote-v39`)**:
        - **Stato Live `03/12 13:31`**: `T_casa = 17.0 °C` (`+9.5 K` da `01/12 08:31` in `53.0 h`, `72%`, ETA `04/12 16:08–21:50`), `d6 = 0`, **`R1/R2 = +0 s` da oltre 27 ore consecutive** (`02/12 10:25 → 03/12 13:31`), **0 ping-pong `Shift`** (`+2 → +3` pulito alle `10:31`), modulazione continua `45–54%` (`COP ~3.5–3.7`) con `OAT +4.1..+5.5 °C` (`T_suc +2..+5 °C`, `0` defrost dalle `09:00`).
        - **Analisi Termodinamica & Fisica (`03/12`)**:
