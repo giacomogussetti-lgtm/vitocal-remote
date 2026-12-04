@@ -1,6 +1,6 @@
 {
   "enabled": true,
-  "mode": "away_antifrost",
+  "mode": "comfort_home",
   "t_min_c": 7.5,
   "t_max_c": 8.8,
   "t_emergency_c": 6.8,
@@ -57,7 +57,7 @@
   "comfort_target_temp_c": 21.0,
   "comfort_dhw_enabled": false,
   "comfort_dhw_temp_c": 52,
-  "comfort_dhw_auto_on_utc": null,
+  "comfort_dhw_auto_on_utc": "2026-12-04T18:00:00+00:00",
   "comfort_boost_enabled": false,
   "comfort_normal_lead_k": 1.8,
   "comfort_normal_min_lwt_c": 24.5,
