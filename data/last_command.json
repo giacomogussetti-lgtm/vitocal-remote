@@ -1,21 +1,21 @@
 {
-  "timestamp_utc": "2026-12-04T16:09:10.350557+00:00",
-  "command": "autopilot_activate_comfort",
+  "timestamp_utc": "2026-12-04T16:13:06.713542+00:00",
+  "command": "autopilot_update_comfort_targets",
   "params": {
     "comfort_target_temp_c": 21.0,
     "comfort_dhw_temp_c": 52,
-    "comfort_dhw_enabled": false,
-    "comfort_boost_enabled": false,
-    "comfort_dhw_auto_on_utc": "2026-12-04T18:00:00+00:00"
+    "comfort_dhw_enabled": true,
+    "comfort_dhw_auto_on_utc": null,
+    "comfort_boost_enabled": false
   },
   "success": true,
-  "message": "Curva inviata con successo (Slope: 0.6, Shift: -3). Sincronizzazione cloud in corso (letti: Slope 0.6, Shift 0). | Temperatura Bollitore ACS impostata e verificata con successo: 10 °C | Modalità PdC impostata e verificata: dhwAndHeating | Setpoint BTicino aggiornato con successo a 26.0 °C (modalità: manual) | 🔥 Riscaldamento Casa H24 ATTIVATO (Normale (No Resistenza), T_casa 19.1°C → 21.0°C, ACS OFF (10°C + ⏰ Auto ON), Curva SP=21°C Shift=-3 → LWT 31.8°C).",
+  "message": "Curva impostata e verificata con successo: Inclinazione=0.6, Livello=-3 | Comando Temperatura Bollitore ACS inviato con successo (52.0 °C). Sincronizzazione cloud Viessmann in corso (lettura temporanea: 10 °C). | Setpoint BTicino aggiornato con successo a 26.0 °C (modalità: manual) | 🌡️ Aggiornato Comfort (Normale (No Resistenza)): Casa 21.0°C, ACS ON 52°C (LWT 31.8°C).",
   "sample_logged": true,
   "api_calls": {
-    "v_reads": 9,
-    "v_writes": 6,
+    "v_reads": 6,
+    "v_writes": 4,
     "b_reads": 1,
     "b_writes": 1,
-    "cron_patches": 1
+    "cron_patches": 0
   }
 }
