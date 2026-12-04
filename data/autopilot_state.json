@@ -6,7 +6,7 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-12-04T19:36:20.590731+00:00",
+  "last_eval_utc": "2026-12-04T19:36:43.947184+00:00",
   "last_action_utc": "2026-12-04T19:24:33.434507+00:00",
   "last_action_reason": "🔥 Comfort Casa H24 (19.1°C → 21.0°C, ACS ON 47°C): Rampa Efficiente — No Resistenza (LWT 37.0°C)",
   "indoor_slope_c_per_h": -0.096,
@@ -27,7 +27,7 @@
   "heating_rod_delta_s": 5659,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-12-04T19:36:20.590731+00:00",
+  "last_grundfos_run_utc": "2026-12-04T19:36:43.947184+00:00",
   "last_anti_seize_utc": null,
   "bticino_allow_on_until_utc": null,
   "error_counter_d6": 0,
@@ -2630,7 +2630,7 @@
         "gh": 1
       },
       {
-        "ts": "2026-12-04T19:36:20.588331+00:00",
+        "ts": "2026-12-04T19:36:43.939691+00:00",
         "lbl": "telemetry_poll",
         "vr": 2,
         "br": 2,
