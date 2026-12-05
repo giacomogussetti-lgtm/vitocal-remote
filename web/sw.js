@@ -1,23 +1,23 @@
 // Vitocal Remote - Service Worker for PWA Offline Caching
-const CACHE_NAME = 'vitocal-remote-v41';
+const CACHE_NAME = 'vitocal-remote-v42';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
-  './css/styles.css?v=41',
-  './js/app.js?v=41',
-  './js/synoptic.js?v=41',
-  './js/charts.js?v=41',
-  './js/analytics.js?v=41',
-  './js/commands.js?v=41',
-  './js/help.js?v=41',
-  './js/invite.js?v=41',
+  './css/styles.css?v=42',
+  './js/app.js?v=42',
+  './js/synoptic.js?v=42',
+  './js/charts.js?v=42',
+  './js/analytics.js?v=42',
+  './js/commands.js?v=42',
+  './js/help.js?v=42',
+  './js/invite.js?v=42',
   './js/chart.min.js',
   './js/chartjs-adapter-date-fns.bundle.min.js',
-  './manifest.json?v=41',
-  './icons/logo-app-180.png?v=41',
-  './icons/logo-app-192.png?v=41',
+  './manifest.json?v=42',
+  './icons/logo-app-180.png?v=42',
+  './icons/logo-app-192.png?v=42',
   './icons/logo-app-512.png',
-  './icons/splash-boot.jpg?v=41'
+  './icons/splash-boot.jpg?v=42'
 ];
 
 self.addEventListener('install', (event) => {

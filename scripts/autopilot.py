@@ -99,6 +99,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "comfort_base_shift_k": -5,
     "comfort_trim_cooldown_minutes": 180,
     "comfort_bticino_force_on_temp_c": 26.0,
+    "comfort_solar_pause_enabled": True,
+    "comfort_solar_pause_delta_c": 0.6,
+    "comfort_solar_pause_exit_delta_c": 0.1,
+    "comfort_solar_pause_min_minutes": 30,
+    "comfort_solar_gf_stop_delta_k": 2.5,
     "cron_comfort_startup_minutes": 3,
     "comfort_startup_hours": 5,
     "cron_comfort_steady_minutes": 5,
@@ -108,6 +113,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "legionella_night_hour": 4,
     "legionella_interval_days": 7,
     "legionella_idle_days_trigger": 5,
+    "legionella_trigger1_min_dhw_c": 44.0,
     "legionella_target_temp_c": 60,
     "legionella_max_runtime_min": 135,
     "legionella_stall_minutes": 45,
@@ -175,6 +181,9 @@ DEFAULT_STATE: dict[str, Any] = {
     "comfort_last_defrost_utc": None,
     "comfort_last_off_utc": None,
     "comfort_last_shift_dir": 0,
+    "comfort_solar_pause_since_utc": None,
+    "comfort_solar_gf_paused": False,
+    "comfort_solar_gf_reopened_utc": None,
     "comfort_eta": None,
     "dhw_last_legionella_ok_utc": None,
     "dhw_idle_since_utc": None,
@@ -811,15 +820,18 @@ def compute_comfort_desired_shift(
     live_lwt_c: Optional[float] = None,
     live_buf_c: Optional[float] = None,
     current_shift: Optional[int] = None,
+    prev_phase: Optional[str] = None,
+    solar_pause_elapsed_min: Optional[float] = None,
 ) -> tuple[str, int, float, int]:
     """
     Computes the 3-phase Comfort H24 curve target (Boost-with-rod removed; 7902=0 in hardware):
-      - PREHEAT_NORMAL (gap > 0.8 C): ramps LWT cleanly toward comfort_normal_max_lwt_c (default 39.5 C,
-        always <= 40.0 C for radiant floor limit 200E=40 C, safely below buffer limit 7204=43 C)
+      - PREHEAT_NORMAL (gap > 1.0 C, exit hysteresis 1.2 C): ramps LWT cleanly toward comfort_normal_max_lwt_c
+        (default 39.5 C, always <= 40.0 C for 200E=40 C, safely below 7204=43 C)
         with asymmetric deadband hysteresis on integer Shift to prevent ping-pong.
-      - APPROACH (0.3 < gap <= 0.8 C): smooth linear taper down to maintenance curve
-      - MAINTAIN (gap <= 0.3 C): base_shift (-5) + auto-trim_k (gentle +/-1 K)
-      - OVERHEAT_PAUSE (T_in >= target + 1.8 C): temporary compressor standby
+      - APPROACH (0.3 < gap <= 1.0 C): smooth linear taper down to maintenance curve with +/-1.2 K Shift deadband
+      - MAINTAIN (gap <= 0.3 C, exit hysteresis 0.5 C): base_shift (-5) + auto-trim_k (gentle +/-1 K)
+      - OVERHEAT_PAUSE (Solar/Warm Pause, enter T_in >= target + 0.6 C, exit <= target + 0.1 C after 30m):
+        pauses heating (dhw if DHW ON, else standby) to avoid daytime solar ON/OFF cycling.
     Returns (phase, sp_int, actual_lwt_c, shift_int).
     """
     sp_int = max(14, min(26, int(round(float(target_temp_c)))))
@@ -831,20 +843,40 @@ def compute_comfort_desired_shift(
     normal_max = min(40.0, max(32.0, float(cfg.get("comfort_normal_max_lwt_c", 39.5))))
     normal_ceiling_lwt = max(lwt_maint + 2.0, min(normal_max, max(34.0, float(t_in_c) + 24.0)))
 
-    gap = float(target_temp_c) - float(t_in_c)
-    if float(t_in_c) >= float(target_temp_c) + 1.8:
-        return "OVERHEAT_PAUSE", sp_int, round(lwt_maint, 1), maint_shift
+    solar_en = bool(cfg.get("comfort_solar_pause_enabled", True))
+    pause_enter_delta = (
+        float(cfg.get("comfort_solar_pause_delta_c") if cfg.get("comfort_solar_pause_delta_c") is not None else 0.6)
+        if solar_en else 1.8
+    )
+    pause_exit_delta = (
+        float(cfg.get("comfort_solar_pause_exit_delta_c") if cfg.get("comfort_solar_pause_exit_delta_c") is not None else 0.1)
+        if solar_en else 0.8
+    )
+    pause_min_min = float(cfg.get("comfort_solar_pause_min_minutes") if cfg.get("comfort_solar_pause_min_minutes") is not None else 30.0)
 
-    if gap <= 0.3:
+    gap = float(target_temp_c) - float(t_in_c)
+    if float(t_in_c) >= float(target_temp_c) + pause_enter_delta:
+        return "OVERHEAT_PAUSE", sp_int, round(lwt_maint, 1), maint_shift
+    if prev_phase == "OVERHEAT_PAUSE":
+        min_hold_ok = (solar_pause_elapsed_min is None) or (float(solar_pause_elapsed_min) >= pause_min_min)
+        exit_pause = (float(t_in_c) <= float(target_temp_c) - 0.1) or (
+            float(t_in_c) <= float(target_temp_c) + pause_exit_delta and min_hold_ok
+        )
+        if not exit_pause:
+            return "OVERHEAT_PAUSE", sp_int, round(lwt_maint, 1), maint_shift
+
+    maintain_exit_gap = 0.5 if prev_phase == "MAINTAIN" else 0.3
+    if gap <= maintain_exit_gap:
         return "MAINTAIN", sp_int, round(lwt_maint, 1), maint_shift
 
     min_floor = max(22.0, min(normal_ceiling_lwt, float(cfg.get("comfort_normal_min_lwt_c", 24.5))))
-    if gap > 0.8:
+    approach_enter_gap = 1.2 if prev_phase == "APPROACH" else 1.0
+    if gap > approach_enter_gap:
         phase = "PREHEAT_NORMAL"
         desired_lwt = max(min_floor, normal_ceiling_lwt)
     else:
         phase = "APPROACH"
-        frac = max(0.0, min(1.0, (gap - 0.3) / 0.5))
+        frac = max(0.0, min(1.0, (gap - 0.3) / 0.7))
         desired_lwt = min(normal_max, lwt_maint + frac * max(0.0, normal_max - lwt_maint))
 
     best_shift = maint_shift
@@ -874,6 +906,17 @@ def compute_comfort_desired_shift(
                 if desired_lwt > cur_lwt_target - 0.8:
                     best_shift = cur_sh
                     best_lwt = cur_lwt_target
+    elif phase == "APPROACH" and current_shift is not None:
+        cur_sh = int(current_shift)
+        cur_lwt_target = compute_wo1c_lwt(oat_c, float(sp_int), slope, float(cur_sh))
+        if best_shift > cur_sh:
+            if desired_lwt < cur_lwt_target + 1.2:
+                best_shift = cur_sh
+                best_lwt = cur_lwt_target
+        elif best_shift < cur_sh:
+            if desired_lwt > cur_lwt_target - 1.2:
+                best_shift = cur_sh
+                best_lwt = cur_lwt_target
 
     return phase, sp_int, round(best_lwt, 1), int(best_shift)
 
@@ -1285,38 +1328,17 @@ def _run_comfort_home_tick(
             st["comfort_start_temp_c"] = t_in_f
     st["bticino_allow_on_until_utc"] = None
 
-    # 1. BTicino pure ON/OFF relay guard (wall-tamper re-assert every tick + 12h fail-safe renewal of 24h manual timer)
-    # Grace period 300s after Comfort start absorbs Netatmo cloud propagation lag (60-120s).
+    # 1. Determine Comfort phase & auto-trim (auto-trim freezes once already inside OVERHEAT_PAUSE)
     started_dt = _parse_iso(st.get("comfort_started_utc")) or now_utc
     comfort_uptime_s = (now_utc - started_dt).total_seconds()
-    bt_sp_live = sample.get("indoor_setpoint_bticino_c")
-    last_bt_dt = _parse_iso(st.get("comfort_last_bticino_refresh_utc"))
-    bt_due_renew = (last_bt_dt is None) or ((now_utc - last_bt_dt).total_seconds() >= 12 * 3600)
-    bt_tampered = (comfort_uptime_s >= 300.0) and ((bt_sp_live is None) or (float(bt_sp_live) < force_temp - 0.5) or (gf_active == 0))
-    bt_note = ""
-    if bt_tampered or bt_due_renew:
-        if not dry_run:
-            b_conn = BTicinoConnector()
-            ok_b, _ = b_conn.set_thermostat_setpoint(temp=force_temp, mode="manual", duration_minutes=1440)
-            record_api_usage(
-                b_reads=1,
-                b_writes=1,
-                event_label="ap_comfort_bticino_reassert" if bt_tampered else "ap_comfort_bticino_renew",
-                state_dict=st,
-            )
-            if ok_b:
-                st["comfort_last_bticino_refresh_utc"] = now_iso
-        else:
-            st["comfort_last_bticino_refresh_utc"] = now_iso
-        bt_note = " · Ripristinato relè Grundfos BTicino" if bt_tampered else " · Rinnovo 24h BTicino"
+    prev_phase = st.get("comfort_phase")
 
-    # 2. Slow self-tuning Shift auto-trim (+/-1 K) once in steady MAINTAIN
     trim_k = int(st.get("comfort_trim_k") or 0)
     hours_running = comfort_uptime_s / 3600.0
     last_trim_dt = _parse_iso(st.get("comfort_last_trim_utc"))
     cooldown_min = float(cfg.get("comfort_trim_cooldown_minutes") or 180)
     trim_cd_ok = (last_trim_dt is None) or ((now_utc - last_trim_dt).total_seconds() / 60.0 >= cooldown_min)
-    in_maintain_band = (t_in_f >= target_t - 0.3) or (st.get("comfort_phase") == "MAINTAIN")
+    in_maintain_band = ((t_in_f >= target_t - 0.3) or (prev_phase == "MAINTAIN")) and (prev_phase != "OVERHEAT_PAUSE")
     if in_maintain_band and hours_running >= 1.0 and trim_cd_ok:
         if t_in_f > target_t + 0.35 and slope_c_h >= -0.05 and trim_k > -4:
             trim_k -= 1
@@ -1348,7 +1370,13 @@ def _run_comfort_home_tick(
         last_off_dt is not None and (now_utc - last_off_dt).total_seconds() < 15 * 60
     )
 
-    prev_phase = st.get("comfort_phase")
+    solar_pause_dt = _parse_iso(st.get("comfort_solar_pause_since_utc"))
+    solar_pause_elapsed_min = (
+        (now_utc - solar_pause_dt).total_seconds() / 60.0
+        if (prev_phase == "OVERHEAT_PAUSE" and solar_pause_dt is not None)
+        else None
+    )
+
     live_shift = int(round(float(curve_shift)))
     phase, sp_int, desired_lwt, desired_shift = compute_comfort_desired_shift(
         t_in_c=t_in_f,
@@ -1359,16 +1387,41 @@ def _run_comfort_home_tick(
         slope=float(curve_slope),
         live_lwt_c=float(lwt_live) if lwt_live is not None else None,
         live_buf_c=float(buf_live) if buf_live is not None else None,
-        current_shift=live_shift if prev_phase == "PREHEAT_NORMAL" else None,
+        current_shift=live_shift if prev_phase in ("PREHEAT_NORMAL", "APPROACH") else None,
+        prev_phase=prev_phase,
+        solar_pause_elapsed_min=solar_pause_elapsed_min,
     )
+    if phase == "OVERHEAT_PAUSE":
+        if prev_phase != "OVERHEAT_PAUSE" or not st.get("comfort_solar_pause_since_utc"):
+            st["comfort_solar_pause_since_utc"] = now_iso
+    else:
+        st["comfort_solar_pause_since_utc"] = None
 
     last_curve_dt = _parse_iso(st.get("comfort_last_curve_write_utc"))
     curve_elapsed_min = ((now_utc - last_curve_dt).total_seconds() / 60.0) if last_curve_dt else 9999.0
     is_mode_switch = (prev_phase != phase)
+    fast_solar_rise = (
+        (phase in ("APPROACH", "MAINTAIN"))
+        and (desired_shift < live_shift)
+        and ((slope_c_h >= 0.40) or (comp_active != 1 and t_in_f >= target_t - 0.4))
+    )
+
     if phase == "PREHEAT_NORMAL" and not is_mode_switch and desired_shift < live_shift:
         desired_shift = max(desired_shift, live_shift - 1)
         desired_lwt = round(compute_wo1c_lwt(float(oat), float(sp_int), float(curve_slope), float(desired_shift)), 1)
-    if phase == "PREHEAT_NORMAL" and not is_mode_switch:
+    elif phase == "APPROACH" and not is_mode_switch and not fast_solar_rise:
+        desired_shift = max(live_shift - 1, min(live_shift + 1, desired_shift))
+        if desired_shift < live_shift and comp_active == 1 and buf_live is not None:
+            while (
+                desired_shift < live_shift
+                and compute_wo1c_lwt(float(oat), float(sp_int), float(curve_slope), float(desired_shift)) < float(buf_live) - 1.5
+            ):
+                desired_shift += 1
+        desired_lwt = round(compute_wo1c_lwt(float(oat), float(sp_int), float(curve_slope), float(desired_shift)), 1)
+
+    if fast_solar_rise:
+        curve_cd_ok = True
+    elif phase == "PREHEAT_NORMAL" and not is_mode_switch:
         if desired_shift > live_shift:
             if in_defrost_or_recovery or comp_active != 1:
                 curve_cd_ok = False
@@ -1382,6 +1435,17 @@ def _run_comfort_home_tick(
                 curve_cd_ok = (last_curve_dt is None) or (curve_elapsed_min >= min_down_cd)
         else:
             curve_cd_ok = False
+    elif phase == "APPROACH" and not is_mode_switch:
+        if desired_shift != live_shift:
+            if in_defrost_or_recovery or comp_active != 1:
+                curve_cd_ok = False
+            else:
+                last_dir = int(st.get("comfort_last_shift_dir") or 0)
+                cur_dir = 1 if desired_shift > live_shift else -1
+                app_cd = 35.0 if (last_dir != 0 and last_dir != cur_dir) else 20.0
+                curve_cd_ok = (last_curve_dt is None) or (curve_elapsed_min >= app_cd)
+        else:
+            curve_cd_ok = False
     else:
         curve_cd_ok = (last_curve_dt is None) or (curve_elapsed_min >= 20.0) or is_mode_switch
 
@@ -1389,13 +1453,19 @@ def _run_comfort_home_tick(
     live_norm = sample.get("normal_setpoint_c")
     live_red = sample.get("reduced_setpoint_c")
     live_dhw = sample.get("dhw_setpoint_c")
+    bt_sp_live = sample.get("indoor_setpoint_bticino_c")
+    last_bt_dt = _parse_iso(st.get("comfort_last_bticino_refresh_utc"))
+    bt_due_renew = (last_bt_dt is None) or ((now_utc - last_bt_dt).total_seconds() >= 12 * 3600)
+    bt_note = ""
 
     v_reads = 0
     v_writes = 0
     v_ops: list[str] = []
 
     if phase == "OVERHEAT_PAUSE":
-        if active_mode != "standby" or dhw_auto_triggered:
+        desired_pause_mode = "dhw" if dhw_enabled else "standby"
+        pdc_confirmed_paused = (active_mode == desired_pause_mode)
+        if active_mode != desired_pause_mode or dhw_auto_triggered:
             if not dry_run:
                 v_conn = ViessmannConnector()
                 v_conn.connect()
@@ -1405,19 +1475,115 @@ def _run_comfort_home_tick(
                     v_reads += 1
                     v_writes += 1
                     v_ops.append(f"ACS={effective_dhw_target}°C (auto)")
-                if active_mode != "standby":
-                    ok_m, _ = v_conn.set_mode("standby")
+                if active_mode != desired_pause_mode:
+                    ok_m, _ = v_conn.set_mode(desired_pause_mode)
                     v_reads += 1
                     v_writes += 1
                     if ok_m:
-                        v_ops.append("Pausa sovratemperatura (standby)")
+                        v_ops.append(f"Pausa solare ({desired_pause_mode})")
+                        if comp_active != 1:
+                            pdc_confirmed_paused = True
             else:
                 if dhw_auto_triggered:
                     v_ops.append(f"[DRY] ACS={effective_dhw_target}°C (auto)")
-                if active_mode != "standby":
-                    v_ops.append("[DRY] standby sovratemperatura")
+                if active_mode != desired_pause_mode:
+                    v_ops.append(f"[DRY] pausa solare ({desired_pause_mode})")
+                    pdc_confirmed_paused = True
+
+        gf_stop_delta = float(cfg.get("comfort_solar_gf_stop_delta_k") if cfg.get("comfort_solar_gf_stop_delta_k") is not None else 2.5)
+        puffer_drained = (buf_live is None) or (float(buf_live) <= t_in_f + gf_stop_delta)
+        puffer_hot_again = (buf_live is not None) and (float(buf_live) >= t_in_f + gf_stop_delta + 2.5)
+        if pdc_confirmed_paused and puffer_drained:
+            need_gf_off = (not bool(st.get("comfort_solar_gf_paused"))) or (gf_active == 1) or (bt_sp_live is not None and float(bt_sp_live) > 10.0)
+            if need_gf_off:
+                if not dry_run:
+                    b_conn = BTicinoConnector()
+                    ok_b, _ = b_conn.set_thermostat_mode("hg")
+                    record_api_usage(b_reads=1, b_writes=1, event_label="ap_comfort_solar_gf_off", state_dict=st)
+                    if ok_b:
+                        st["comfort_solar_gf_paused"] = True
+                        st["comfort_solar_gf_reopened_utc"] = None
+                else:
+                    st["comfort_solar_gf_paused"] = True
+                    st["comfort_solar_gf_reopened_utc"] = None
+                bt_note = " · Grundfos spenta (puffer scarico)"
+        elif st.get("comfort_solar_gf_paused") and puffer_hot_again:
+            if not dry_run:
+                b_conn = BTicinoConnector()
+                ok_b, _ = b_conn.set_thermostat_setpoint(temp=force_temp, mode="manual", duration_minutes=1440)
+                record_api_usage(b_reads=1, b_writes=1, event_label="ap_comfort_solar_gf_reopen", state_dict=st)
+                if ok_b:
+                    st["comfort_solar_gf_paused"] = False
+                    st["comfort_last_bticino_refresh_utc"] = now_iso
+            else:
+                st["comfort_solar_gf_paused"] = False
+                st["comfort_last_bticino_refresh_utc"] = now_iso
+            bt_note = " · Grundfos riaperta (scarico puffer)"
+        elif not st.get("comfort_solar_gf_paused"):
+            bt_tampered = (comfort_uptime_s >= 300.0) and ((bt_sp_live is None) or (float(bt_sp_live) < force_temp - 0.5) or (gf_active == 0))
+            if bt_tampered or bt_due_renew:
+                if not dry_run:
+                    b_conn = BTicinoConnector()
+                    ok_b, _ = b_conn.set_thermostat_setpoint(temp=force_temp, mode="manual", duration_minutes=1440)
+                    record_api_usage(
+                        b_reads=1,
+                        b_writes=1,
+                        event_label="ap_comfort_bticino_reassert" if bt_tampered else "ap_comfort_bticino_renew",
+                        state_dict=st,
+                    )
+                    if ok_b:
+                        st["comfort_last_bticino_refresh_utc"] = now_iso
+                else:
+                    st["comfort_last_bticino_refresh_utc"] = now_iso
+                bt_note = " · Ripristinato relè Grundfos BTicino" if bt_tampered else " · Rinnovo 24h BTicino"
     else:
-        need_mode = (active_mode != "dhwAndHeating") and (prev_phase != "OVERHEAT_PAUSE" or t_in_f <= target_t + 0.8)
+        exiting_solar_gf = bool(st.get("comfort_solar_gf_paused")) or (
+            prev_phase == "OVERHEAT_PAUSE"
+            and ((gf_active == 0) or (bt_sp_live is not None and float(bt_sp_live) < force_temp - 0.5))
+        )
+        reopen_dt = _parse_iso(st.get("comfort_solar_gf_reopened_utc"))
+        waiting_gf_confirm = (reopen_dt is not None) and (gf_active != 1) and ((now_utc - reopen_dt).total_seconds() < 180.0)
+        hold_pdc_for_gf = False
+
+        if exiting_solar_gf:
+            if not dry_run:
+                b_conn = BTicinoConnector()
+                ok_b, _ = b_conn.set_thermostat_setpoint(temp=force_temp, mode="manual", duration_minutes=1440)
+                record_api_usage(b_reads=1, b_writes=1, event_label="ap_comfort_solar_gf_reopen", state_dict=st)
+                if ok_b:
+                    st["comfort_solar_gf_paused"] = False
+                    st["comfort_solar_gf_reopened_utc"] = now_iso
+                    st["comfort_last_bticino_refresh_utc"] = now_iso
+            else:
+                st["comfort_solar_gf_paused"] = False
+                st["comfort_solar_gf_reopened_utc"] = now_iso
+                st["comfort_last_bticino_refresh_utc"] = now_iso
+            hold_pdc_for_gf = True
+            bt_note = " · Riapro Grundfos (riavvio PdC al tick successivo)"
+        elif waiting_gf_confirm:
+            hold_pdc_for_gf = True
+            bt_note = " · Attesa conferma Grundfos ON"
+        else:
+            st["comfort_solar_gf_paused"] = False
+            st["comfort_solar_gf_reopened_utc"] = None
+            bt_tampered = (comfort_uptime_s >= 300.0) and ((bt_sp_live is None) or (float(bt_sp_live) < force_temp - 0.5) or (gf_active == 0))
+            if bt_tampered or bt_due_renew:
+                if not dry_run:
+                    b_conn = BTicinoConnector()
+                    ok_b, _ = b_conn.set_thermostat_setpoint(temp=force_temp, mode="manual", duration_minutes=1440)
+                    record_api_usage(
+                        b_reads=1,
+                        b_writes=1,
+                        event_label="ap_comfort_bticino_reassert" if bt_tampered else "ap_comfort_bticino_renew",
+                        state_dict=st,
+                    )
+                    if ok_b:
+                        st["comfort_last_bticino_refresh_utc"] = now_iso
+                else:
+                    st["comfort_last_bticino_refresh_utc"] = now_iso
+                bt_note = " · Ripristinato relè Grundfos BTicino" if bt_tampered else " · Rinnovo 24h BTicino"
+
+        need_mode = (active_mode != "dhwAndHeating") and (not hold_pdc_for_gf)
         need_sp = (live_norm is None or int(round(float(live_norm))) != sp_int) or (live_red is None or int(round(float(live_red))) != sp_int)
         need_dhw = (live_dhw is not None and int(round(float(live_dhw))) != effective_dhw_target)
         need_h24_sched = (not bool(st.get("comfort_schedule_24h_applied"))) and (prev_phase != "OVERHEAT_PAUSE")
@@ -1497,11 +1663,13 @@ def _run_comfort_home_tick(
     st["target_pdc_setpoint_c"] = sp_int
     st["calculated_curve_shift"] = desired_shift
 
+    pause_mode_lbl = "Solo ACS" if dhw_enabled else "Standby"
+    pause_gf_lbl = "Grundfos OFF" if st.get("comfort_solar_gf_paused") else "Scarico Puffer"
     phase_labels = {
         "PREHEAT_NORMAL": f"Rampa Efficiente — No Resistenza (LWT {desired_lwt:.1f}°C)",
         "APPROACH": f"Avvicinamento Dolce (LWT {desired_lwt:.1f}°C)",
         "MAINTAIN": f"Mantenimento Efficiente (LWT {desired_lwt:.1f}°C, Trim {trim_k:+d}K)",
-        "OVERHEAT_PAUSE": "Pausa Sovratemperatura",
+        "OVERHEAT_PAUSE": f"Pausa Solare (PdC {pause_mode_lbl} · {pause_gf_lbl})",
     }
     acs_tag = f"ACS ON {dhw_target}°C" if dhw_enabled else "ACS OFF (10°C)"
     auto_dhw_note = f" · ⏰ Acqua Calda avviata automaticamente ({dhw_target}°C)" if dhw_auto_triggered else ""
@@ -1667,7 +1835,7 @@ def _run_legionella_manager(
         st["legionella_postponed_until_night_date"] = None
         st["legionella_last_error"] = None
         st["legionella_max_temp_c"] = round(dhw_temp, 1)
-        if cur_status in ("running", "pending_immediate", "postponed_tonight"):
+        if cur_status in ("running", "pending_immediate", "postponed_tonight", "waiting_preheat"):
             st["legionella_status"] = "completed"
             st["legionella_started_utc"] = None
             st["legionella_last_rise_utc"] = None
@@ -1740,6 +1908,8 @@ def _run_legionella_manager(
             st["legionella_status"] = "idle"
             st["legionella_started_utc"] = None
             st["legionella_last_rise_utc"] = None
+        elif cur_status == "waiting_preheat":
+            st["legionella_status"] = "idle"
         return st
 
     # 4. Monitor active cycle & anti-stall / timeout guard
@@ -1809,12 +1979,18 @@ def _run_legionella_manager(
         st["dhw_idle_since_utc"] = None
 
     # Trigger 1: Immediate sanitization on first DHW heat-up after prolonged idle (>= idle_trigger_days)
+    # Guard (v42): wait until normal DHW charge reaches >= 44.0 C so PdC modulates low before L1 rod engages (< 6.0 kW Gewiss)
+    min_start_dhw = float(cfg.get("legionella_trigger1_min_dhw_c") if cfg.get("legionella_trigger1_min_dhw_c") is not None else 44.0)
     if (
         idle_days >= idle_trigger_days
         and needs_cycle
         and not is_postponed_waiting
         and st.get("legionella_last_attempt_date") != today_loc
     ):
+        if dhw_temp is not None and dhw_temp < min_start_dhw:
+            st["legionella_status"] = "waiting_preheat"
+            st["legionella_trigger_reason"] = "first_start_after_idle"
+            return st
         _start_onetime_charge("first_start_after_idle")
         return st
 

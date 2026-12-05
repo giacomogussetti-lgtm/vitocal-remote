@@ -133,7 +133,11 @@ function extractSynopticMetrics(d) {
         ? "BOOST ⚡"
         : (cPhaseRaw === "PREHEAT_NORMAL"
           ? "RAMPA ECO"
-          : (cPhaseRaw === "APPROACH" ? "AVVICIN." : (cPhaseRaw === "MAINTAIN" || cPhaseRaw === "STEADY" ? "REGIME" : cPhaseRaw)));
+          : (cPhaseRaw === "APPROACH"
+            ? "AVVICIN."
+            : (cPhaseRaw === "OVERHEAT_PAUSE"
+              ? "PAUSA SOLARE ☀️"
+              : (cPhaseRaw === "MAINTAIN" || cPhaseRaw === "STEADY" ? "REGIME" : cPhaseRaw))));
       targetRoomReal = (inNum != null && inNum >= cTarget - 0.2)
         ? `${cTarget.toFixed(1)} °C`
         : `→ ${cTarget.toFixed(1)} °C`;

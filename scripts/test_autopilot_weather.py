@@ -2611,7 +2611,8 @@ def test_54_conditional_legionella_manager_full_lifecycle(cfg_file: Path, st_fil
     assert otc_calls == [], f"Legionella must NEVER run in away_antifrost, got {otc_calls}"
     assert st_away["legionella_status"] == "idle"
 
-    # 3) First DHW startup after >= 5 days idle triggers immediately with temp2=60 & oneTimeCharge(True)
+    # 3) First DHW startup after >= 5 days idle:
+    #    3a) Wait in 'waiting_preheat' while tank is cold (< 44 C) to protect 6.0 kW Gewiss limit
     cfg_comf = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_dhw_enabled=True, comfort_target_temp_c=21.0, comfort_dhw_temp_c=47)
     st_pre_idle = {
         **autopilot.DEFAULT_STATE,
@@ -2632,7 +2633,13 @@ def test_54_conditional_legionella_manager_full_lifecycle(cfg_file: Path, st_fil
     with patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
          patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
          patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
-        st_first = autopilot._run_legionella_manager(cfg_comf, dict(st_pre_idle), s_dhw, now_utc, now_loc, dry_run=False)
+        st_wait = autopilot._run_legionella_manager(cfg_comf, dict(st_pre_idle), s_dhw, now_utc, now_loc, dry_run=False)
+        assert otc_calls == [], f"Must wait for preheat >= 44 C before starting oneTimeCharge, got {otc_calls}"
+        assert st_wait["legionella_status"] == "waiting_preheat"
+        assert st_wait["dhw_idle_since_utc"] == st_pre_idle["dhw_idle_since_utc"]
+
+        # 3b) Once tank reaches >= 44 C in heat-pump-only mode, triggers temp2=60 & oneTimeCharge(True)
+        st_first = autopilot._run_legionella_manager(cfg_comf, dict(st_wait), {**s_dhw, "dhw_storage_temp_c": 45.0}, now_utc, now_loc, dry_run=False)
     assert t2_calls == [60] and otc_calls == [True]
     assert st_first["legionella_status"] == "running" and st_first["legionella_trigger_reason"] == "first_start_after_idle"
 
@@ -2666,6 +2673,261 @@ def test_54_conditional_legionella_manager_full_lifecycle(cfg_file: Path, st_fil
             cfg_comf, st_post, {**s_dhw, "dhw_storage_temp_c": 46.0, "dhw_temp2_setpoint_c": 60.0}, t_night_utc, t_night_loc, dry_run=False
         )
     assert otc_calls == [True] and st_night_out["legionella_status"] == "running" and st_night_out["legionella_trigger_reason"] == "postponed_night"
+
+
+def test_55_comfort_approach_hysteresis_step_cap_and_fast_solar_bypass(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    tz = _rome_tz()
+    t0 = datetime(2026, 12, 5, 0, 45, tzinfo=tz).astimezone(timezone.utc)
+    cfg = dict(
+        autopilot.DEFAULT_CONFIG,
+        enabled=True,
+        mode="comfort_home",
+        comfort_target_temp_c=20.5,
+        comfort_dhw_enabled=True,
+        comfort_dhw_temp_c=47,
+        comfort_base_shift_k=-5,
+    )
+    autopilot.save_config(cfg)
+
+    # 1) Hysteresis on PREHEAT_NORMAL <-> APPROACH: already in APPROACH at 19.6 (gap=0.9) and 19.4 (gap=1.1 <= 1.2) stays in APPROACH
+    ph_hyst, _, _, _ = autopilot.compute_comfort_desired_shift(
+        t_in_c=19.4, target_temp_c=20.5, oat_c=3.0, cfg=cfg, current_shift=4, prev_phase="APPROACH"
+    )
+    assert ph_hyst == "APPROACH", f"Expected hysteresis to hold APPROACH at gap=1.1 C, got {ph_hyst}"
+
+    # 2) +/-1.2 K deadband inside APPROACH prevents 19.8 <-> 19.9 C noise from flipping Shift (+4 <-> +1)
+    curve_writes: list[int] = []
+
+    class DummyBT:
+        def set_thermostat_setpoint(self, **kw): return True, "OK"
+        def set_thermostat_mode(self, m): return True, "OK"
+
+    class DummyVi:
+        def connect(self): return None
+        def set_heating_curve(self, slope, shift): curve_writes.append(int(shift)); return True, "OK"
+        def set_normal_temperature(self, v): return True, "OK"
+        def set_reduced_temperature(self, v): return True, "OK"
+        def set_dhw_temperature(self, v): return True, "OK"
+        def set_mode(self, m): return True, "OK"
+        def set_heating_schedule_simple(self, **kw): return True, "OK"
+
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE,
+        "state": "COMFORT_ACTIVE",
+        "active_mode_profile": "comfort_home",
+        "comfort_started_utc": (t0 - timedelta(hours=8)).isoformat(),
+        "comfort_phase": "APPROACH",
+        "comfort_schedule_24h_applied": True,
+        "comfort_last_bticino_refresh_utc": t0.isoformat(),
+        "comfort_last_curve_write_utc": (t0 - timedelta(minutes=30)).isoformat(),
+        "comfort_last_shift_dir": -1,
+    })
+    s_base = {
+        **_sample(t0, t_in=19.9, oat=3.0, buf=38.9),
+        "pdc_supply_temp_c": 40.3, "pdc_return_temp_c": 37.2,
+        "indoor_setpoint_bticino_c": 26.0, "grundfos_pump_active": 1,
+        "compressor_active": 1, "compressor_phase": "heating", "active_mode": "dhwAndHeating",
+        "normal_setpoint_c": 20, "reduced_setpoint_c": 20, "dhw_setpoint_c": 47,
+        "heating_curve_shift": 4,
+    }
+    # 2a) At 19.9 C with comp_active=1 and BUF=38.9 C, anti-cutoff guard (BUF - 1.5 = 37.4 C) + -1 K step cap
+    #     prevents dropping straight to Shift +1 (34.8 C), allowing at most Shift +3 (36.8 -> blocked -> stays >=37.4)
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        autopilot.run_autopilot_tick(s_base, dry_run=False, now_utc_override=t0, weather_cache_file=wx_file)
+    assert all(sh >= 3 for sh in curve_writes), f"Must not drop >1K or below BUF-1.5K while compressor ON, got {curve_writes}"
+
+    # 2b) Flipping 19.9 -> 19.8 C just 5m later must NOT reverse upward (cooldown 35m + deadband)
+    curve_writes.clear()
+    t1 = t0 + timedelta(minutes=5)
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        autopilot.run_autopilot_tick({**s_base, "timestamp_utc": t1.isoformat(), "indoor_temp_bticino_c": 19.8, "heating_curve_shift": 3}, dry_run=False, now_utc_override=t1, weather_cache_file=wx_file)
+    assert curve_writes == [], f"Expected zero ping-pong on 0.1 C sensor jitter, got {curve_writes}"
+
+    # 3) Fast solar rise (09:20 scenario: comp OFF, T_in=20.2 C rising fast) bypasses cooldown and drops Shift immediately
+    curve_writes.clear()
+    t_sun = datetime(2026, 12, 5, 8, 20, tzinfo=tz).astimezone(timezone.utc)  # 09:20 CET
+    autopilot.save_state({
+        **autopilot.load_state(),
+        "comfort_phase": "APPROACH",
+        "comfort_last_curve_write_utc": (t_sun - timedelta(minutes=5)).isoformat(),
+        "comfort_last_off_utc": (t_sun - timedelta(minutes=10)).isoformat(),
+    })
+    s_sun = {
+        **s_base,
+        "timestamp_utc": t_sun.isoformat(),
+        "external_temp_c": 4.0,
+        "indoor_temp_bticino_c": 20.2,
+        "buffer_temp_c": 33.7,
+        "pdc_supply_temp_c": 37.0,
+        "compressor_active": 0,
+        "compressor_phase": "off",
+        "heating_curve_shift": 2,
+    }
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        autopilot.run_autopilot_tick(s_sun, dry_run=False, now_utc_override=t_sun, weather_cache_file=wx_file)
+    assert len(curve_writes) == 1 and curve_writes[0] < 2, f"Fast solar rise with comp OFF must bypass cooldown to prevent short-cycle, got {curve_writes}"
+
+
+def test_56_comfort_solar_pause_dhw_mode_grundfos_off_and_1tick_preopen(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    tz = _rome_tz()
+    t0 = datetime(2026, 12, 5, 10, 20, tzinfo=tz).astimezone(timezone.utc)
+    cfg = dict(
+        autopilot.DEFAULT_CONFIG,
+        enabled=True,
+        mode="comfort_home",
+        comfort_target_temp_c=20.5,
+        comfort_dhw_enabled=True,
+        comfort_dhw_temp_c=47,
+        comfort_base_shift_k=-5,
+        comfort_solar_pause_enabled=True,
+        comfort_solar_pause_delta_c=0.6,
+        comfort_solar_pause_exit_delta_c=0.1,
+        comfort_solar_pause_min_minutes=30,
+        comfort_solar_gf_stop_delta_k=2.5,
+    )
+    autopilot.save_config(cfg)
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE,
+        "state": "COMFORT_ACTIVE",
+        "active_mode_profile": "comfort_home",
+        "comfort_started_utc": (t0 - timedelta(hours=18)).isoformat(),
+        "comfort_phase": "MAINTAIN",
+        "comfort_trim_k": -1,
+        "comfort_last_trim_utc": (t0 - timedelta(minutes=10)).isoformat(),
+        "comfort_schedule_24h_applied": True,
+        "comfort_last_bticino_refresh_utc": t0.isoformat(),
+        "comfort_last_curve_write_utc": (t0 - timedelta(minutes=60)).isoformat(),
+    })
+
+    vi_modes: list[str] = []
+    bt_ops: list[tuple[str, Any]] = []
+
+    class DummyBT:
+        def set_thermostat_mode(self, mode): bt_ops.append(("mode", mode)); return True, "OK"
+        def set_thermostat_setpoint(self, **kw): bt_ops.append(("sp", kw.get("temp"))); return True, "OK"
+
+    class DummyVi:
+        def connect(self): return None
+        def set_mode(self, m): vi_modes.append(m); return True, "OK"
+        def set_dhw_temperature(self, v): return True, "OK"
+        def set_heating_curve(self, **kw): return True, "OK"
+        def set_normal_temperature(self, v): return True, "OK"
+        def set_reduced_temperature(self, v): return True, "OK"
+        def set_heating_schedule_simple(self, **kw): return True, "OK"
+
+    # 1) Enter Solar Pause at T_in = 21.1 C (target 20.5 + 0.6) while BUF = 28.1 C (> 21.1 + 2.5):
+    #    PdC must switch to 'dhw' (NOT 'standby'), Grundfos stays ON to drain warm puffer!
+    s_enter = {
+        **_sample(t0, t_in=21.1, oat=4.5, buf=28.1),
+        "indoor_setpoint_bticino_c": 26.0, "grundfos_pump_active": 1,
+        "compressor_active": 0, "compressor_phase": "off", "active_mode": "dhwAndHeating",
+        "normal_setpoint_c": 20, "reduced_setpoint_c": 20, "dhw_setpoint_c": 47, "heating_curve_shift": -6,
+    }
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        r1 = autopilot.run_autopilot_tick(s_enter, dry_run=False, now_utc_override=t0, weather_cache_file=wx_file)
+    assert r1["comfort_phase"] == "OVERHEAT_PAUSE"
+    assert vi_modes == ["dhw"], f"Solar pause with DHW ON must switch PdC to 'dhw', got {vi_modes}"
+    assert bt_ops == [] and r1["comfort_solar_gf_paused"] is False
+
+    # 2) Later at t0 + 25m: active_mode=='dhw', BUF=23.2 C (<= 21.1 + 2.5): Grundfos turns OFF ('hg') & auto-trim stays frozen
+    vi_modes.clear()
+    bt_ops.clear()
+    t2 = t0 + timedelta(minutes=25)
+    autopilot.save_state({**r1, "comfort_last_trim_utc": (t2 - timedelta(hours=4)).isoformat()})
+    s_drain = {
+        **s_enter,
+        "timestamp_utc": t2.isoformat(),
+        "indoor_temp_bticino_c": 21.2,
+        "buffer_temp_c": 23.2,
+        "active_mode": "dhw",
+    }
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        r2 = autopilot.run_autopilot_tick(s_drain, dry_run=False, now_utc_override=t2, weather_cache_file=wx_file)
+    assert bt_ops == [("mode", "hg")], f"Drained puffer in Solar Pause must stop Grundfos ('hg'), got {bt_ops}"
+    assert r2["comfort_solar_gf_paused"] is True
+    assert r2["comfort_trim_k"] == -1, "Auto-trim must stay frozen while inside OVERHEAT_PAUSE"
+
+    # 3) Min-pause hysteresis: at t0 + 28m (< 30m) and T_in=20.6 C (> 20.4), stays in OVERHEAT_PAUSE
+    bt_ops.clear()
+    t3 = t0 + timedelta(minutes=28)
+    s_hold = {**s_drain, "timestamp_utc": t3.isoformat(), "indoor_temp_bticino_c": 20.6, "indoor_setpoint_bticino_c": 7.0, "grundfos_pump_active": 0}
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        r3 = autopilot.run_autopilot_tick(s_hold, dry_run=False, now_utc_override=t3, weather_cache_file=wx_file)
+    assert r3["comfort_phase"] == "OVERHEAT_PAUSE" and vi_modes == []
+
+    # 4) Exit at t0 + 40m (T_in = 20.6 <= target + 0.1 and >= 30m):
+    #    Tick 1 MUST re-open Grundfos FIRST and HOLD PdC in 'dhw' (zero dhwAndHeating call!)
+    bt_ops.clear()
+    vi_modes.clear()
+    t4 = t0 + timedelta(minutes=40)
+    s_exit1 = {**s_hold, "timestamp_utc": t4.isoformat()}
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        r4 = autopilot.run_autopilot_tick(s_exit1, dry_run=False, now_utc_override=t4, weather_cache_file=wx_file)
+    assert r4["comfort_phase"] == "MAINTAIN"
+    assert bt_ops == [("sp", 26.0)], f"Exit Tick 1 must pre-open Grundfos, got {bt_ops}"
+    assert vi_modes == [], f"Exit Tick 1 must hold PdC mode before Grundfos is ON, got {vi_modes}"
+
+    # 5) Tick 2 (t4 + 5m, gf_active == 1): now switches PdC back to 'dhwAndHeating'
+    bt_ops.clear()
+    vi_modes.clear()
+    t5 = t4 + timedelta(minutes=5)
+    s_exit2 = {**s_exit1, "timestamp_utc": t5.isoformat(), "indoor_setpoint_bticino_c": 26.0, "grundfos_pump_active": 1}
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        r5 = autopilot.run_autopilot_tick(s_exit2, dry_run=False, now_utc_override=t5, weather_cache_file=wx_file)
+    assert vi_modes == ["dhwAndHeating"], f"Exit Tick 2 with Grundfos ON must restore dhwAndHeating, got {vi_modes}"
+    assert r5["comfort_solar_gf_paused"] is False
+
+
+def test_57_legionella_postpone_from_waiting_preheat_and_v42_config_validation(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    from scripts import cloud_commander
+    otc_calls: list[bool] = []
+
+    class DummyVi:
+        def connect(self): return None
+        def set_dhw_onetime_charge(self, active): otc_calls.append(bool(active)); return True, "OK"
+
+    class DummyBT:
+        pass
+
+    autopilot.save_config(dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_dhw_enabled=True, legionella_night_hour=4))
+    autopilot.save_state({**autopilot.DEFAULT_STATE, "state": "COMFORT_ACTIVE", "legionella_status": "waiting_preheat"})
+
+    with patch.object(cloud_commander, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(cloud_commander, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(cloud_commander, "log_sample", return_value=True), \
+         patch.object(cloud_commander.time, "sleep", return_value=None):
+        res = cloud_commander.execute_command("legionella_postpone_night", {}, write_receipt_file=False)
+    assert res["success"] is True and otc_calls == []
+    assert autopilot.load_state()["legionella_status"] == "postponed_tonight"
+
+    clean = cloud_commander._validate_autopilot_params({
+        "comfort_solar_pause_enabled": True,
+        "comfort_solar_pause_delta_c": 0.7,
+        "comfort_solar_gf_stop_delta_k": 3.0,
+        "legionella_night_hour": 3,
+        "legionella_trigger1_min_dhw_c": 45.0,
+    })
+    assert clean["comfort_solar_pause_enabled"] is True
+    assert clean["comfort_solar_pause_delta_c"] == 0.7
+    assert clean["comfort_solar_gf_stop_delta_k"] == 3.0
+    assert clean["legionella_night_hour"] == 3
+    assert clean["legionella_trigger1_min_dhw_c"] == 45.0
 
 
 def main() -> int:
@@ -2726,7 +2988,10 @@ def main() -> int:
         ("51. Ripresa Comfort dopo pausa manuale: usa T live & preserva ancora start", test_51_comfort_brief_manual_pause_resumes_from_live_tin),
         ("52. Defrost v2 cattura defrost nascosti (21:31) & zero falsi in carica ACS", test_52_defrost_v2_hidden_events_and_zero_dhw_false_positives),
         ("53. Rilevamento recupero olio (OIL_PEAK) esclusi gli spunti da defrost", test_53_oil_recovery_detection_without_false_positives),
-        ("54. Antilegionella condizionale 60C: passiva, mai away, idle 5gg, stallo 45m, 04:00", test_54_conditional_legionella_manager_full_lifecycle),
+        ("54. Antilegionella condizionale 60C: passiva, mai away, guard 44C, stallo 45m, 04:00", test_54_conditional_legionella_manager_full_lifecycle),
+        ("55. Fix APPROACH v42: isteresi, deadband +/-1.2K, cap -1K & bypass solare rapido", test_55_comfort_approach_hysteresis_step_cap_and_fast_solar_bypass),
+        ("56. Pausa Solare v42: PdC in dhw, Grundfos OFF a puffer scarico & pre-apertura 1 tick", test_56_comfort_solar_pause_dhw_mode_grundfos_off_and_1tick_preopen),
+        ("57. Postpone da waiting_preheat & validazione parametri v42", test_57_legionella_postpone_from_waiting_preheat_and_v42_config_validation),
     ]
     for title, fn in cases:
         _run_case(title, fn)

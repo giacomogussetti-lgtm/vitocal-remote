@@ -1,6 +1,6 @@
 # REGISTRO STATO DI PROGETTO E CHANGELOG
 **Progetto**: Gestionale Unificato Viessmann Vitocal 111-S + BTicino Smarther (Abitazione Climatica Montana - Zona E)  
-**Ultimo aggiornamento**: 04 Dicembre 2026  
+**Ultimo aggiornamento**: 05 Dicembre 2026  
 **Autore / Assistente**: Antigravity AI & Giacomo  
 
 ---
@@ -406,3 +406,13 @@
   - `web/js/commands.js`: aggiunto helper `isLiveDefrostActive(s, st)`, corretto `s.supply_temp_c` → `s.pdc_supply_temp_c`, rimossa parola `"caldaia"` ovunque (`"PdC"` / `"pompa di calore (PdC)"`), wrappati in `try/catch` sia il blocco `#homeLivePhaseCard` / `#homeLegionellaAlertBanner` di `renderHomeTab()` sia il click handler.
   - `web/index.html` & `web/sw.js`: rimosso emoji verde ridondante dal placeholder `#homeLivePhaseText` e riallineati **tutti** gli asset (incluso header `logo-app-192.png`) a `?v=41` / `vitocal-remote-v41`.
   - **Prevenzione Regressioni (`scripts/check_web_js.py` + `scripts/prepare_github_export.py`)**: nuovo audit automatico pre-deploy su sintassi/delimitatori JS, arity chiamate `window.*`, presenza chiavi `HELP_CATALOG`, assenza `"caldaia"`, campi telemetria validi (`pdc_supply_temp_c` / `pdc_return_temp_c`) e sync 1:1 `?v=XX` ↔ `CACHE_NAME`.
+
+### H. Completato (`05/12/2026`, `vitocal-remote-v42`) — Audit Notturno `04→05/12`, Diagnosi Antilegionella (`6040=0 / 6008=50 / 600D=8..10`), Fix `APPROACH`, Pausa Solare (`dhw` + Grundfos OFF/Pre-Open) & Guardia `6 kW`
+- **Audit Notturno `04/12 22:00 → 05/12 11:10` & Diagnosi Hardware WO1C (Manuale p. 49, 227–231)**:
+  - **Stallo Antilegionella `04:01–06:01`**: bloccata a `55.3 °C` (`Mod 29–33%`, `LWT 56.1–57.1 °C`, `P_hg 34–35 bar`, `R1 = +0 s`) per `49m` fino al taglio anti-stallo `v40`. Causa reale verificata sul manuale: con `6040 = 1`, `6008` e `600D` sono disattivati e la resistenza parte solo se `LWT` tocca i `60 °C` di stacco compressore (irraggiungibili perché la `111.A16` R410A si auto-limita al `30%` prima). Verificata anche la scala esatta di **`600D = K/h` interi** (`30 = 30 K/h` a p. 228 e riscontro empirico `04/12 15:25`) e logica **`AND(6008, 600D)`** con `6040 = 0`. Parametri impostati dall'utente in box il `05/12`: **`6040 = 0`, `6008 = 50` (5.0 K), `600D = 8..10` (K/h)**.
+  - **Ping-Pong & Micro-Cicli `APPROACH`**: banda `0.3–0.8 °C` troppo stretta su salto `11 K` (`39.5 → 28.5 °C`), causando 3 stacchi ON/OFF notturni (`01:10`, `02:31`, `09:05`) e riaccensione da 6 minuti alle `09:23`.
+- **Nuove Funzionalità `v42` (`57/57` test PASS, `check_web_js.py` 100%, Service Worker `vitocal-remote-v42`)**:
+  - **Fix `APPROACH` Anti-ON/OFF (`scripts/autopilot.py`)**: banda allargata `0.3–1.0 °C` (isteresi uscita `1.2 °C`), deadband `±1.2 K` su `Shift`, passo max `±1 K` con guardia `BUF - 1.5 K` a compressore ON, e bypass rapido discesa su risalita solare (`slope ≥ 0.40 °C/h` o compressore OFF vicino a target).
+  - **Pausa Solare Coordinata (`OVERHEAT_PAUSE`, `scripts/autopilot.py`, `data/autopilot_config.json`)**: ingresso a `T_in ≥ target + 0.6 °C`, uscita a `≤ target + 0.1 °C` (min `30m`), commuta PdC in **`dhw`** (o `standby` se ACS OFF) lasciando accesa la Grundfos solo finché scarica il puffer caldo (`BUF > T_in + 2.5 °C`); appena il puffer è scarico spegne anche la Grundfos (`hg`, zero dispersione nel box freddo e `-25 W`); alla ripartenza riapre la Grundfos **1 tick prima** di rimettere la PdC in `dhwAndHeating`.
+  - **Guardia Trigger 1 Antilegionella & Fix `timedelta` (`scripts/autopilot.py`, `scripts/cloud_commander.py`)**: su Trigger 1 (dopo fermo ≥ 5 gg) attende `waiting_preheat` finché il bollitore raggiunge `≥ 44.0 °C` in sola PdC prima di lanciare `oneTimeCharge(60 °C)`, evitando che PdC `88%` + `L1` superi i `6.0 kW` Gewiss; aggiunto inoltre `timedelta` mancante in `cloud_commander.py` e supporto `postpone` da `waiting_preheat`.
+  - **PWA `v42` (`web/index.html`, `web/js/commands.js`, `web/js/synoptic.js`, `web/js/help.js`, `web/sw.js`)**: nuovi controlli tunabili Pausa Solare + aiuto `(i)`, stato `PAUSA SOLARE ☀️` / `⏳ In attesa bollitore ≥ 44 °C` su Sinottico e Home, bottone rinvio notturno dinamico sull'ora scelta (`legionella_night_hour`), asset `?v=42` / `vitocal-remote-v42`.

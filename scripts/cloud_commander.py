@@ -10,7 +10,7 @@ import logging
 import os
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -387,6 +387,10 @@ def _validate_autopilot_params(params: dict[str, Any], force_enable: bool = Fals
         "comfort_base_shift_k": (-10, 5, int),
         "comfort_trim_cooldown_minutes": (60, 480, int),
         "comfort_bticino_force_on_temp_c": (22.0, 30.0, float),
+        "comfort_solar_pause_delta_c": (0.2, 2.5, float),
+        "comfort_solar_pause_exit_delta_c": (-0.3, 1.5, float),
+        "comfort_solar_pause_min_minutes": (10, 180, int),
+        "comfort_solar_gf_stop_delta_k": (0.5, 8.0, float),
         "cron_comfort_startup_minutes": (1, 15, int),
         "comfort_startup_hours": (1, 12, int),
         "cron_comfort_steady_minutes": (2, 30, int),
@@ -395,6 +399,7 @@ def _validate_autopilot_params(params: dict[str, Any], force_enable: bool = Fals
         "legionella_night_hour": (0, 23, int),
         "legionella_interval_days": (3, 30, int),
         "legionella_idle_days_trigger": (1, 30, int),
+        "legionella_trigger1_min_dhw_c": (30.0, 52.0, float),
         "defrost_clean_finish_min_age_min": (20, 42, int),
         "defrost_clean_finish_max_wait_min": (5, 30, int),
         "defrost_clean_finish_oat_max_c": (0.0, 8.0, float),
@@ -419,6 +424,7 @@ def _validate_autopilot_params(params: dict[str, Any], force_enable: bool = Fals
         "predictive_prearm_enabled",
         "weather_defer_enabled",
         "comfort_dhw_enabled",
+        "comfort_solar_pause_enabled",
         "legionella_enabled",
         "defrost_clean_finish_enabled",
     ):
@@ -840,6 +846,9 @@ def execute_command(
             st["comfort_last_trim_utc"] = None
             st["comfort_last_defrost_utc"] = None
             st["comfort_last_shift_dir"] = 0
+            st["comfort_solar_pause_since_utc"] = None
+            st["comfort_solar_gf_paused"] = False
+            st["comfort_solar_gf_reopened_utc"] = None
             st["comfort_schedule_24h_applied"] = False
             st["last_defrost_ended_utc"] = None
             st["clean_finish_started_utc"] = None
@@ -963,6 +972,9 @@ def execute_command(
             st["comfort_last_trim_utc"] = None
             st["comfort_last_defrost_utc"] = None
             st["comfort_last_shift_dir"] = 0
+            st["comfort_solar_pause_since_utc"] = None
+            st["comfort_solar_gf_paused"] = False
+            st["comfort_solar_gf_reopened_utc"] = None
             st["comfort_schedule_24h_applied"] = False
             st["comfort_last_curve_write_utc"] = now_iso
             st["comfort_last_bticino_refresh_utc"] = now_iso
@@ -1080,6 +1092,9 @@ def execute_command(
                 st["comfort_trim_k"] = trim_k
                 st["comfort_last_curve_write_utc"] = now_iso
                 st["comfort_last_shift_dir"] = 0
+                st["comfort_solar_pause_since_utc"] = None
+                st["comfort_solar_gf_paused"] = False
+                st["comfort_solar_gf_reopened_utc"] = None
                 st["comfort_last_bticino_refresh_utc"] = now_iso
                 st["comfort_target_lwt_c"] = desired_lwt
                 st["comfort_applied_sp_c"] = sp_int
@@ -1155,6 +1170,9 @@ def execute_command(
             st["comfort_trim_k"] = 0
             st["comfort_last_defrost_utc"] = None
             st["comfort_last_shift_dir"] = 0
+            st["comfort_solar_pause_since_utc"] = None
+            st["comfort_solar_gf_paused"] = False
+            st["comfort_solar_gf_reopened_utc"] = None
             st["last_action_utc"] = now_iso
             st["last_action_reason"] = f"☀️ Estate Solo Acqua Calda ATTIVATA (ACS {dhw_t}°C, riscaldamento spento)."
             summer_cron = int(saved_cfg.get("cron_summer_minutes") or 15)
@@ -1220,8 +1238,11 @@ def execute_command(
             from scripts.autopilot import load_config, load_state, save_state, record_api_usage, _get_rome_tz
             cfg = load_config()
             st = load_state()
-            ok_d, msg_d = v_conn.set_dhw_onetime_charge(False)
-            v_writes += 1
+            if str(st.get("legionella_status") or "") == "waiting_preheat":
+                ok_d, msg_d = True, "Antilegionella in coda rimandata a stanotte."
+            else:
+                ok_d, msg_d = v_conn.set_dhw_onetime_charge(False)
+                v_writes += 1
             now_utc = datetime.now(timezone.utc)
             now_loc = now_utc.astimezone(_get_rome_tz())
             night_h = int(cfg.get("legionella_night_hour") if cfg.get("legionella_night_hour") is not None else 4) % 24

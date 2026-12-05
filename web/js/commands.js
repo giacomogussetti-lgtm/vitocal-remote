@@ -1212,6 +1212,9 @@ function readAutopilotFormValues() {
     comfort_base_shift_k: clampInt(document.getElementById("apComfortBaseShift")?.value, -10, 5, -5),
     comfort_trim_cooldown_minutes: clampInt(document.getElementById("apComfortTrimCooldown")?.value, 60, 480, 180),
     comfort_bticino_force_on_temp_c: parseFloat(document.getElementById("apComfortBticinoForce")?.value || "26.0"),
+    comfort_solar_pause_enabled: Boolean(document.getElementById("apSolarPauseEnabled")?.checked ?? true),
+    comfort_solar_pause_delta_c: parseFloat(document.getElementById("apSolarPauseDeltaC")?.value || "0.6"),
+    comfort_solar_gf_stop_delta_k: parseFloat(document.getElementById("apSolarGfStopDeltaK")?.value || "2.5"),
     legionella_enabled: Boolean(document.getElementById("apLegionellaEnabled")?.checked ?? true),
     legionella_night_hour: clampInt(document.getElementById("apLegionellaNightHour")?.value, 0, 23, 4),
     legionella_interval_days: clampInt(document.getElementById("apLegionellaIntervalDays")?.value, 3, 30, 7),
@@ -1471,7 +1474,7 @@ function renderAutopilotUI(cfg, st) {
       const cD = cfg.comfort_dhw_temp_c != null ? Math.round(Number(cfg.comfort_dhw_temp_c)) : 45;
       const dTag = cfg.comfort_dhw_enabled ? `ACS ${cD}°C` : "ACS OFF";
       const phRaw = String(st.comfort_phase || stateCode);
-      const phMap = { PREHEAT_NORMAL: "Rampa Piena", APPROACH: "Avvicin.", MAINTAIN: "Regime" };
+      const phMap = { PREHEAT_NORMAL: "Rampa Piena", APPROACH: "Avvicin.", MAINTAIN: "Regime", OVERHEAT_PAUSE: "Pausa Solare" };
       const phTag = phMap[phRaw] || phRaw;
       synText.textContent = `🔥 COMFORT CASA H24 ATTIVO (Target ${cT}°C · ${dTag} · ${phTag})`;
     } else if (cfgMode === "summer_dhw") {
@@ -1516,6 +1519,8 @@ function renderAutopilotUI(cfg, st) {
       apComfortBaseShift: cfg.comfort_base_shift_k,
       apComfortTrimCooldown: cfg.comfort_trim_cooldown_minutes,
       apComfortBticinoForce: cfg.comfort_bticino_force_on_temp_c,
+      apSolarPauseDeltaC: cfg.comfort_solar_pause_delta_c != null ? cfg.comfort_solar_pause_delta_c : 0.6,
+      apSolarGfStopDeltaK: cfg.comfort_solar_gf_stop_delta_k != null ? cfg.comfort_solar_gf_stop_delta_k : 2.5,
       apLegionellaNightHour: cfg.legionella_night_hour != null ? cfg.legionella_night_hour : 4,
       apLegionellaIntervalDays: cfg.legionella_interval_days != null ? cfg.legionella_interval_days : 7,
       apLegionellaIdleDays: cfg.legionella_idle_days_trigger != null ? cfg.legionella_idle_days_trigger : 5,
@@ -1561,6 +1566,8 @@ function renderAutopilotUI(cfg, st) {
     if (chkWdf && cfg.weather_defer_enabled != null) chkWdf.checked = Boolean(cfg.weather_defer_enabled);
     const chkCf = document.getElementById("apDefrostCleanFinishEnabled");
     if (chkCf && cfg.defrost_clean_finish_enabled != null) chkCf.checked = Boolean(cfg.defrost_clean_finish_enabled);
+    const chkSolarPause = document.getElementById("apSolarPauseEnabled");
+    if (chkSolarPause) chkSolarPause.checked = cfg.comfort_solar_pause_enabled !== false;
     const chkLeg = document.getElementById("apLegionellaEnabled");
     if (chkLeg) chkLeg.checked = cfg.legionella_enabled !== false;
     updateCronQuotaPreview();
@@ -1574,6 +1581,7 @@ function renderAutopilotUI(cfg, st) {
       : "mai rilevato ≥59°C";
     const mapLbl = {
       idle: "Pronta (solo a casa abitata)",
+      waiting_preheat: "⏳ In attesa bollitore ≥ 44 °C (sicurezza 6 kW)",
       running: "🦠 In corso (target 60 °C)",
       postponed_tonight: `🌙 Rimandata alle ${String(cfg.legionella_night_hour ?? 4).padStart(2, "0")}:00`,
       completed: "✅ Completata",
@@ -3025,6 +3033,24 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
   if (mode === "comfort_home") {
     const cT = cfg.comfort_target_temp_c != null ? Number(cfg.comfort_target_temp_c) : 21.0;
     const cPh = String((st && st.comfort_phase) || "MAINTAIN");
+    if (cPh === "OVERHEAT_PAUSE") {
+      const dhwTag = cfg.comfort_dhw_enabled ? "acqua calda sempre attiva" : "riscaldamento in pausa";
+      const txt = gfOn
+        ? `☀️ Pausa solare: scarica il puffer caldo (${tInTxt} / ${cT.toFixed(1)} °C)`
+        : `☀️ Pausa solare attiva (${tInTxt} / ${cT.toFixed(1)} °C · ${dhwTag})`;
+      return {
+        cls: "is-idle",
+        shortText: txt,
+        helpEntry: {
+          title: "☀️ Pausa Solare Attiva",
+          what: `Il sole o gli apporti interni hanno già portato la casa a ${tInTxt} (sopra l'obiettivo ${cT.toFixed(1)} °C). La pompa di calore ha messo in pausa i pavimenti.`,
+          impact: gfOn
+            ? "Il circolatore sta trasferendo l'ultimo calore dal serbatoio tecnico al pavimento e poi si spegnerà per risparmiare anche i 25 W elettrici."
+            : "Sia la pompa di calore sui pavimenti che il circolatore sono a riposo (zero sprechi elettrici). L'acqua calda sanitaria resta attiva se abilitata.",
+          tip: "Appena la stanza scende di nuovo vicino al target, riapre prima il circolatore e poi riparte in automatico.",
+        },
+      };
+    }
     if (compOn || gfOn) {
       const lbl = cPh === "APPROACH"
         ? `🏠 Quasi in temperatura (${tInTxt} → ${cT.toFixed(1)} °C)`
@@ -3325,12 +3351,20 @@ function renderHomeTab() {
       const legSt = String(st.legionella_status || "idle");
       const legReason = String(st.legionella_trigger_reason || "");
       const nightH = String(cfg.legionella_night_hour != null ? cfg.legionella_night_hour : 4).padStart(2, "0");
+      if (legPostponeBtn) {
+        legPostponeBtn.textContent = `🌙 Rimanda a stanotte (${nightH}:00)`;
+      }
       if (legSt === "running") {
         legBanner.style.display = "flex";
         const dhwC = (s && s.dhw_storage_temp_c != null) ? `${Math.round(Number(s.dhw_storage_temp_c))} °C` : "--";
         legMsg.textContent = legReason === "first_start_after_idle"
           ? `🦠 Primo avvio acqua calda dopo fermo prolungato: ciclo Antilegionella (60 °C) in corso (ora ${dhwC}).`
           : `🦠 Ciclo Antilegionella (60 °C) in corso per sanificare l'acqua (ora ${dhwC}).`;
+        if (legPostponeBtn) legPostponeBtn.style.display = "inline-flex";
+      } else if (legSt === "waiting_preheat") {
+        legBanner.style.display = "flex";
+        const dhwC = (s && s.dhw_storage_temp_c != null) ? `${Math.round(Number(s.dhw_storage_temp_c))} °C` : "--";
+        legMsg.textContent = `⏳ Antilegionella in coda dopo fermo lungo: attende che l'acqua superi 44 °C in sola PdC (ora ${dhwC}) per non superare i 6 kW.`;
         if (legPostponeBtn) legPostponeBtn.style.display = "inline-flex";
       } else if (legSt === "postponed_tonight") {
         legBanner.style.display = "flex";

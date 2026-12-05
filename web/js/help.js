@@ -20,8 +20,14 @@ const HELP_CATALOG = {
   ap_legionella: {
     title: "🦠 Antilegionella Automatica (60 °C)",
     what: "Porta il bollitore dell'acqua calda a 60 °C per eliminare i batteri Legionella, SOLO quando la casa è abitata e l'acqua calda è accesa (mai a casa vuota).",
-    impact: "Dopo un lungo fermo (≥ 5 giorni), parte subito alla prima accensione dell'acqua calda per avere subito la doccia sicura (con possibilità di rimandare a stanotte se usate induzione o forno). In mantenimento ripete 1 volta a settimana alle 04:00 di notte.",
-    tip: "La resistenza elettrica da ~3 kW interviene solo nel tratto finale (55–60 °C) a compressore spento."
+    impact: "Dopo un lungo fermo (≥ 5 giorni), attende prima che il bollitore raggiunga ≥ 44 °C in sola PdC e poi lancia la sanificazione a 60 °C (così PdC modulata + resistenza su L1 restano sotto i 6,0 kW del contatore; puoi sempre rimandarla all'ora notturna configurata). In mantenimento ripete 1 volta a settimana all'ora scelta (default 04:00).",
+    tip: "Con 6040=0, 6008=50 e 600D=8–10, la resistenza elettrica da ~3 kW interviene solo sopra ~52–54 °C per chiudere i 60 °C senza toccare le docce normali."
+  },
+  ap_solar_pause: {
+    title: "☀️ Pausa Solare Automatica (Zero ON/OFF & Stop Grundfos)",
+    what: "Quando il sole o altri apporti portano la casa sopra il target (default +0.6 °C), mette i pavimenti in pausa passando la PdC in modalità Solo ACS (o Standby se l'acqua calda è spenta).",
+    impact: "Una volta che il puffer nel box freddo si è scaricato (BUF ≤ T_casa + 2.5 °C), spegne anche il circolatore Grundfos per risparmiare i 25 W elettrici ed evitare di disperdere calore verso il garage. Quando la casa ridiscende vicino al target, riapre la Grundfos 1 ciclo prima di riavviare la PdC.",
+    tip: "Evita i cicli brevi ON/OFF nelle ore soleggiate quando il fabbisogno è inferiore alla potenza minima della pompa di calore."
   },
   home_comfort_dhw: {
     title: "🚿 Acqua Calda (Docce & Sanitari)",
