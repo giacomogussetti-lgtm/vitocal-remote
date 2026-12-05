@@ -1862,7 +1862,7 @@
     "frost_penalty_scale": 1.32,
     "tin_proj_samples_matched": 43,
     "tin_projection_mae_c": 0.1,
-    "calibrated_utc": "2026-12-05T04:33:29.673924+00:00"
+    "calibrated_utc": "2026-12-05T04:36:33.909859+00:00"
   },
   "calibration_history": [
     {
@@ -4420,7 +4420,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "05/12 05:33",
+    "evaluated_local": "05/12 05:36",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -4431,7 +4431,7 @@
     "next_target_day": "today",
     "remaining_window_min": 0,
     "next_hour_cop_net": 4.59,
-    "next_hour_label": "Oggi 05:00",
+    "next_hour_label": "Oggi 06:00",
     "today_window": {
       "start_hhmm": "11:00",
       "end_hhmm": "16:00",
