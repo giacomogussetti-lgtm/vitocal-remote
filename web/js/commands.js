@@ -2734,6 +2734,11 @@ function initHomeTabUI() {
     }
   });
 
+  document.getElementById("homeEnergyQuickCard")?.addEventListener("click", () => {
+    const navBtn = document.querySelector('.nav-item[data-tab="tab-analytics"]');
+    if (navBtn) navBtn.click();
+  });
+
   document.getElementById("btnCloseHomeResult")?.addEventListener("click", () => {
     const b = document.getElementById("homeResultBanner");
     if (b) b.style.display = "none";
@@ -2966,27 +2971,67 @@ function isLiveDefrostActive(s, st) {
   }
 }
 
+function buildParentLiveStats(s, compOn, gfOn) {
+  let pElecKw = 0.0;
+  if (s && typeof window.estimateSamplePower === "function") {
+    const pwr = window.estimateSamplePower(s);
+    if (pwr && typeof pwr.pElecKw === "number") pElecKw = pwr.pElecKw;
+  } else if (compOn) {
+    const mod = Number((s && s.compressor_modulation_percent) || 45);
+    pElecKw = 0.1 + 2.8 * (mod / 100.0);
+  } else if (gfOn) {
+    pElecKw = 0.05;
+  }
+  const kwTxt = !compOn
+    ? (gfOn ? "0.05 kW (quasi zero)" : "0.0 kW")
+    : `${pElecKw.toFixed(2)} kW`;
+
+  const rawWater = (s && s.buffer_temp_c != null)
+    ? Number(s.buffer_temp_c)
+    : ((s && s.pdc_supply_temp_c != null) ? Number(s.pdc_supply_temp_c) : null);
+  const waterTxt = rawWater != null ? `${rawWater.toFixed(1)} °C` : "-- °C";
+  const circTxt = gfOn ? "In circolo" : "Ferma";
+
+  return [
+    { icon: "⚡", label: "Consumo ora", value: kwTxt, tone: compOn ? "warm" : "good" },
+    { icon: "🌡️", label: "Acqua pavimenti", value: waterTxt, tone: (rawWater != null && rawWater >= 26) ? "warm" : "cool" },
+    { icon: "🔄", label: "Pompa pavimenti", value: circTxt, tone: gfOn ? "good" : "muted" },
+  ];
+}
+
 function computeParentFriendlyLivePhase(cfg, st, s) {
   const enabled = Boolean(cfg && cfg.enabled);
   const mode = enabled ? String(cfg.mode || (st && st.active_mode_profile) || "away_antifrost") : "manual";
   const compOn = Boolean(s && Number(s.compressor_active) > 0);
   const gfOn = Boolean(s && Number(s.grundfos_pump_active) > 0);
+  const modPct = (s && s.compressor_modulation_percent != null) ? Math.round(Number(s.compressor_modulation_percent)) : null;
   const dhwCharging = typeof window.isDhwChargingSampleJs === "function" ? window.isDhwChargingSampleJs(s) : Boolean(s && s.dhw_charging_active);
   const legStatus = String((st && st.legionella_status) || "idle");
   const isLegLive = legStatus === "running" || Boolean(s && s.dhw_onetime_charge_active && s.dhw_temp2_setpoint_c != null && Number(s.dhw_temp2_setpoint_c) >= 59.0);
   const dhwTempTxt = (s && s.dhw_storage_temp_c != null) ? `${Math.round(Number(s.dhw_storage_temp_c))} °C` : "-- °C";
-  const tInTxt = (s && s.indoor_temp_bticino_c != null) ? `${Number(s.indoor_temp_bticino_c).toFixed(1)} °C` : "-- °C";
-  const lwtTxt = (s && s.pdc_supply_temp_c != null) ? `${Number(s.pdc_supply_temp_c).toFixed(1)} °C` : "-- °C";
+  const tInNum = (s && s.indoor_temp_bticino_c != null) ? Number(s.indoor_temp_bticino_c) : null;
+  const tInTxt = tInNum != null ? `${tInNum.toFixed(1)} °C` : "-- °C";
+  const waterNum = (s && s.buffer_temp_c != null)
+    ? Number(s.buffer_temp_c)
+    : ((s && s.pdc_supply_temp_c != null) ? Number(s.pdc_supply_temp_c) : null);
+  const waterTxt = waterNum != null ? `${waterNum.toFixed(1)} °C` : "-- °C";
+  const waterShort = waterNum != null ? `${Math.round(waterNum)} °C` : "-- °C";
+  const tgtWater = (s && s.target_supply_temp_c != null)
+    ? Number(s.target_supply_temp_c)
+    : ((st && st.comfort_target_lwt_c != null) ? Number(st.comfort_target_lwt_c) : null);
+  const restartWaterTxt = tgtWater != null ? `${Math.max(20.0, tgtWater - 5.0).toFixed(1)} °C` : "~25.5 °C";
+  const liveStats = buildParentLiveStats(s, compOn, gfOn);
 
   if (!s || s.viessmann_ok === false || (st && st.comm_status === "offline")) {
     return {
-      cls: "is-idle",
+      cls: "is-offline",
       shortText: "📡 In attesa segnale dalla casa",
       helpEntry: {
         title: "📡 Segnale momentaneamente assente",
         what: "In questo momento l'impianto non ha ancora risposto all'ultimo aggiornamento (o il router in montagna è spento/offline).",
-        impact: "La pompa di calore (PdC) continua comunque a lavorare in sicurezza con l'ultimo comando salvato.",
+        impact: "La pompa di calore continua comunque a lavorare in sicurezza con l'ultimo comando salvato.",
         tip: "Controlla i grafici tra qualche minuto o usa il pulsante 🔄 in alto a destra.",
+        liveStats,
       },
     };
   }
@@ -2994,12 +3039,13 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
   if (isLegLive) {
     return {
       cls: "is-legionella",
-      shortText: `🦠 Pulizia antilegionella acqua (60 °C) · ora ${dhwTempTxt}`,
+      shortText: `🦠 Pulizia igienica acqua (60 °C) · ora ${dhwTempTxt}`,
       helpEntry: {
         title: "🦠 Ciclo Antilegionella in corso (60 °C)",
-        what: `La pompa di calore (PdC) sta portando il bollitore dell'acqua sanitaria a 60 °C (ora è a ${dhwTempTxt}) per sanificarlo dai batteri.`,
-        impact: "Durante questo ciclo (~45–90 min) il riscaldamento dei pavimenti si mette momentaneamente in pausa, poi riprende da solo.",
-        tip: "Se preferisci scaldare subito i pavimenti e rimandare la pulizia a stanotte, premi il pulsante «Rimanda a stanotte (04:00)».",
+        what: `Il sistema sta portando il serbatoio dell'acqua calda a 60 °C (ora è a ${dhwTempTxt}) per sanificarlo dai batteri.`,
+        impact: "Durante questo ciclo (~45–90 min) il riscaldamento dei pavimenti attende un attimo, poi riprende da solo.",
+        tip: "Se preferisci scaldare subito i pavimenti e rimandare la pulizia a stanotte, premi «Rimanda a stanotte (04:00)».",
+        liveStats,
       },
     };
   }
@@ -3009,10 +3055,11 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
       cls: "is-defrost",
       shortText: "❄️ Sbrinamento unità esterna in corso (~5 min)",
       helpEntry: {
-        title: "❄️ Sbrinamento automatico (Defrost)",
-        what: "L'unità esterna sta sciogliendo la brina accumulata sull'evaporatore.",
-        impact: "È un'operazione automatica e brevissima (5–8 minuti), dopodiché la macchina torna subito a scaldare casa.",
+        title: "❄️ Sbrinamento automatico",
+        what: "L'unità esterna sta sciogliendo la brina accumulata con il freddo.",
+        impact: "È un'operazione automatica e brevissima (5–8 minuti), dopodiché torna subito a scaldare casa.",
         tip: "Non serve fare nulla.",
+        liveStats,
       },
     };
   }
@@ -3022,10 +3069,11 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
       cls: "is-dhw",
       shortText: `🚿 Sta scaldando l'acqua delle docce (ora ${dhwTempTxt})`,
       helpEntry: {
-        title: "🚿 Riscaldamento Acqua Sanitaria in corso",
-        what: `La pompa di calore sta scaldando l'acqua del bollitore (attualmente a ${dhwTempTxt}).`,
-        impact: "Finché scalda l'acqua sanitaria, i pavimenti aspettano un attimo; appena l'acqua è pronta torna subito sui termosifoni/pavimento.",
-        tip: "Se hai bisogno di molta acqua subito, puoi lasciare finire il ciclo in corso.",
+        title: "🚿 Acqua Calda in preparazione",
+        what: `Il sistema sta scaldando l'acqua per le docce (attualmente a ${dhwTempTxt}).`,
+        impact: "Finché scalda l'acqua sanitaria, i pavimenti aspettano qualche minuto; appena è pronta riprende subito.",
+        tip: "Se avete bisogno d'acqua calda subito, conviene lasciar finire il ciclo.",
+        liveStats,
       },
     };
   }
@@ -3034,48 +3082,64 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
     const cT = cfg.comfort_target_temp_c != null ? Number(cfg.comfort_target_temp_c) : 21.0;
     const cPh = String((st && st.comfort_phase) || "MAINTAIN");
     if (cPh === "OVERHEAT_PAUSE") {
-      const dhwTag = cfg.comfort_dhw_enabled ? "acqua calda sempre attiva" : "riscaldamento in pausa";
+      const dhwTag = cfg.comfort_dhw_enabled ? "acqua calda attiva" : "riscaldamento in pausa";
       const txt = gfOn
-        ? `☀️ Pausa solare: scarica il puffer caldo (${tInTxt} / ${cT.toFixed(1)} °C)`
+        ? `☀️ Pausa solare: usa calore nei pavimenti (${tInTxt} / ${cT.toFixed(1)} °C)`
         : `☀️ Pausa solare attiva (${tInTxt} / ${cT.toFixed(1)} °C · ${dhwTag})`;
       return {
-        cls: "is-idle",
+        cls: "is-pause-circ",
         shortText: txt,
         helpEntry: {
           title: "☀️ Pausa Solare Attiva",
-          what: `Il sole o gli apporti interni hanno già portato la casa a ${tInTxt} (sopra l'obiettivo ${cT.toFixed(1)} °C). La pompa di calore ha messo in pausa i pavimenti.`,
+          what: `Il sole o il tepore in casa hanno già portato la stanza a ${tInTxt} (sopra l'obiettivo ${cT.toFixed(1)} °C). Il riscaldamento si è messo in pausa.`,
           impact: gfOn
-            ? "Il circolatore sta trasferendo l'ultimo calore dal serbatoio tecnico al pavimento e poi si spegnerà per risparmiare anche i 25 W elettrici."
-            : "Sia la pompa di calore sui pavimenti che il circolatore sono a riposo (zero sprechi elettrici). L'acqua calda sanitaria resta attiva se abilitata.",
-          tip: "Appena la stanza scende di nuovo vicino al target, riapre prima il circolatore e poi riparte in automatico.",
+            ? `La pompa dei pavimenti sta distribuendo gli ultimi gradi di acqua tiepida (${waterTxt}) e poi si fermerà per risparmiare anche la corrente della pompa.`
+            : "Motore principale e pompa dei pavimenti sono fermi (zero sprechi). L'acqua per le docce resta attiva se spuntata.",
+          tip: "Appena la stanza scende vicino alla temperatura richiesta, ripartirà tutto in automatico.",
+          liveStats,
         },
       };
     }
-    if (compOn || gfOn) {
-      const lbl = cPh === "APPROACH"
-        ? `🏠 Quasi in temperatura (${tInTxt} → ${cT.toFixed(1)} °C)`
-        : (cPh === "MAINTAIN"
-          ? `🏠 Mantiene la casa calda a ${cT.toFixed(1)} °C`
-          : `🔥 Sta scaldando i pavimenti (${tInTxt} → ${cT.toFixed(1)} °C)`);
+    if (compOn) {
+      const atOrNearTarget = tInNum != null && tInNum >= cT - 0.15;
+      const powerHint = modPct != null ? ` (${modPct}%)` : "";
+      const lbl = atOrNearTarget
+        ? `🔥 Riscaldamento acceso${powerHint} · Mantiene ${cT.toFixed(1)} °C`
+        : `🔥 Riscaldamento acceso${powerHint} · Scalda verso ${cT.toFixed(1)} °C`;
       return {
         cls: "is-heating",
         shortText: lbl,
         helpEntry: {
-          title: "🔥 Riscaldamento Casa attivo",
-          what: `Casa ora è a ${tInTxt} e la pompa di calore sta lavorando (mandata ${lwtTxt}) per portarla e mantenerla a ${cT.toFixed(1)} °C.`,
-          impact: "La resistenza elettrica resta spenta per risparmiare: la macchina modula con la massima efficienza.",
-          tip: "I pavimenti radianti accumulano calore lentamente e poi lo rilasciano per ore.",
+          title: "🔥 Riscaldamento Casa acceso",
+          what: `Casa ora è a ${tInTxt} e la pompa di calore sta lavorando con acqua ai pavimenti a ${waterTxt} per portarla e mantenerla a ${cT.toFixed(1)} °C.`,
+          impact: "La resistenza elettrica resta spenta: il motore regola la potenza dolcemente al minimo necessario per consumare poco.",
+          tip: "I pavimenti radianti si scaldano piano ma poi conservano e rilasciano il calore per molte ore.",
+          liveStats,
+        },
+      };
+    }
+    if (gfOn) {
+      return {
+        cls: "is-pause-circ",
+        shortText: `💧 In pausa risparmio · Calore nei pavimenti (${waterShort})`,
+        helpEntry: {
+          title: "💧 Riscaldamento in pausa risparmio",
+          what: `Il motore principale è momentaneamente fermo per risparmiare corrente, mentre la pompa dei pavimenti continua a far circolare l'acqua calda accumulata (${waterTxt}).`,
+          impact: `Consumo elettrico quasi a zero. Ripartirà da solo quando l'acqua nei pavimenti scenderà sotto circa ${restartWaterTxt} (oppure prima se la stanza si raffredda).`,
+          tip: "Queste pause durante il giorno sono volute e sane: sfruttano il calore già prodotto evitando sprechi e accensioni frequenti.",
+          liveStats,
         },
       };
     }
     return {
       cls: "is-idle",
-      shortText: `✅ Casa in temperatura o in pausa (${tInTxt} / ${cT.toFixed(1)} °C)`,
+      shortText: `⏸️ Impianto a riposo · Casa a ${tInTxt}`,
       helpEntry: {
-        title: "✅ Riscaldamento Casa in pausa fisiologica",
-        what: `Il controllo Comfort H24 è attivo (obiettivo ${cT.toFixed(1)} °C, casa ora a ${tInTxt}). La pompa si ferma quando l'acqua o la stanza sono già in equilibrio.`,
-        impact: "Consumo minimo mentre i pavimenti rilasciano il calore accumulato.",
-        tip: "Appena la stanza si raffredda leggermente, ripartirà in automatico.",
+        title: "⏸️ Riscaldamento in riposo",
+        what: `Il controllo automatico è attivo (obiettivo ${cT.toFixed(1)} °C, casa ora a ${tInTxt}). In questo momento motore e pompa dei pavimenti sono fermi.`,
+        impact: "Consumo elettrico fermo al minimo mentre i pavimenti rilasciano il calore già accumulato.",
+        tip: "Appena la stanza o i pavimenti si raffredderanno leggermente, ripartirà tutto in automatico.",
+        liveStats,
       },
     };
   }
@@ -3087,33 +3151,36 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
         cls: "is-heating",
         shortText: `🛡️ Ciclo antigelo nelle ore miti (${tInTxt})`,
         helpEntry: {
-          title: "🛡️ Ciclo Antigelo Controllato in corso",
-          what: `La casa è in modalità Casa Vuota (${tInTxt}), e l'Autopilota sta eseguendo un ciclo unico nelle ore migliori per ricaricare i pavimenti.`,
-          impact: "Evita consumi inutili di notte e protegge tubazioni e massetto dal gelo.",
-          tip: "A fine ciclo scaricherà il calore residuo e tornerà in standby.",
+          title: "🛡️ Ciclo Antigelo in corso",
+          what: `La casa è in modalità Casa Vuota (${tInTxt}) e sta facendo un ciclo controllato nelle ore più miti per proteggere casa e pavimenti.`,
+          impact: "Evita consumi costosi di notte e tiene al sicuro tubazioni e pavimento dal gelo.",
+          tip: "A fine ciclo recupererà il calore residuo e tornerà a riposo.",
+          liveStats,
         },
       };
     }
     if (apSt === "PUFFER_DRAIN" || gfOn) {
       return {
-        cls: "is-heating",
-        shortText: "💧 Scarico calore residuo nei pavimenti",
+        cls: "is-pause-circ",
+        shortText: `💧 Scarico calore residuo nei pavimenti (${waterShort})`,
         helpEntry: {
-          title: "💧 Scarico calore nei pavimenti",
-          what: "La pompa di calore si è spenta e il circolatore sta trasferendo l'ultimo calore dal serbatoio tecnico al pavimento.",
-          impact: "Recupera energia gratuita prima di tornare a riposo.",
+          title: "💧 Recupero calore nei pavimenti",
+          what: "Il motore principale si è spento e l'acqua tiepida rimasta viene spinta nei pavimenti prima della sosta.",
+          impact: "Recupera calore già prodotto senza consumare corrente.",
           tip: "Durerà circa 20 minuti.",
+          liveStats,
         },
       };
     }
     return {
       cls: "is-idle",
-      shortText: `Casa Vuota in riposo (${tInTxt} — protetta dal gelo)`,
+      shortText: `Casa Vuota a riposo (${tInTxt} — protetta dal gelo)`,
       helpEntry: {
         title: "🟢 Casa Vuota — Monitoraggio attivo",
-        what: `La casa è a ${tInTxt}, sopra la soglia di riaccensione antigelo. L'impianto è fermo a consumo vicino a zero.`,
+        what: `La casa è a ${tInTxt}, sopra la soglia di sicurezza antigelo. L'impianto è fermo a consumo quasi zero.`,
         impact: "Massimo risparmio mentre nessuno è in casa.",
         tip: "Quando vuoi partire per la montagna, premi «Accendi Riscaldamento» prima del viaggio.",
+        liveStats,
       },
     };
   }
@@ -3127,20 +3194,22 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
         what: "Il riscaldamento dei pavimenti è spento e viene scaldata solo l'acqua sanitaria quando serve.",
         impact: "Consumo minimo per le sole docce e rubinetti.",
         tip: "Tocca i pulsanti sotto se vuoi cambiare la temperatura dell'acqua.",
+        liveStats,
       },
     };
   }
 
   return {
-    cls: compOn || gfOn ? "is-heating" : "is-idle",
-    shortText: compOn || gfOn
-      ? `⚙️ Controllo manuale: PdC accesa (${tInTxt})`
-      : `⏸️ Controllo manuale: impianto fermo (${tInTxt})`,
+    cls: compOn ? "is-heating" : (gfOn ? "is-pause-circ" : "is-idle"),
+    shortText: compOn
+      ? `⚙️ Controllo manuale: Riscaldamento acceso (${tInTxt})`
+      : (gfOn ? `⚙️ Controllo manuale: Circolazione pavimenti (${tInTxt})` : `⏸️ Controllo manuale: Impianto fermo (${tInTxt})`),
     helpEntry: {
       title: "⚙️ Modalità Manuale attiva",
-      what: `L'autopilota automatico è spento: la casa segue le ultime impostazioni manuali (${tInTxt}).`,
-      impact: "Nessuna variazione automatica finché non scegli uno dei 3 pulsanti qui sotto.",
+      what: `Il controllo automatico è spento: la casa segue le ultime impostazioni manuali (${tInTxt}).`,
+      impact: "Nessuna variazione automatica finché non scegli uno dei pulsanti qui sotto.",
       tip: "Usa «Accendi Riscaldamento» quando sei in casa oppure «Casa Vuota» quando vai via.",
+      liveStats,
     },
   };
 }
@@ -3413,13 +3482,26 @@ function renderHomeTab() {
     btnBoost.style.display = (isComfort && cfgDhwEnabled) ? "inline-block" : "none";
   }
 
-  // Flat Status Badge
+  // Flat Status Badge (truthfully reflects compressor / pause / idle state)
   const badge = document.getElementById("homeModeStatusBadge");
   if (badge) {
-    badge.classList.remove("is-comfort", "is-away", "is-summer");
+    badge.classList.remove("is-comfort", "is-away", "is-summer", "is-pause");
+    const compLiveOn = Boolean(s && Number(s.compressor_active) > 0);
+    const gfLiveOn = Boolean(s && Number(s.grundfos_pump_active) > 0);
     if (isComfort) {
-      badge.classList.add("is-comfort");
-      badge.textContent = "🔥 Riscaldamento attivo";
+      const cPh = String((st && st.comfort_phase) || "MAINTAIN");
+      if (cPh === "OVERHEAT_PAUSE") {
+        badge.classList.add("is-pause");
+        badge.textContent = "☀️ Pausa solare";
+      } else if (compLiveOn) {
+        badge.classList.add("is-comfort");
+        badge.textContent = "🔥 Riscaldamento acceso";
+      } else if (gfLiveOn) {
+        badge.classList.add("is-pause");
+        badge.textContent = "💧 In pausa (risparmio)";
+      } else {
+        badge.textContent = "⏸️ In attesa (a riposo)";
+      }
     } else if (isSummer) {
       badge.classList.add("is-summer");
       badge.textContent = "☀️ Estate: Solo Acqua";
@@ -3430,7 +3512,7 @@ function renderHomeTab() {
         ? "🛡️ Casa Vuota (Ciclo in corso)"
         : "🛡️ Casa Vuota (Antigelo)";
     } else {
-      badge.textContent = "⏸️ Modalità manuale";
+      badge.textContent = compLiveOn ? "⚙️ Manuale (Acceso)" : "⏸️ Modalità manuale";
     }
   }
 }

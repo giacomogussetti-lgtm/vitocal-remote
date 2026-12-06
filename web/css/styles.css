@@ -4612,3 +4612,477 @@ nav.bottom-nav {
   border-radius: 9px;
   padding: 9px 10px;
 }
+
+/* === v45: PARENT LIVE STATUS BANNER & VISUAL MODAL === */
+.home-status-badge.is-pause {
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  color: #7dd3fc;
+}
+.home-live-phase-pill.is-pause-circ {
+  border-color: rgba(56, 189, 248, 0.48);
+  background: linear-gradient(135deg, rgba(14, 116, 144, 0.22), rgba(15, 23, 42, 0.68));
+  color: #bae6fd;
+  --phase-glow: rgba(56, 189, 248, 0.5);
+}
+.home-live-phase-pill.is-pause-circ .home-phase-pulse-dot {
+  background: #38bdf8;
+  animation: homePhasePulse 2.4s infinite;
+}
+.help-live-stats-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+  margin-bottom: 10px;
+}
+.help-live-stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 9px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(71, 85, 105, 0.65);
+  min-width: 0;
+}
+.help-live-stat-card.is-warm {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(180, 83, 9, 0.14);
+}
+.help-live-stat-card.is-cool {
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(14, 116, 144, 0.14);
+}
+.help-live-stat-card.is-good {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: rgba(6, 95, 70, 0.14);
+}
+.help-live-stat-lbl {
+  font-size: 0.64rem;
+  color: #94a3b8;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.help-live-stat-val {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* === v45: HOME ENERGY QUICK SHORTCUT CARD === */
+.home-energy-quick-card {
+  width: 100%;
+  margin-top: 12px;
+  padding: 11px 13px;
+  border-radius: 14px;
+  border: 1px solid rgba(56, 189, 248, 0.3);
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.92), rgba(30, 41, 59, 0.82));
+  color: #f8fafc;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: transform 0.12s ease, border-color 0.2s ease;
+}
+.home-energy-quick-card:active {
+  transform: scale(0.988);
+  border-color: rgba(56, 189, 248, 0.6);
+}
+.home-energy-quick-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.8rem;
+  font-weight: 800;
+  color: #e2e8f0;
+}
+.home-energy-quick-link {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #38bdf8;
+}
+.home-energy-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.home-energy-quick-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(51, 65, 85, 0.7);
+  min-width: 0;
+}
+.home-energy-q-lbl {
+  font-size: 0.65rem;
+  color: #94a3b8;
+  font-weight: 700;
+}
+.home-energy-q-val {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #facc15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.home-energy-q-val.is-cop {
+  color: #34d399;
+}
+
+/* === v45: DECLUTTERED CHARTS HEADER & COMPACT OFF PILL === */
+.chart-options-drawer {
+  display: none;
+  margin-top: 2px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(51, 65, 85, 0.65);
+}
+.chart-options-drawer.open {
+  display: block;
+}
+#btnToggleChartOptions.active {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #7dd3fc;
+}
+.chart-off-margin-strip {
+  cursor: pointer;
+}
+.chart-off-margin-inline-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 80px;
+  max-width: 170px;
+}
+.chart-off-margin-inline-bar .chart-off-margin-track {
+  flex: 1;
+}
+.chart-off-expand-hint {
+  font-size: 0.72rem;
+  color: #94a3b8;
+  transition: transform 0.18s ease;
+}
+.chart-off-margin-strip.is-expanded .chart-off-expand-hint {
+  transform: rotate(180deg);
+}
+.chart-off-margin-strip .chart-off-margin-detail {
+  display: none;
+  white-space: normal;
+  line-height: 1.3;
+  padding-top: 2px;
+}
+.chart-off-margin-strip.is-expanded .chart-off-margin-detail {
+  display: block;
+}
+
+/* === v45: ENERGIA FAMILY DASHBOARD (GAUGES, DONUT, SIMPLE CHART) === */
+.energy-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.energy-section-head h4 {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: #f8fafc;
+}
+.energy-head-hint {
+  font-size: 0.7rem;
+  color: #94a3b8;
+  font-weight: 600;
+}
+.energy-gauges-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.energy-gauge-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 8px 6px 9px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(51, 65, 85, 0.78);
+  min-width: 0;
+}
+.semi-gauge-svg {
+  width: 100%;
+  max-width: 96px;
+  height: auto;
+  overflow: visible;
+}
+.semi-gauge-track {
+  fill: none;
+  stroke: rgba(51, 65, 85, 0.85);
+  stroke-width: 10;
+  stroke-linecap: round;
+}
+.semi-gauge-fill {
+  fill: none;
+  stroke: #10b981;
+  stroke-width: 10;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  transition: stroke-dashoffset 0.45s ease, stroke 0.25s ease;
+}
+.semi-gauge-val {
+  font-size: 0.98rem;
+  font-weight: 900;
+  color: #f8fafc;
+  margin-top: -6px;
+  font-variant-numeric: tabular-nums;
+}
+.semi-gauge-lbl {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #cbd5e1;
+  margin-top: 2px;
+}
+.semi-gauge-sub {
+  font-size: 0.62rem;
+  color: #94a3b8;
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.energy-period-pills {
+  margin-bottom: 10px;
+}
+.energy-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.energy-kpi-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 11px;
+  border-radius: 11px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(51, 65, 85, 0.8);
+}
+.energy-kpi-box.is-free {
+  border-color: rgba(16, 185, 129, 0.42);
+  background: rgba(6, 95, 70, 0.14);
+}
+.energy-kpi-box.is-cost {
+  border-color: rgba(250, 204, 21, 0.35);
+}
+.energy-kpi-lbl {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #94a3b8;
+}
+.energy-kpi-val {
+  font-size: 1.22rem;
+  font-weight: 900;
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+}
+.energy-kpi-box.is-cost .energy-kpi-val { color: #facc15; }
+.energy-kpi-box.is-elec .energy-kpi-val { color: #38bdf8; }
+.energy-kpi-box.is-free .energy-kpi-val { color: #34d399; }
+.energy-kpi-box.is-cop .energy-kpi-val { color: #a78bfa; }
+.energy-kpi-sub {
+  font-size: 0.68rem;
+  color: #94a3b8;
+}
+
+.energy-donut-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(51, 65, 85, 0.78);
+  margin-bottom: 10px;
+}
+.energy-donut-wrap {
+  position: relative;
+  width: 92px;
+  height: 92px;
+  flex-shrink: 0;
+}
+.energy-donut-svg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.donut-bg-ring {
+  fill: none;
+  stroke: rgba(51, 65, 85, 0.75);
+  stroke-width: 5.5;
+}
+.donut-seg {
+  fill: none;
+  stroke-width: 5.5;
+  stroke-dasharray: 0 100;
+  transition: stroke-dasharray 0.4s ease, stroke-dashoffset 0.4s ease;
+}
+.donut-seg.is-free { stroke: #10b981; }
+.donut-seg.is-elec { stroke: #facc15; }
+.donut-seg.is-rod { stroke: #ef4444; }
+.energy-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.energy-donut-center strong {
+  font-size: 1.05rem;
+  font-weight: 900;
+  color: #34d399;
+  line-height: 1.05;
+}
+.energy-donut-center span {
+  font-size: 0.58rem;
+  color: #94a3b8;
+  font-weight: 700;
+}
+.energy-donut-legend {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.donut-leg-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.74rem;
+}
+.donut-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.donut-dot.is-free { background: #10b981; }
+.donut-dot.is-elec { background: #facc15; }
+.donut-dot.is-rod { background: #ef4444; }
+.donut-leg-name {
+  flex: 1;
+  color: #cbd5e1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.donut-leg-item strong {
+  color: #f8fafc;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.energy-split-box {
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.6);
+  border: 1px solid rgba(51, 65, 85, 0.72);
+}
+.energy-split-labels {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.7rem;
+  color: #cbd5e1;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+.energy-split-track {
+  display: flex;
+  height: 9px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(30, 41, 59, 0.9);
+}
+.energy-split-fill.is-heat { background: #f97316; transition: width 0.35s ease; }
+.energy-split-fill.is-dhw { background: #06b6d4; transition: width 0.35s ease; }
+
+.family-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.fam-leg-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(51, 65, 85, 0.8);
+  color: #cbd5e1;
+}
+.fam-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.fam-leg-pill.is-in .fam-dot { background: #10b981; }
+.fam-leg-pill.is-floor .fam-dot { background: #f59e0b; }
+.fam-leg-pill.is-out .fam-dot { background: #38bdf8; }
+.family-chart-box {
+  position: relative;
+  width: 100%;
+  height: 210px;
+}
+
+.energy-tech-drawer {
+  padding: 0;
+  overflow: hidden;
+}
+.energy-tech-summary {
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 14px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #94a3b8;
+  cursor: pointer;
+}
+.energy-tech-summary::-webkit-details-marker {
+  display: none;
+}
+.energy-tech-drawer[open] .energy-tech-summary {
+  color: #38bdf8;
+  border-bottom: 1px solid rgba(51, 65, 85, 0.7);
+}
+.energy-tech-drawer[open] .synoptic-kpi-arrow {
+  transform: rotate(180deg);
+}
+.energy-tech-body {
+  padding: 12px 14px 14px;
+}

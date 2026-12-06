@@ -1500,14 +1500,20 @@ def _run_comfort_home_tick(
         and not fast_solar_rise
         and not from_solar_pause
     ):
-        desired_shift = max(live_shift - 1, desired_shift)
-        if buf_live is not None:
-            while (
-                desired_shift < live_shift
-                and compute_wo1c_lwt(float(oat), float(sp_int), float(curve_slope), float(desired_shift)) < float(buf_live) - 1.5
-            ):
-                desired_shift += 1
-        desired_lwt = round(compute_wo1c_lwt(float(oat), float(sp_int), float(curve_slope), float(desired_shift)), 1)
+        comp_mod_live = float(sample.get("compressor_modulation_percent") or 0.0)
+        if t_in_f < target_t and 0.0 < comp_mod_live <= 48.0:
+            # Do not step Target down while room has not yet reached target_t and inverter is already near minimum floor
+            desired_shift = live_shift
+            desired_lwt = round(compute_wo1c_lwt(float(oat), float(sp_int), float(curve_slope), float(desired_shift)), 1)
+        else:
+            desired_shift = max(live_shift - 1, desired_shift)
+            if buf_live is not None:
+                while (
+                    desired_shift < live_shift
+                    and compute_wo1c_lwt(float(oat), float(sp_int), float(curve_slope), float(desired_shift)) < float(buf_live) - 1.5
+                ):
+                    desired_shift += 1
+            desired_lwt = round(compute_wo1c_lwt(float(oat), float(sp_int), float(curve_slope), float(desired_shift)), 1)
 
     if fast_solar_rise or from_solar_pause:
         curve_cd_ok = True

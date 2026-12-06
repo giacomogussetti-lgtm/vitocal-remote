@@ -18,7 +18,7 @@ const state = {
   autoPollTimer: null,
   lastSyncTime: null,
   backendConnected: false,
-  analyticsHours: 24,
+  analyticsHours: "today",
 };
 
 // DOM Initialization
@@ -140,6 +140,9 @@ function initNavigation() {
           }, 50);
         } else if (tabId === "tab-analytics") {
           updateAnalyticsUI(state.analyticsHours);
+          setTimeout(() => {
+            if (typeof resizeFamilySimpleChart === "function") resizeFamilySimpleChart();
+          }, 60);
         } else if (tabId === "tab-commands") {
           if (typeof updateCommandsTransportUI === "function") updateCommandsTransportUI();
           if (typeof refreshLastCommandReceipt === "function") refreshLastCommandReceipt();
@@ -215,7 +218,7 @@ function initActionButtons() {
   }
 }
 
-// Analytics Listeners (X-Hours Period)
+// Analytics Listeners (Today / 2gg / 7gg / 30gg / Tutto / Custom Hours)
 function initAnalyticsListeners() {
   const container = document.getElementById("analyticsFilterButtons");
   if (container) {
@@ -223,10 +226,11 @@ function initAnalyticsListeners() {
       btn.addEventListener("click", () => {
         container.querySelectorAll(".btn-filter").forEach(b => b.classList.remove("active"));
         btn.classList.add("active");
-        const hours = parseFloat(btn.dataset.hours);
+        const raw = btn.dataset.hours;
+        const hours = (raw === "today" || raw === "all") ? raw : parseFloat(raw);
         state.analyticsHours = hours;
         const customInput = document.getElementById("customAnalyticsHours");
-        if (customInput) customInput.value = hours;
+        if (customInput && typeof hours === "number" && hours > 0) customInput.value = hours;
         updateAnalyticsUI(hours);
       });
     });
@@ -242,7 +246,8 @@ function initAnalyticsListeners() {
           state.analyticsHours = val;
           if (container) {
             container.querySelectorAll(".btn-filter").forEach(b => {
-              b.classList.toggle("active", parseFloat(b.dataset.hours) === val);
+              const bNum = parseFloat(b.dataset.hours);
+              b.classList.toggle("active", !isNaN(bNum) && bNum === val);
             });
           }
           updateAnalyticsUI(val);
@@ -252,6 +257,42 @@ function initAnalyticsListeners() {
     });
   }
 }
+
+function setSemiGauge(arcId, pct, strokeColor) {
+  const arc = document.getElementById(arcId);
+  if (!arc) return;
+  const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+  arc.style.strokeDashoffset = String((100 - clamped).toFixed(1));
+  if (strokeColor) arc.style.stroke = strokeColor;
+}
+
+function updateHomeEnergyQuickCard() {
+  if (typeof computePeriodAnalytics !== "function") return;
+  const todayRes = computePeriodAnalytics(state.samples, "today");
+  const live = todayRes.livePower || { pElecKw: 0, liveCop: 0, isRunning: false, gfOn: false };
+
+  const elLive = document.getElementById("homeEnergyLiveKw");
+  const elToday = document.getElementById("homeEnergyTodayCost");
+  const elCop = document.getElementById("homeEnergyTodayCop");
+
+  if (elLive) {
+    if (!live.isRunning) {
+      elLive.textContent = live.gfOn ? "0.05 kW" : "0.0 kW";
+      elLive.style.color = "#34d399";
+    } else {
+      elLive.textContent = `${live.pElecKw.toFixed(2)} kW`;
+      elLive.style.color = live.pElecKw > 3.0 ? "#f87171" : "#facc15";
+    }
+  }
+  if (elToday) {
+    elToday.textContent = `${todayRes.estimatedCostEur.toFixed(2)} € (${todayRes.totalElecKwh.toFixed(1)} kWh)`;
+  }
+  if (elCop) {
+    const copVal = todayRes.realNetCop > 0 ? `${todayRes.realNetCop.toFixed(1)}×` : "--";
+    elCop.textContent = copVal;
+  }
+}
+window.updateHomeEnergyQuickCard = updateHomeEnergyQuickCard;
 
 function updateAnalyticsUI(hours) {
   if (typeof computePeriodAnalytics !== "function") return;
@@ -370,6 +411,115 @@ function updateAnalyticsUI(hours) {
   if (txtLow) txtLow.textContent = `${res.lowPct}%`;
   if (txtMid) txtMid.textContent = `${res.midPct}%`;
   if (txtHigh) txtHigh.textContent = `${res.highPct}%`;
+
+  // === FAMILY-FRIENDLY ENERGIA DASHBOARD ===
+  // A. 3 Semi-Circular Live Gauges
+  const live = res.livePower || { pElecKw: 0, pThermalKw: 0, liveCop: 0, isRunning: false, gfOn: false, isDhw: false, isDefrost: false };
+  const elecPct = Math.min(100, (live.pElecKw / 5.0) * 100);
+  const elecColor = !live.isRunning ? "#10b981" : (live.pElecKw >= 3.2 ? "#ef4444" : (live.pElecKw >= 1.8 ? "#f59e0b" : "#10b981"));
+  setSemiGauge("gaugeElecArc", Math.max(live.isRunning ? 8 : 3, elecPct), elecColor);
+  const elGElecVal = document.getElementById("gaugeElecVal");
+  const elGElecSub = document.getElementById("gaugeElecSub");
+  if (elGElecVal) elGElecVal.textContent = `${live.pElecKw.toFixed(2)} kW`;
+  if (elGElecSub) {
+    elGElecSub.textContent = !live.isRunning
+      ? (live.gfOn ? "Solo pompa pavimenti" : "Motore in pausa")
+      : (live.pElecKw >= 3.2 ? "Consumo alto" : (live.pElecKw >= 1.8 ? "Consumo medio" : "Consumo leggero"));
+  }
+
+  const thKw = Math.max(0, live.pThermalKw);
+  const thPct = Math.min(100, (thKw / 10.0) * 100);
+  setSemiGauge("gaugeThermalArc", live.isRunning ? Math.max(8, thPct) : 0, live.isDhw ? "#06b6d4" : "#f97316");
+  const elGThVal = document.getElementById("gaugeThermalVal");
+  const elGThSub = document.getElementById("gaugeThermalSub");
+  if (elGThVal) elGThVal.textContent = `${thKw.toFixed(1)} kW`;
+  if (elGThSub) {
+    elGThSub.textContent = !live.isRunning
+      ? "In attesa"
+      : (live.isDefrost ? "Sbrinamento breve" : (live.isDhw ? "Scalda acqua docce" : "Scalda casa"));
+  }
+
+  const copVal = live.liveCop > 0 ? live.liveCop : (res.realNetCop > 0 ? res.realNetCop : 0);
+  const copPct = copVal > 0 ? Math.max(8, Math.min(100, ((copVal - 1.0) / 4.0) * 100)) : 0;
+  const copColor = copVal >= 3.2 ? "#10b981" : (copVal >= 2.4 ? "#f59e0b" : "#f87171");
+  setSemiGauge("gaugeCopArc", live.isRunning ? copPct : 0, copColor);
+  const elGCopVal = document.getElementById("gaugeCopVal");
+  const elGCopSub = document.getElementById("gaugeCopSub");
+  if (elGCopVal) elGCopVal.textContent = live.isRunning && live.liveCop > 0 ? `${live.liveCop.toFixed(1)}×` : (res.realNetCop > 0 ? `${res.realNetCop.toFixed(1)}×` : "--");
+  if (elGCopSub) {
+    if (live.isRunning && live.liveCop > 0) {
+      elGCopSub.textContent = `1 kWh → ${live.liveCop.toFixed(1)} cal.`;
+    } else if (res.realNetCop > 0) {
+      elGCopSub.textContent = "Media del periodo";
+    } else {
+      elGCopSub.textContent = "In pausa";
+    }
+  }
+
+  // B. Parent Period Cards
+  const periodLbl = hours === "today"
+    ? "Oggi (da 00:00)"
+    : (hours === 0 || hours === "0" || hours === "all" ? `Tutto (${res.effectiveHours}h)` : `Ultime ${res.effectiveHours}h`);
+  const elPeriodLbl = document.getElementById("energyPeriodSpanBadge");
+  if (elPeriodLbl) elPeriodLbl.textContent = periodLbl;
+
+  const setTxt = (id, t) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = t;
+  };
+  setTxt("energyPeriodCost", `${res.estimatedCostEur.toFixed(2)} €`);
+  setTxt("energyPeriodCostSub", hours === "today" ? `Media ~${res.projectedDailyCost.toFixed(2)} €/gg` : `${res.projectedDailyCost.toFixed(2)} €/giorno`);
+  setTxt("energyPeriodElec", `${res.totalElecKwh.toFixed(1)} kWh`);
+  setTxt("energyPeriodElecSub", `Media ${res.avgPowerKw.toFixed(2)} kW`);
+  setTxt("energyPeriodFreeAir", `${(res.freeAirKwh || 0).toFixed(1)} kWh`);
+  setTxt("energyPeriodFreeAirSub", `${res.freeAirPct || 0}% del calore gratis`);
+  setTxt("energyPeriodCop", res.realNetCop > 0 ? `${res.realNetCop.toFixed(2)}×` : "--");
+  setTxt("energyPeriodCopSub", res.realNetCop > 0 ? `Totale reso: ${res.totalThermalNetKwh.toFixed(1)} kWh` : "Nessun ciclo nel periodo");
+
+  // C. SVG Donut (Calore gratis dall'aria vs Elettricità pagata vs Resistenza)
+  const thTot = Math.max(0.01, (res.freeAirKwh || 0) + (res.elecHeatPumpKwh || 0) + (res.rodElecKwh || 0));
+  const hasEnergyData = res.totalThermalNetKwh > 0.05 || res.totalElecKwh > 0.05;
+  const pctFree = hasEnergyData ? ((res.freeAirKwh || 0) / thTot) * 100 : 0;
+  const pctElec = hasEnergyData ? ((res.elecHeatPumpKwh || 0) / thTot) * 100 : 0;
+  const pctRod = hasEnergyData ? ((res.rodElecKwh || 0) / thTot) * 100 : 0;
+
+  const arcFree = document.getElementById("donutArcFree");
+  const arcElec = document.getElementById("donutArcElec");
+  const arcRod = document.getElementById("donutArcRod");
+  if (arcFree) {
+    arcFree.style.strokeDasharray = `${pctFree.toFixed(2)} 100`;
+    arcFree.style.strokeDashoffset = "0";
+  }
+  if (arcElec) {
+    arcElec.style.strokeDasharray = `${pctElec.toFixed(2)} 100`;
+    arcElec.style.strokeDashoffset = `${(-pctFree).toFixed(2)}`;
+  }
+  if (arcRod) {
+    arcRod.style.strokeDasharray = `${pctRod.toFixed(2)} 100`;
+    arcRod.style.strokeDashoffset = `${(-(pctFree + pctElec)).toFixed(2)}`;
+  }
+  setTxt("donutCenterPct", hasEnergyData ? `${res.freeAirPct || 0}%` : "--%");
+  setTxt("donutLegFreeVal", `${(res.freeAirKwh || 0).toFixed(1)} kWh (${Math.round(pctFree)}%)`);
+  setTxt("donutLegElecVal", `${(res.elecHeatPumpKwh || 0).toFixed(1)} kWh (${Math.round(pctElec)}%)`);
+  const rodRow = document.getElementById("donutLegRodRow");
+  if (rodRow) rodRow.style.display = (res.rodElecKwh || 0) > 0.05 ? "flex" : "none";
+  setTxt("donutLegRodVal", `${(res.rodElecKwh || 0).toFixed(1)} kWh (${Math.round(pctRod)}%)`);
+
+  // D. Casa vs Acqua Calda split bar
+  const splitTot = Math.max(0.01, (res.heatingElecKwh || 0) + (res.dhwElecKwh || 0));
+  const heatSharePct = hasEnergyData ? Math.round(((res.heatingElecKwh || 0) / splitTot) * 100) : 100;
+  const dhwSharePct = hasEnergyData ? Math.max(0, 100 - heatSharePct) : 0;
+  const elSplitHeatBar = document.getElementById("splitHeatBar");
+  const elSplitDhwBar = document.getElementById("splitDhwBar");
+  if (elSplitHeatBar) elSplitHeatBar.style.width = `${heatSharePct}%`;
+  if (elSplitDhwBar) elSplitDhwBar.style.width = `${dhwSharePct}%`;
+  setTxt("splitHeatLabel", `🏠 Riscaldamento Casa: ${(res.heatingElecKwh || 0).toFixed(1)} kWh (${heatSharePct}%)`);
+  setTxt("splitDhwLabel", `🚿 Acqua Calda: ${(res.dhwElecKwh || 0).toFixed(1)} kWh (${dhwSharePct}%)`);
+
+  // E. Simplified 3-Line Family Chart
+  if (typeof renderFamilySimpleChart === "function") {
+    renderFamilySimpleChart(res.windowSeries || [], hours);
+  }
 }
 
 // Settings form
@@ -767,8 +917,9 @@ function updateUI() {
     lastUpdateSpan.textContent = `Ultimo: ${h}:${m}`;
   }
 
-  // 7. Update Analytics (X-Hours Period)
-  updateAnalyticsUI(state.analyticsHours || 24);
+  // 7. Update Energia / Analytics & Home Energy Quick Card
+  updateAnalyticsUI(state.analyticsHours || "today");
+  updateHomeEnergyQuickCard();
 
   // 8. Sync Bidirectional Commands Controls & Home Tab
   if (typeof syncCommandsFromTelemetry === "function") {

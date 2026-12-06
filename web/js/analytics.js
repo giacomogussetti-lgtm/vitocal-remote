@@ -229,7 +229,14 @@ function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25,
   valid.sort((a, b) => a.d - b.d);
 
   const latestDate = valid[valid.length - 1].d;
-  const cutoff = new Date(latestDate.getTime() - hoursRequested * 60 * 60 * 1000);
+  const isTodayMode = (hoursRequested === "today");
+  const isAllMode = (hoursRequested === 0 || hoursRequested === "all" || hoursRequested === "0");
+  const numericHours = Number(hoursRequested);
+  const cutoff = isTodayMode
+    ? new Date(latestDate.getFullYear(), latestDate.getMonth(), latestDate.getDate(), 0, 0, 0, 0)
+    : (isAllMode
+      ? new Date(0)
+      : new Date(latestDate.getTime() - (isNaN(numericHours) || numericHours <= 0 ? 24 : numericHours) * 60 * 60 * 1000));
 
   let windowItems = valid.filter(item => item.d >= cutoff).map(item => item.s);
   if (windowItems.length === 0) {
@@ -388,6 +395,10 @@ function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25,
 
   let integElecKwh = 0;
   let integThermalNetKwh = 0;
+  let dhwElecKwh = 0;
+  let heatingElecKwh = 0;
+  let dhwThermalKwh = 0;
+  let heatingThermalKwh = 0;
   const dailyMap = new Map();
 
   for (let i = 0; i < windowItems.length; i++) {
@@ -414,6 +425,13 @@ function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25,
     const dTh = pwr.pThermalKw * dtH;
     integElecKwh += dEl;
     integThermalNetKwh += dTh;
+    if (isDhwChargingSampleJs(refSample)) {
+      dhwElecKwh += dEl;
+      dhwThermalKwh += Math.max(0, dTh);
+    } else {
+      heatingElecKwh += dEl;
+      heatingThermalKwh += Math.max(0, dTh);
+    }
     if (pwr.isDefrost) defrostMinutes += dtH * 60.0;
 
     // Daily bucket (local date)
@@ -451,6 +469,7 @@ function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25,
 
   // Add backup electric heatingRod energy ONLY for samples after STB reset / L1 wiring (2026-12-04T16:40Z)
   let drArmedS = 0;
+  let drDhwS = 0;
   for (let i = 1; i < windowItems.length; i++) {
     if (blackoutFlags[i] || blackoutFlags[i - 1]) continue;
     const tCur = new Date(windowItems[i].timestamp_utc).getTime();
@@ -459,10 +478,20 @@ function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25,
     const s1b = windowItems[i].heating_rod_level1_s;
     const s2a = windowItems[i - 1].heating_rod_level2_s;
     const s2b = windowItems[i].heating_rod_level2_s;
-    if (s1a != null && s1b != null && Number(s1b) > Number(s1a)) drArmedS += (Number(s1b) - Number(s1a));
-    if (s2a != null && s2b != null && Number(s2b) > Number(s2a)) drArmedS += (Number(s2b) - Number(s2a));
+    let deltaS = 0;
+    if (s1a != null && s1b != null && Number(s1b) > Number(s1a)) deltaS += (Number(s1b) - Number(s1a));
+    if (s2a != null && s2b != null && Number(s2b) > Number(s2a)) deltaS += (Number(s2b) - Number(s2a));
+    if (deltaS > 0) {
+      drArmedS += deltaS;
+      if (isDhwChargingSampleJs(windowItems[i]) || windowItems[i].dhw_onetime_charge_active) {
+        drDhwS += deltaS;
+      }
+    }
   }
   const rodElecKwh = (drArmedS / 3600.0) * 3.0;
+  const rodDhwKwh = (drDhwS / 3600.0) * 3.0;
+  dhwElecKwh += rodDhwKwh;
+  heatingElecKwh += Math.max(0, rodElecKwh - rodDhwKwh);
   integElecKwh += rodElecKwh;
   integThermalNetKwh += rodElecKwh;
   const oilEvents = detectOilRecoveryEventsJs(windowItems, blackoutFlags, isDefFlags);
@@ -475,6 +504,57 @@ function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25,
   const avgPowerKw = parseFloat((totalElecKwh / effectiveHours).toFixed(3));
   const estimatedCostEur = parseFloat((totalElecKwh * costPerKwh).toFixed(2));
   const projectedDailyCost = parseFloat(((totalElecKwh / effectiveHours) * 24 * costPerKwh).toFixed(2));
+  const rodKwhClean = parseFloat(rodElecKwh.toFixed(2));
+  const elecHeatPumpKwh = parseFloat(Math.max(0, totalElecKwh - rodKwhClean).toFixed(2));
+  const freeAirKwh = parseFloat(Math.max(0, totalThermalNetKwh - totalElecKwh).toFixed(1));
+  const freeAirPct = totalThermalNetKwh > 0
+    ? Math.max(0, Math.min(99, Math.round((freeAirKwh / totalThermalNetKwh) * 100)))
+    : 0;
+
+  // Live power telemetry (latest non-blackout sample)
+  let liveSample = valid[valid.length - 1].s;
+  for (let k = windowItems.length - 1; k >= 0; k--) {
+    if (!blackoutFlags[k] && windowItems[k].viessmann_ok !== false) {
+      liveSample = windowItems[k];
+      break;
+    }
+  }
+  const livePwr = pwrFn(liveSample);
+  const liveCompOn = (liveSample.compressor_active === 1) || ((Number(liveSample.compressor_modulation_percent) || 0) > 0);
+  const liveGfOn = (liveSample.grundfos_pump_active === 1);
+  const liveDhw = isDhwChargingSampleJs(liveSample);
+  const liveCop = (liveCompOn && livePwr.pElecKw > 0.15 && livePwr.pThermalKw > 0)
+    ? parseFloat((livePwr.pThermalKw / livePwr.pElecKw).toFixed(2))
+    : 0;
+  const livePower = {
+    pElecKw: parseFloat(Math.max(0, livePwr.pElecKw || 0).toFixed(2)),
+    pThermalKw: parseFloat(Math.max(0, livePwr.pThermalKw || 0).toFixed(1)),
+    liveCop,
+    isRunning: liveCompOn,
+    gfOn: liveGfOn,
+    isDhw: liveDhw,
+    isDefrost: Boolean(livePwr.isDefrost),
+  };
+
+  // Simplified 3-line series (downsample smoothly to <= 240 points for long windows)
+  const rawSeries = [];
+  for (let i = 0; i < windowItems.length; i++) {
+    const item = windowItems[i];
+    if (blackoutFlags[i] || !item.timestamp_utc) continue;
+    const ts = new Date(item.timestamp_utc).getTime();
+    if (isNaN(ts)) continue;
+    rawSeries.push({
+      ts,
+      tIn: item.indoor_temp_bticino_c != null ? Number(item.indoor_temp_bticino_c) : null,
+      tFloor: item.buffer_temp_c != null ? Number(item.buffer_temp_c) : (item.pdc_supply_temp_c != null ? Number(item.pdc_supply_temp_c) : null),
+      tOut: item.external_temp_c != null ? Number(item.external_temp_c) : null,
+    });
+  }
+  let windowSeries = rawSeries;
+  if (rawSeries.length > 240) {
+    const stride = Math.ceil(rawSeries.length / 240);
+    windowSeries = rawSeries.filter((_, idx) => idx % stride === 0 || idx === rawSeries.length - 1);
+  }
 
   const dailyBreakdown = Array.from(dailyMap.values())
     .sort((a, b) => b.sortTs - a.sortTs)
@@ -544,7 +624,14 @@ function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25,
     defrostEpisodes,
     defrostMinutes: Math.round(defrostMinutes),
     oilRecoveries: oilEvents.length,
-    rodElecKwh: parseFloat(rodElecKwh.toFixed(2)),
+    rodElecKwh: rodKwhClean,
+    elecHeatPumpKwh,
+    freeAirKwh,
+    freeAirPct,
+    dhwElecKwh: parseFloat(dhwElecKwh.toFixed(2)),
+    heatingElecKwh: parseFloat(heatingElecKwh.toFixed(2)),
+    livePower,
+    windowSeries,
     dailyBreakdown,
     avgPowerKw,
     estimatedCostEur,
@@ -582,9 +669,13 @@ function getEmptyAnalytics(hours) {
     durAvg: "0", durMin: "0", durMax: "0", avgMod: "0", maxMod: "0",
     lowPct: "0", midPct: "0", highPct: "0", isShortCycling: false,
     score: 100, verdict: "In attesa di dati...", diagnosis: "Nessun dato registrato nel periodo.",
-    totalElecKwh: 0, totalThermalNetKwh: 0, realNetCop: 0, defrostEpisodes: 0, defrostMinutes: 0, oilRecoveries: 0, rodElecKwh: 0, dailyBreakdown: [],
+    totalElecKwh: 0, totalThermalNetKwh: 0, realNetCop: 0, defrostEpisodes: 0, defrostMinutes: 0, oilRecoveries: 0,
+    rodElecKwh: 0, elecHeatPumpKwh: 0, freeAirKwh: 0, freeAirPct: 0, dhwElecKwh: 0, heatingElecKwh: 0,
+    livePower: { pElecKw: 0, pThermalKw: 0, liveCop: 0, isRunning: false, gfOn: false, isDhw: false, isDefrost: false },
+    windowSeries: [], dailyBreakdown: [],
     avgPowerKw: 0, estimatedCostEur: 0, projectedDailyCost: 0,
     minIndoor: "--", minBuffer: "--", minOutdoor: "--", safetyMargin: 0,
     safetyStatus: "safe", safetyVerdict: "Dati insufficienti", safetyAdvice: "", cycles: []
   };
 }
+window.computePeriodAnalytics = computePeriodAnalytics;

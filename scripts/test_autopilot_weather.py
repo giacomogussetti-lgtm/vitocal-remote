@@ -3253,6 +3253,106 @@ def test_62_v44_dhw_internal_defrost_and_rod_band_continuity(cfg_file: Path, st_
     assert 'document.addEventListener("visibilitychange"' in app_src
 
 
+def test_63_v45_low_mod_hold_until_target_and_off_restart_anticipation(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    tz = _rome_tz()
+    t0 = datetime(2026, 12, 6, 13, 25, tzinfo=tz).astimezone(timezone.utc)  # 14:25 CET
+    cfg = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_target_temp_c=20.5)
+    autopilot.save_config(cfg)
+
+    writes: list[int] = []
+
+    class DummyBT:
+        def set_thermostat_setpoint(self, **kw): return True, "OK"
+
+    class DummyVi:
+        def connect(self): return None
+        def set_heating_curve(self, slope, shift): writes.append(int(shift)); return True, "OK"
+        def set_normal_temperature(self, v): return True, "OK"
+        def set_reduced_temperature(self, v): return True, "OK"
+        def set_dhw_temperature(self, v): return True, "OK"
+        def set_mode(self, m): return True, "OK"
+        def set_heating_schedule_simple(self, **kw): return True, "OK"
+
+    base_st = {
+        **autopilot.DEFAULT_STATE,
+        "state": "COMFORT_ACTIVE",
+        "active_mode_profile": "comfort_home",
+        "comfort_started_utc": (t0 - timedelta(hours=10)).isoformat(),
+        "comfort_phase": "MAINTAIN",
+        "comfort_schedule_24h_applied": True,
+        "comfort_last_bticino_refresh_utc": t0.isoformat(),
+        "comfort_last_curve_write_utc": (t0 - timedelta(minutes=25)).isoformat(),
+        "comfort_v43_trim_migrated": True,
+    }
+    hist_mild = [
+        {**_sample(t0 - timedelta(minutes=30), t_in=20.2, oat=4.8, buf=35.0), "compressor_active": 1},
+        {**_sample(t0 - timedelta(minutes=15), t_in=20.25, oat=4.8, buf=34.8), "compressor_active": 1},
+    ]
+
+    # 1) 14:25 scenario: comp=1, mod=44% <= 48%, T_in=20.3 < 20.5 (not fast solar rise) -> holds Shift 0!
+    autopilot.save_state(dict(base_st))
+    s_hold = {
+        **_sample(t0, t_in=20.3, oat=4.8, buf=34.8),
+        "pdc_supply_temp_c": 35.9, "pdc_return_temp_c": 34.0,
+        "compressor_active": 1, "compressor_modulation_percent": 44.0, "compressor_phase": "heating",
+        "active_mode": "dhwAndHeating", "indoor_setpoint_bticino_c": 26.0, "grundfos_pump_active": 1,
+        "normal_setpoint_c": 21, "reduced_setpoint_c": 21, "dhw_setpoint_c": 47, "heating_curve_shift": 0,
+    }
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "_load_recent_samples", return_value=hist_mild), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        r_hold = autopilot.run_autopilot_tick(s_hold, dry_run=False, now_utc_override=t0, weather_cache_file=wx_file)
+    assert writes == [], f"Must hold Shift 0 when mod<=48% and T_in < 20.5 without fast solar rise, got {writes}"
+    assert abs(r_hold["comfort_target_lwt_c"] - 34.5) <= 0.2
+
+    # 2a) Once T_in reaches 20.5 >= 20.5, downward step proceeds normally
+    writes.clear()
+    autopilot.save_state(dict(base_st))
+    s_at_target = {**s_hold, "indoor_temp_bticino_c": 20.5}
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "_load_recent_samples", return_value=hist_mild), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        autopilot.run_autopilot_tick(s_at_target, dry_run=False, now_utc_override=t0, weather_cache_file=wx_file)
+    assert writes == [-1], f"Once T_in >= 20.5, stepdown -1 K must execute normally, got {writes}"
+
+    # 2b) Fast solar rise (slope >= 0.40 C/h) bypasses hold even if T_in=20.3 < 20.5
+    writes.clear()
+    autopilot.save_state(dict(base_st))
+    hist_solar = [
+        {**_sample(t0 - timedelta(minutes=30), t_in=19.9, oat=4.8, buf=35.0), "compressor_active": 1},
+        {**_sample(t0 - timedelta(minutes=15), t_in=20.1, oat=4.8, buf=34.8), "compressor_active": 1},
+    ]
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "_load_recent_samples", return_value=hist_solar), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        autopilot.run_autopilot_tick(s_hold, dry_run=False, now_utc_override=t0, weather_cache_file=wx_file)
+    assert len(writes) == 1 and writes[0] < 0, f"Fast solar rise must bypass hold, got {writes}"
+
+    # 3) While OFF (comp_active=0), cooling from 20.5 to 20.0 (gap=0.5 C) raises Shift immediately >= +2 K to anticipate restart
+    writes.clear()
+    autopilot.save_state({
+        **base_st,
+        "comfort_last_curve_write_utc": (t0 - timedelta(minutes=5)).isoformat(),
+    })
+    s_off_cool = {
+        **_sample(t0, t_in=20.0, oat=4.8, buf=28.0),
+        "pdc_supply_temp_c": 29.0, "pdc_return_temp_c": 28.0,
+        "compressor_active": 0, "compressor_modulation_percent": 0.0, "compressor_phase": "off",
+        "active_mode": "dhwAndHeating", "indoor_setpoint_bticino_c": 26.0, "grundfos_pump_active": 1,
+        "normal_setpoint_c": 21, "reduced_setpoint_c": 21, "dhw_setpoint_c": 47, "heating_curve_shift": -4,
+    }
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "_load_recent_samples", return_value=[]), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        r_cool = autopilot.run_autopilot_tick(s_off_cool, dry_run=False, now_utc_override=t0, weather_cache_file=wx_file)
+    assert len(writes) == 1 and writes[0] >= -2, f"Cooling while OFF must anticipate restart with immediate shift boost >= +2 K, got {writes}"
+    assert r_cool["comfort_target_lwt_c"] >= 32.0
+
+
 def main() -> int:
     print("=" * 72)
     print("  VITOCAL REMOTE - TEST SUITE METEO & CASI LIMITE AUTOPILOTA")
@@ -3320,6 +3420,7 @@ def main() -> int:
         ("60. Riavvio post-pausa centrato su LWT da raffreddamento & migrazione trim -3", test_60_v43_restart_after_off_targets_exact_lwt_by_cooling_and_trim_migration),
         ("61. Smoothing grafico Resistenza 3m/5.4m in charts.js preserva kWh totali", test_61_charts_js_rod_smoothing_preserves_totals_and_fills_3min_gaps),
         ("62. Defrost durante carica ACS (05/12 19:55), banda Res. continua & SW update v44", test_62_v44_dhw_internal_defrost_and_rod_band_continuity),
+        ("63. Hold mod<=48% sotto 20.5C & anticipo riaccensione OFF su raffreddamento (v45)", test_63_v45_low_mod_hold_until_target_and_off_restart_anticipation),
     ]
     for title, fn in cases:
         _run_case(title, fn)

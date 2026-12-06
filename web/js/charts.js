@@ -20,7 +20,7 @@ function isCompactChartViewport() {
   return typeof window !== "undefined" && window.innerWidth < 768;
 }
 
-let chartInteractionMode = isCompactChartViewport() ? "pan" : "read"; // "pan" (1F pan + tap/long-press scrub) | "read" (1F direct scrub)
+let chartInteractionMode = isCompactChartViewport() ? "pan" : "read"; // Touch uses unified Pan+Tap/Hold; desktop supports hover read + drag pan
 let xZoomRange = null; // { min, max } when zoomed/panned in X
 let yAutoFrozen = { yTemp: null, yOther: null };
 let activeModalAxis = null;
@@ -1685,26 +1685,26 @@ function initCharts(samples) {
 }
 
 function initChartControls() {
-  const modeBtn = document.getElementById("btnChartModeToggle");
-  if (modeBtn && modeBtn.dataset.bound !== "1") {
-    modeBtn.dataset.bound = "1";
-    modeBtn.addEventListener("click", () => {
-      chartInteractionMode = (chartInteractionMode === "read") ? "pan" : "read";
-      updateModeButtonUI();
-      if (telemetryChart) {
-        telemetryChart.options.plugins.tooltip.enabled = (!isCompactChartViewport() && chartInteractionMode === "read");
-        if (chartInteractionMode === "pan") {
-          clearScrubSelection();
-        }
-        telemetryChart.update("none");
+  const optsBtn = document.getElementById("btnToggleChartOptions");
+  const optsDrawer = document.getElementById("chartOptionsDrawer");
+  if (optsBtn && optsBtn.dataset.bound !== "1") {
+    optsBtn.dataset.bound = "1";
+    optsBtn.addEventListener("click", () => {
+      if (!optsDrawer) return;
+      const isOpen = optsDrawer.classList.toggle("open");
+      optsBtn.classList.toggle("active", isOpen);
+      if (!isOpen) {
+        const searchDrawer = document.getElementById("channelSearchDrawer");
+        if (searchDrawer) searchDrawer.classList.remove("open");
       }
-      if (typeof showToast === "function") {
-        showToast(
-          chartInteractionMode === "pan"
-            ? "✋ Pan: trascina 1 dito • Tap/tieni premuto = Mirino • 2×Tap = Zoom"
-            : "🧲 Mirino diretto: scorri 1 dito per leggere • 2 dita = Zoom/Pan"
-        );
-      }
+    });
+  }
+
+  const marginStrip = document.getElementById("chartOffMarginStrip");
+  if (marginStrip && marginStrip.dataset.bound !== "1") {
+    marginStrip.dataset.bound = "1";
+    marginStrip.addEventListener("click", () => {
+      marginStrip.classList.toggle("is-expanded");
     });
   }
 
@@ -1832,12 +1832,7 @@ function updatePresetButtonsUI() {
 }
 
 function updateModeButtonUI() {
-  const modeBtn = document.getElementById("btnChartModeToggle");
   const isPan = chartInteractionMode === "pan";
-  if (modeBtn) {
-    modeBtn.textContent = isPan ? "✋ Pan" : "🧲 Mirino";
-    modeBtn.classList.toggle("active", !isPan);
-  }
   const canvas = document.getElementById("telemetryChartCanvas");
   if (canvas) {
     canvas.style.cursor = isPan ? "grab" : "crosshair";
@@ -1925,11 +1920,16 @@ function updateChartOffMarginStrip(entry) {
   const detailEl = document.getElementById("chartOffMarginDetail");
   const fillEl = document.getElementById("chartOffMarginFill");
 
+  const wasExpanded = strip.classList.contains("is-expanded");
+  const setStripState = (stateCls) => {
+    strip.className = `chart-off-margin-strip ${stateCls}${wasExpanded ? " is-expanded" : ""}`;
+  };
+
   const chrono = (telemetryChart && telemetryChart._activityChrono && telemetryChart._activityChrono.length)
     ? telemetryChart._activityChrono
     : parseSamplesChrono(currentSamples);
   if (!chrono.length || typeof computeWo1cCutoffMargin !== "function") {
-    strip.className = "chart-off-margin-strip state-neutral";
+    setStripState("state-neutral");
     if (titleEl) titleEl.textContent = "🛡️ Margine OFF";
     if (valueEl) valueEl.textContent = "--";
     if (detailEl) detailEl.textContent = "In attesa telemetria";
@@ -1956,7 +1956,7 @@ function updateChartOffMarginStrip(entry) {
   const prefix = isInspecting ? `📍 ${hhmm}` : "🛡️ Live";
 
   if (isOffline) {
-    strip.className = "chart-off-margin-strip state-offline";
+    setStripState("state-offline");
     if (titleEl) titleEl.textContent = `${prefix} · Offline`;
     if (valueEl) valueEl.textContent = "N/D";
     if (detailEl) detailEl.textContent = "Blackout connettività cloud — dato sospeso";
@@ -1966,7 +1966,7 @@ function updateChartOffMarginStrip(entry) {
 
   const info = computeWo1cCutoffMargin(targetEntry.sample, sliceSamples);
   if (!info || info.mode === "idle") {
-    strip.className = "chart-off-margin-strip state-neutral";
+    setStripState("state-neutral");
     if (titleEl) titleEl.textContent = `${prefix} · Standby`;
     if (valueEl) valueEl.textContent = "OFF";
     if (detailEl) detailEl.textContent = info && info.detail ? info.detail : "Compressore fermo";
@@ -1974,7 +1974,7 @@ function updateChartOffMarginStrip(entry) {
     return;
   }
   if (info.mode === "offline") {
-    strip.className = "chart-off-margin-strip state-offline";
+    setStripState("state-offline");
     if (titleEl) titleEl.textContent = `${prefix} · Offline`;
     if (valueEl) valueEl.textContent = "N/D";
     if (detailEl) detailEl.textContent = info.detail || "Connessione assente";
@@ -1990,7 +1990,7 @@ function updateChartOffMarginStrip(entry) {
     ? "state-red"
     : (info.level === "amber" ? "state-amber" : "state-green");
 
-  strip.className = `chart-off-margin-strip ${levelClass}`;
+  setStripState(levelClass);
   if (titleEl) titleEl.textContent = `${prefix} · Lontano da OFF:`;
   if (valueEl) valueEl.textContent = marginStr;
   if (detailEl) {
@@ -3531,3 +3531,141 @@ function renderChannelSearchResults() {
     });
   });
 }
+
+let familySimpleChart = null;
+
+function renderFamilySimpleChart(series, periodHours) {
+  const canvas = document.getElementById("familySimpleChartCanvas");
+  if (!canvas || typeof Chart === "undefined") return;
+
+  const list = Array.isArray(series) ? series : [];
+  const indoorPts = [];
+  const floorPts = [];
+  const outdoorPts = [];
+  for (let i = 0; i < list.length; i++) {
+    const pt = list[i];
+    if (!pt || pt.ts == null) continue;
+    if (pt.tIn != null) indoorPts.push({ x: pt.ts, y: pt.tIn });
+    if (pt.tFloor != null) floorPts.push({ x: pt.ts, y: pt.tFloor });
+    if (pt.tOut != null) outdoorPts.push({ x: pt.ts, y: pt.tOut });
+  }
+
+  const lastPt = list.length ? list[list.length - 1] : null;
+  const elIn = document.getElementById("famLegIndoor");
+  const elFl = document.getElementById("famLegFloor");
+  const elOut = document.getElementById("famLegOutdoor");
+  if (elIn) elIn.textContent = (lastPt && lastPt.tIn != null) ? `${lastPt.tIn.toFixed(1)}°` : "--°";
+  if (elFl) elFl.textContent = (lastPt && lastPt.tFloor != null) ? `${lastPt.tFloor.toFixed(1)}°` : "--°";
+  if (elOut) elOut.textContent = (lastPt && lastPt.tOut != null) ? `${lastPt.tOut.toFixed(1)}°` : "--°";
+
+  const isLong = periodHours === 0 || Number(periodHours) > 48;
+  const timeUnit = (periodHours === 0 || Number(periodHours) >= 168) ? "day" : "hour";
+
+  const datasets = [
+    {
+      label: "Casa",
+      data: indoorPts,
+      borderColor: "#10b981",
+      backgroundColor: "rgba(16, 185, 129, 0.12)",
+      borderWidth: 2.8,
+      pointRadius: 0,
+      pointHoverRadius: 5,
+      tension: 0.28,
+      spanGaps: true,
+    },
+    {
+      label: "Acqua Pavimenti",
+      data: floorPts,
+      borderColor: "#f59e0b",
+      backgroundColor: "rgba(245, 158, 11, 0.08)",
+      borderWidth: 2.2,
+      pointRadius: 0,
+      pointHoverRadius: 4,
+      tension: 0.25,
+      spanGaps: true,
+    },
+    {
+      label: "Esterno",
+      data: outdoorPts,
+      borderColor: "#38bdf8",
+      backgroundColor: "rgba(56, 189, 248, 0.08)",
+      borderWidth: 2.0,
+      pointRadius: 0,
+      pointHoverRadius: 4,
+      tension: 0.25,
+      spanGaps: true,
+    },
+  ];
+
+  if (familySimpleChart) {
+    familySimpleChart.data.datasets = datasets;
+    familySimpleChart.options.scales.x.time.unit = timeUnit;
+    familySimpleChart.options.scales.x.time.displayFormats = { hour: "HH:mm", day: "dd/MM" };
+    familySimpleChart.update("none");
+    return;
+  }
+
+  familySimpleChart = new Chart(canvas.getContext("2d"), {
+    type: "line",
+    data: { datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: "rgba(15, 23, 42, 0.96)",
+          borderColor: "rgba(56, 189, 248, 0.4)",
+          borderWidth: 1,
+          titleColor: "#38bdf8",
+          bodyColor: "#f8fafc",
+          padding: 10,
+          callbacks: {
+            title: (items) => {
+              if (!items || !items.length) return "";
+              const d = new Date(items[0].parsed.x);
+              return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+            },
+            label: (ctx) => {
+              const v = ctx.parsed && ctx.parsed.y != null ? ctx.parsed.y.toFixed(1) : "--";
+              return ` ${ctx.dataset.label}: ${v} °C`;
+            },
+          },
+        },
+      },
+      scales: {
+        x: {
+          type: "time",
+          time: {
+            unit: timeUnit,
+            displayFormats: { hour: "HH:mm", day: "dd/MM" },
+          },
+          grid: { color: "rgba(51, 65, 85, 0.35)" },
+          ticks: {
+            color: "#94a3b8",
+            font: { size: 10 },
+            maxTicksLimit: isLong ? 6 : 7,
+            maxRotation: 0,
+          },
+        },
+        y: {
+          grid: { color: "rgba(51, 65, 85, 0.35)" },
+          ticks: {
+            color: "#cbd5e1",
+            font: { size: 10 },
+            callback: (v) => `${v}°`,
+          },
+        },
+      },
+    },
+  });
+}
+
+function resizeFamilySimpleChart() {
+  if (familySimpleChart) familySimpleChart.resize();
+}
+
+window.renderFamilySimpleChart = renderFamilySimpleChart;
+window.resizeFamilySimpleChart = resizeFamilySimpleChart;

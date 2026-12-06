@@ -276,10 +276,10 @@ const HELP_CATALOG = {
     tip: "Confronta il punto con la modulazione % e con la Grundfos: se stacca mentre la Grundfos è OFF, il puffer si è saturato subito."
   },
   chart_axes_zoom: {
-    title: "🔍 Gesti Touch Smart (Stile TradingView)",
-    what: "Su smartphone: trascina con 1 dito per spostare nel tempo, tocca o tieni premuto (180 ms) per agganciare il mirino magnetico con barra HUD fissa (senza coprire le curve!), fai doppio-tap per Zoom 2× / Reset e usa 2 dita per pinch zoom X.",
-    impact: "Gli assi Y restano bloccati durante zoom/pan in X e l'asse destro si nasconde automaticamente se non usato (più spazio alle curve). Tocca direttamente i numeri sugli assi o le pillole °C / % per fissare la scala.",
-    tip: "Usa ◀ Ciclo ▶ in alto per saltare rapidamente tra tutti i cicli del compressore (es. 24/11 ↔ 21/11)!"
+    title: "🔍 Gesti Touch Smart (Stile App Finanza)",
+    what: "Su smartphone: trascina con 1 dito per scorrere nel tempo, tocca un punto (o tieni premuto 180 ms e scorri) per leggere i valori esatti col mirino nella barra superiore, fai doppio-tap per Zoom 2× / Reset e usa 2 dita per allargare/stringere l'asse X.",
+    impact: "Gli assi Y restano fermi durante zoom e scorrimento. Tocca direttamente i numeri sugli assi o apri ⚙️ Opzioni in alto per cambiare preset, canali, bande o scala Y.",
+    tip: "Usa ◀ Ciclo ▶ in alto per saltare rapidamente tra un ciclo e l'altro del compressore!"
   },
   analytics_score: {
     title: "🎯 Qualità Modulazione & Sicurezza Gelo",
@@ -323,11 +323,26 @@ function showCustomHelpModal(entry) {
   const modal = document.getElementById("helpInfoModal");
   if (!entry || !modal) return;
   const titleEl = document.getElementById("helpModalTitle");
+  const liveStripEl = document.getElementById("helpModalLiveStrip");
   const whatEl = document.getElementById("helpModalWhat");
   const impactEl = document.getElementById("helpModalImpact");
   const tipEl = document.getElementById("helpModalTip");
   const dynEl = document.getElementById("helpModalDynamicBox");
   if (titleEl) titleEl.textContent = entry.title || "ℹ️ Stato Impianto";
+  if (liveStripEl) {
+    if (Array.isArray(entry.liveStats) && entry.liveStats.length > 0) {
+      liveStripEl.innerHTML = entry.liveStats.map(st => `
+        <div class="help-live-stat-card is-${st.tone || "muted"}">
+          <span class="help-live-stat-lbl">${st.icon || ""} ${st.label || ""}</span>
+          <strong class="help-live-stat-val">${st.value || "--"}</strong>
+        </div>
+      `).join("");
+      liveStripEl.style.display = "grid";
+    } else {
+      liveStripEl.style.display = "none";
+      liveStripEl.innerHTML = "";
+    }
+  }
   if (whatEl) whatEl.textContent = entry.what || "";
   if (impactEl) impactEl.textContent = entry.impact || "";
   if (tipEl) tipEl.textContent = entry.tip || "";
@@ -345,12 +360,17 @@ function openHelpModal(helpKey) {
   if (!entry || !modal) return;
 
   const titleEl = document.getElementById("helpModalTitle");
+  const liveStripEl = document.getElementById("helpModalLiveStrip");
   const whatEl = document.getElementById("helpModalWhat");
   const impactEl = document.getElementById("helpModalImpact");
   const tipEl = document.getElementById("helpModalTip");
   const dynEl = document.getElementById("helpModalDynamicBox");
 
   if (titleEl) titleEl.textContent = entry.title;
+  if (liveStripEl) {
+    liveStripEl.style.display = "none";
+    liveStripEl.innerHTML = "";
+  }
   if (whatEl) whatEl.textContent = entry.what;
   if (impactEl) impactEl.textContent = entry.impact;
   if (tipEl) tipEl.textContent = entry.tip;
