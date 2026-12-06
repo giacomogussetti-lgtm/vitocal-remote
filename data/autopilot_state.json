@@ -6,10 +6,10 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-12-06T03:24:31.508407+00:00",
+  "last_eval_utc": "2026-12-06T03:27:28.872588+00:00",
   "last_action_utc": "2026-12-06T03:01:22.554117+00:00",
   "last_action_reason": "🔥 Comfort Casa H24 (20.1°C → 20.5°C, ACS ON 47°C): Mantenimento Efficiente (LWT 27.3°C, Trim -2K)",
-  "indoor_slope_c_per_h": 0.161,
+  "indoor_slope_c_per_h": 0.146,
   "calculated_target_lwt_c": 27.3,
   "calculated_pdc_setpoint_c": 20,
   "target_pdc_setpoint_c": 20,
@@ -27,7 +27,7 @@
   "heating_rod_delta_s": 1115,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-12-06T03:24:31.508407+00:00",
+  "last_grundfos_run_utc": "2026-12-06T03:27:28.872588+00:00",
   "last_anti_seize_utc": null,
   "bticino_allow_on_until_utc": null,
   "error_counter_d6": 0,
@@ -77,7 +77,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "06/12 04:24",
+    "evaluated_local": "06/12 04:27",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -129,9 +129,9 @@
     },
     "projection_to_tomorrow": {
       "start_tin_c": 20.1,
-      "min_tin_c": 15.51,
-      "end_tin_c": 15.51,
-      "hours_simulated": 30.6,
+      "min_tin_c": 15.52,
+      "end_tin_c": 15.52,
+      "hours_simulated": 30.5,
       "target_local": "07/12 11:00",
       "first_below_tmin_local": null,
       "first_below_safe_local": null
@@ -146,7 +146,7 @@
     "decision_trace": [
       "Finestra Oggi: 11:00–16:00 (COP netto stimato 4.63, OAT +2.3°C, RH 55%, Brina BASSO, allineata a statica).",
       "Finestra Domani: 11:00–16:00 (COP netto 4.75, OAT +3.2°C, RH 61%, Brina BASSO).",
-      "Proiezione prudenziale sicurezza fino a domani 11:00 (30.6h, UA×1.15=0.220): 20.1°C → 15.5°C (min 15.5°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
+      "Proiezione prudenziale sicurezza fino a domani 11:00 (30.5h, UA×1.15=0.220): 20.1°C → 15.5°C (min 15.5°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
     ],
     "assumptions": {
       "ua_raw_c_24h_k": 0.191,
@@ -188,9 +188,9 @@
     "hours_min": 6.5,
     "hours_max": 8.0,
     "progress_pct": 91,
-    "ready_min_local": "06/12 10:54",
-    "ready_max_local": "06/12 12:24",
-    "summary": "Circa 6–8 ore (06/12 10:54 – 06/12 12:24)",
+    "ready_min_local": "06/12 10:57",
+    "ready_max_local": "06/12 12:27",
+    "summary": "Circa 6–8 ore (06/12 10:57 – 06/12 12:27)",
     "weather_used": true,
     "forecast_days_count": 7,
     "oat_min_c": 1.3,
@@ -261,28 +261,21 @@
   "legionella_status": "running",
   "legionella_started_utc": "2026-12-06T03:01:22.554117+00:00",
   "legionella_trigger_reason": "weekly_night",
-  "legionella_max_temp_c": 47.7,
-  "legionella_last_rise_utc": "2026-12-06T03:24:31.508407+00:00",
+  "legionella_max_temp_c": 48.7,
+  "legionella_last_rise_utc": "2026-12-06T03:27:28.872588+00:00",
   "legionella_postponed_until_night_date": null,
   "legionella_last_attempt_date": "2026-12-06",
   "legionella_last_error": null,
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-12-06",
-    "viessmann_reads": 99,
+    "viessmann_reads": 101,
     "viessmann_writes": 5,
-    "bticino_reads": 90,
+    "bticino_reads": 92,
     "bticino_writes": 0,
     "cronjob_patches": 1,
-    "github_runs": 45,
+    "github_runs": 46,
     "recent_events": [
-      {
-        "ts": "2026-12-05T03:24:32.293692+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-12-05T03:27:39.928825+00:00",
         "lbl": "telemetry_poll",
@@ -2557,6 +2550,13 @@
       },
       {
         "ts": "2026-12-06T03:24:31.501692+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
+      },
+      {
+        "ts": "2026-12-06T03:27:28.864142+00:00",
         "lbl": "telemetry_poll",
         "vr": 2,
         "br": 2,
