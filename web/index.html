@@ -10,13 +10,13 @@
   <title>Vitocal Remote - SCADA Mobile</title>
   
   <!-- PWA Manifest & Icons -->
-  <link rel="manifest" href="manifest.json?v=47">
-  <link rel="icon" type="image/png" sizes="192x192" href="icons/logo-app-192.png?v=47">
-  <link rel="apple-touch-icon" sizes="180x180" href="icons/logo-app-180.png?v=47">
-  <link rel="apple-touch-icon" sizes="192x192" href="icons/logo-app-192.png?v=47">
+  <link rel="manifest" href="manifest.json?v=48">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/logo-app-192.png?v=48">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/logo-app-180.png?v=48">
+  <link rel="apple-touch-icon" sizes="192x192" href="icons/logo-app-192.png?v=48">
 
   <!-- CSS Stylesheet -->
-  <link rel="stylesheet" href="css/styles.css?v=47">
+  <link rel="stylesheet" href="css/styles.css?v=48">
 
   <!-- Chart.js & Continuous Time Date Adapter (Offline First & PWA Ready) -->
   <script src="js/chart.min.js"></script>
@@ -26,11 +26,11 @@
 
   <!-- Full-Screen Boot Splash Screen -->
   <div id="appBootSplash" class="app-boot-splash" role="presentation" aria-hidden="true">
-    <img src="icons/splash-boot.jpg?v=47" alt="" class="app-boot-bg">
+    <img src="icons/splash-boot.jpg?v=48" alt="" class="app-boot-bg">
     <div class="app-boot-vignette"></div>
     <div class="app-boot-overlay">
       <div class="app-boot-brand-row">
-        <img src="icons/logo-app-192.png?v=47" alt="Vitocal" class="app-boot-avatar">
+        <img src="icons/logo-app-192.png?v=48" alt="Vitocal" class="app-boot-avatar">
         <div>
           <div class="app-boot-title">VITOCAL REMOTE</div>
           <div class="app-boot-sub">Casa in Montagna</div>
@@ -43,7 +43,7 @@
   <!-- Top Navigation Header -->
   <header>
     <div class="brand">
-      <img src="icons/logo-app-192.png?v=47" alt="Logo" class="brand-icon">
+      <img src="icons/logo-app-192.png?v=48" alt="Logo" class="brand-icon">
       <div>
         <div class="brand-title">VITOCAL REMOTE</div>
       </div>
@@ -146,7 +146,7 @@
       <div id="homeLegionellaAlertBanner" class="home-legionella-banner" style="display: none;">
         <div class="home-legionella-msg" id="homeLegionellaAlertText"></div>
         <div class="home-legionella-actions" id="homeLegionellaAlertActions">
-          <button type="button" class="home-legionella-postpone-btn" id="btnHomeLegionellaPostpone">🌙 Rimanda a stanotte (04:00)</button>
+          <button type="button" class="home-legionella-postpone-btn" id="btnHomeLegionellaPostpone">🌙 Rimanda a stanotte (03:00)</button>
         </div>
       </div>
 
@@ -742,7 +742,13 @@
               </div>
               <div class="cmd-inline-field">
                 <label for="apLegionellaNightHour" class="label-with-help">Ora Notturna Antilegionella <button type="button" class="help-info-btn" data-help-key="ap_legionella" aria-label="Spiegazione Antilegionella">i</button></label>
-                <input type="number" id="apLegionellaNightHour" class="form-input" min="0" max="23" step="1" value="4">
+                <select id="apLegionellaNightHour" class="form-input">
+                  <option value="23">23:00 (Silent + L1)</option>
+                  <option value="0">00:00 (Silent + L1)</option>
+                  <option value="1">01:00 (Silent + L1)</option>
+                  <option value="2">02:00 (Silent + L1)</option>
+                  <option value="3" selected>03:00 (consigliato · fine &lt;05:40)</option>
+                </select>
               </div>
               <div class="cmd-inline-field">
                 <label for="apLegionellaIntervalDays">Intervallo Antilegionella (gg)</label>
@@ -767,7 +773,7 @@
             </label>
             <label class="ap-checkbox-row" style="margin-top: 4px; margin-bottom: 4px;">
               <input type="checkbox" id="apLegionellaEnabled" checked>
-              <span>🦠 Antilegionella Automatica (60 °C al 1° avvio dopo lungo fermo + 1×/sett. di notte a casa abitata)</span>
+              <span>🦠 Antilegionella Automatica Notturna (60 °C in Silent + L1 22:20–05:50: 1ª notte Estate / 2ª notte Inverno freddo, poi 1×/sett.)</span>
             </label>
             <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:6px;">
               <span id="apLegionellaStatusHint" class="cmd-quota-hint" style="margin:0;">🦠 Stato: in attesa dati...</span>
@@ -1715,12 +1721,12 @@
   <div id="toast"></div>
 
   <!-- Scripts -->
-  <script src="js/synoptic.js?v=47"></script>
-  <script src="js/charts.js?v=47"></script>
-  <script src="js/analytics.js?v=47"></script>
-  <script src="js/commands.js?v=47"></script>
-  <script src="js/help.js?v=47"></script>
-  <script src="js/invite.js?v=47"></script>
-  <script src="js/app.js?v=47"></script>
+  <script src="js/synoptic.js?v=48"></script>
+  <script src="js/charts.js?v=48"></script>
+  <script src="js/analytics.js?v=48"></script>
+  <script src="js/commands.js?v=48"></script>
+  <script src="js/help.js?v=48"></script>
+  <script src="js/invite.js?v=48"></script>
+  <script src="js/app.js?v=48"></script>
 </body>
 </html>

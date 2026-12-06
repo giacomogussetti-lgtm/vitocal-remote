@@ -163,7 +163,7 @@
 
 | Parametro Hardware | Valore Rilevato (18/11/2026) | Origine / Note |
 | :--- | :--- | :--- |
-| **Vitocal Modello** | `AWBT-E-AC 111.A16` (CU401B_S_64) | 11 kW split R410A, S/N 7733734301040129 |
+| **Vitocal Modello** | `AWBT-M-E-AC 111.A12` (`CU401B_S_64`) | 11.5 kW @ A7/W35 (7.9 kW @ A2/W35), 230V~, max 5.3 kWₑ (29 A), R410A 2.5+0.7=3.2 kg |
 | **Temp. Esterna** | 5.9 °C | Sonda esterna Viessmann |
 | **Temp. Puffer Inerziale 200L** | 13.2 °C | Sonda superiore buffer top |
 | **Temp. Mandata PdC** | 11.5 °C | Circuito secondario mandata |
@@ -462,3 +462,17 @@
   - Aggiunto pulsante **`24h`** e rinominato `2gg →` **`48h`** (`Oggi · 24h · 48h · 7gg · 30gg · Tutto`), sincronizzato bidirezionalmente con la nuova barra sopra **`📈 Andamento Casa`** (`#familyChartTimeframeButtons`).
 - **Bande Verticali ON nel Grafico Famiglia (`web/js/analytics.js`, `web/js/charts.js`)**: `computePeriodAnalytics` calcola `activityRuns` a piena risoluzione (prima del downsampling `windowSeries`); `familyActivityBandsPlugin` disegna bande arancioni traslucide + tacca superiore per il riscaldamento acceso (`#famLegDhwPill` azzurra per acqua docce quando presente) e tooltip contestuale.
 - **Qualità & Verifica (`vitocal-remote-v47`)**: aggiunta `test_65` (**`65/65` test PASS**), `check_web_js.py` + `prepare_github_export.py` + `security_check.py` 100% PASS, confermate le scalature WO1C dalle foto box del `06/12` contro manuale `6150133 GB` (`6008=70 → 7.0 K` p. 227, `600D=4 → 4 K/h` p. 228, `7209=20 → +2.0 K` p. 248: zero errori `10×`), e audit live PWA su GitHub Pages con `0` errori console.
+
+### O. Completato (`06/12/2026`, `vitocal-remote-v48`) — Targhetta `111.A12`, `Fig. 33` (`SC 4.7 K`), Gewiss `6.5 kW` + `L1 22:20–05:50` & Antilegionella Notturna Sicura
+- **Identità Hardware Reale da Targhetta ODU & Verifica `Fig. 33` (`19:22–19:23 CET`)**:
+  - Confermato modello **`AWBT-M-E-AC 111.A12`** (`2022`, `230 V~`, fusibile `32 A`, `11.5 kW` @ A7/W35, `7.9 kW` @ A2/W35, assorbimento elettrico max **`5.3 kW` (`29 A`)**, carica **R410A `2.5 + 0.7 = 3.2 kg`**).
+  - **`Fig. 33` & `Fig. 17`**: `tc = 38.0 °C`, `T_liq = 33.3 °C` → **Sottoraffreddamento reale `4.7 K`** (circuito frigo 100% sano, nessuna perdita di gas), `22.5 bara`, `T_hg 63.9°/69.0 °C`, `LWT 37.1°/EWT 32.8°` (`ΔT 4.3 K`), `SEK_PUMPE1 100%`, `Mod 86% (100 Hz)`, `EEV 90%`, `t0 = -8.0 °C`, aria ODU **`-2.0 °C`** (`4.3 K` più fredda della sonda parete `+2.3 °C`), `Fan 98%/97%`, `0/0` protezioni.
+  - **Fix Tabella NIST R410A (`storage/analytics.py`, `web/js/charts.js`)**: corretti i valori superiori (`21.44 bar @ 35°C`, `24.28 bar @ 40°C`, eliminando `-0.7 K` d'errore; il residuo `+1.1 K` verso `38.0 °C` è offset fisico `tc`).
+  - **Punto #1 Gewiss `4.10 kW` (`@ 86% / 100 Hz`)**: al netto dei carichi casa (`~3.90–4.04 kW` PdC+GF vs `3.04 kW` stimati da `M1`). **Modello `M1` NON ancora modificato** su richiesta utente: in attesa della seconda lettura a basso carico (`40–50%`).
+- **Sicurezza Elettrica & Antilegionella Esclusivamente Notturna (`scripts/autopilot.py`, `scripts/cloud_commander.py`, `data/autopilot_config.json`, `web/`)**:
+  - **Interventi in Box (`06/12` sera)**: alzato relè carichi Gewiss da `6.0` a **`6.5 kW`** (entro i `6.60 kW` continui Enel 6 kW); impostato in WO1C **`Prog. or. risc. elettr.` = `22:20 – 05:50`** tutti i giorni (coincidente con Silent Mode hardware `22:00–06:00`, `Mod ≤ 63%`), impedendo qualsiasi parallelo diurno `PdC 86% (~4 kW) + L1 (~3 kW)` > `6.5 kW`.
+  - **Autopilota `v48` (`_run_legionella_manager`)**:
+    * Avvio **esclusivamente notturno** dentro `22:30–05:40` (default **`03:00`**, ammessi `23, 0, 1, 2, 3`, slot avvio `45 min` compatibile con cron Estate `15 min`, **hard cutoff `05:40`** con riprova la notte successiva se non raggiunti `≥ 58 °C`, `max_runtime_min = 150`, guardia `rem_min ≥ 135m` se bollitore `< 30 °C`).
+    * **Prima accensione dopo fermo lungo (`≥ 5 gg`)**: parte la **`1ª notte`** in `summer_dhw` (o casa calda), e rimanda alla **`2ª notte`** in `comfort_home` freddo (`uptime < 24h` e `T_in < T_tgt − 3.0 °C`) per dare priorità al riscaldamento massetto; poi cadenza settimanale ogni `7 gg` (risolto edge-case `idle_days ≥ 5` con `interval_days > 5`).
+    * Risolto bug `UnboundLocalError` su `v_conn` in `cloud_commander.py` (`legionella_trigger_now` e `legionella_postpone_night`), aggiunta validazione stretta `(23, 0, 1, 2, 3)`.
+    * **PWA `v48`**: `<select>` ore sicure in Comandi, avvio manuale diurno reindirizzato a prenotazione notturna, banner e testi help aggiornati, **`66/66` test PASS**, `check_web_js.py` + `security_check.py` 100% PASS.

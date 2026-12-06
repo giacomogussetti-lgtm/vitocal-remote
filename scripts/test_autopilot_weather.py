@@ -2447,6 +2447,7 @@ def test_51_comfort_brief_manual_pause_resumes_from_live_tin(cfg_file: Path, st_
         "comfort_started_utc": (t_resume - timedelta(hours=40)).isoformat(),
         "comfort_start_temp_c": 10.5,
         "dhw_idle_since_utc": (t_resume - timedelta(hours=2)).isoformat(),
+        "dhw_last_legionella_ok_utc": (t_resume - timedelta(days=2)).isoformat(),
     })
     s_live = {
         **_sample(t_resume, t_in=19.4, oat=3.0, buf=35.0),
@@ -2613,20 +2614,20 @@ def test_54_conditional_legionella_manager_full_lifecycle(cfg_file: Path, st_fil
     assert st_away["legionella_status"] == "idle"
 
     # 3) First DHW startup after >= 5 days idle:
-    #    3a) Wait in 'waiting_preheat' while tank is cold (< 44 C) to protect 6.0 kW Gewiss limit
+    #    3a) Daytime (14:00) NEVER launches oneTimeCharge; schedules night Silent + L1 slot (03:00)
     cfg_comf = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_dhw_enabled=True, comfort_target_temp_c=21.0, comfort_dhw_temp_c=47)
     st_pre_idle = {
         **autopilot.DEFAULT_STATE,
         "state": "COMFORT_ACTIVE",
         "active_mode_profile": "comfort_home",
-        "comfort_started_utc": (now_utc - timedelta(minutes=10)).isoformat(),
+        "comfort_started_utc": (now_utc - timedelta(hours=30)).isoformat(),
         "comfort_schedule_24h_applied": True,
         "comfort_last_bticino_refresh_utc": now_utc.isoformat(),
         "dhw_idle_since_utc": (now_utc - timedelta(days=6)).isoformat(),
         "dhw_last_legionella_ok_utc": (now_utc - timedelta(days=14)).isoformat(),
     }
     s_dhw = {
-        **_sample(now_utc, t_in=16.0, oat=3.0, buf=32.0),
+        **_sample(now_utc, t_in=19.0, oat=3.0, buf=32.0),
         "dhw_storage_temp_c": 14.0,
         "indoor_setpoint_bticino_c": 26.0, "grundfos_pump_active": 1, "active_mode": "dhwAndHeating",
         "normal_setpoint_c": 21, "reduced_setpoint_c": 21, "dhw_setpoint_c": 47, "heating_curve_shift": 2,
@@ -2635,32 +2636,39 @@ def test_54_conditional_legionella_manager_full_lifecycle(cfg_file: Path, st_fil
          patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
          patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
         st_wait = autopilot._run_legionella_manager(cfg_comf, dict(st_pre_idle), s_dhw, now_utc, now_loc, dry_run=False)
-        assert otc_calls == [], f"Must wait for preheat >= 44 C before starting oneTimeCharge, got {otc_calls}"
-        assert st_wait["legionella_status"] == "waiting_preheat"
+        assert otc_calls == [], f"Must NEVER run during daytime, got {otc_calls}"
+        assert st_wait["legionella_status"] == "scheduled_night"
+        assert st_wait["legionella_scheduled_night_date"] == "2026-12-11"
         assert st_wait["dhw_idle_since_utc"] == st_pre_idle["dhw_idle_since_utc"]
 
-        # 3b) Once tank reaches >= 44 C in heat-pump-only mode, triggers temp2=60 & oneTimeCharge(True)
-        st_first = autopilot._run_legionella_manager(cfg_comf, dict(st_wait), {**s_dhw, "dhw_storage_temp_c": 45.0}, now_utc, now_loc, dry_run=False)
+        # 3b) At 03:05 local inside Silent + L1 window, triggers temp2=60 & oneTimeCharge(True)
+        t_first_loc = datetime(2026, 12, 11, 3, 5, tzinfo=tz)
+        t_first_utc = t_first_loc.astimezone(timezone.utc)
+        st_first = autopilot._run_legionella_manager(
+            cfg_comf, dict(st_wait), {**s_dhw, "dhw_storage_temp_c": 45.0}, t_first_utc, t_first_loc, dry_run=False
+        )
     assert t2_calls == [60] and otc_calls == [True]
-    assert st_first["legionella_status"] == "running" and st_first["legionella_trigger_reason"] == "first_start_after_idle"
+    assert st_first["legionella_status"] == "running" and st_first["legionella_trigger_reason"] == "first_night_after_idle"
 
     # 4) Anti-stall guard stops cycle cleanly if stalled >= 45m above 54 C
     otc_calls.clear()
+    t_stall_loc = datetime(2026, 12, 11, 4, 15, tzinfo=tz)
+    t_stall_utc = t_stall_loc.astimezone(timezone.utc)
     st_stall_in = {
         **st_first,
-        "legionella_started_utc": (now_utc - timedelta(minutes=70)).isoformat(),
+        "legionella_started_utc": (t_stall_utc - timedelta(minutes=70)).isoformat(),
         "legionella_max_temp_c": 56.2,
-        "legionella_last_rise_utc": (now_utc - timedelta(minutes=50)).isoformat(),
+        "legionella_last_rise_utc": (t_stall_utc - timedelta(minutes=50)).isoformat(),
     }
     with patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()):
         st_stall_out = autopilot._run_legionella_manager(
-            cfg_comf, st_stall_in, {**s_dhw, "dhw_storage_temp_c": 56.1}, now_utc, now_loc, dry_run=False
+            cfg_comf, st_stall_in, {**s_dhw, "dhw_storage_temp_c": 56.1}, t_stall_utc, t_stall_loc, dry_run=False
         )
     assert otc_calls == [False] and st_stall_out["legionella_status"] == "stalled_timeout"
 
-    # 5) Weekly night run at 04:00 local (even when postponed at 02:00 same morning)
+    # 5) Weekly night run at 03:05 local (when postponed to same night)
     otc_calls.clear()
-    t_night_loc = datetime(2026, 12, 11, 4, 5, tzinfo=tz)
+    t_night_loc = datetime(2026, 12, 11, 3, 5, tzinfo=tz)
     t_night_utc = t_night_loc.astimezone(timezone.utc)
     st_post = {
         **autopilot.DEFAULT_STATE,
@@ -2906,8 +2914,8 @@ def test_57_legionella_postpone_from_waiting_preheat_and_v42_config_validation(c
     class DummyBT:
         pass
 
-    autopilot.save_config(dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_dhw_enabled=True, legionella_night_hour=4))
-    autopilot.save_state({**autopilot.DEFAULT_STATE, "state": "COMFORT_ACTIVE", "legionella_status": "waiting_preheat"})
+    autopilot.save_config(dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_dhw_enabled=True, legionella_night_hour=3))
+    autopilot.save_state({**autopilot.DEFAULT_STATE, "state": "COMFORT_ACTIVE", "legionella_status": "scheduled_night"})
 
     with patch.object(cloud_commander, "ViessmannConnector", return_value=DummyVi()), \
          patch.object(cloud_commander, "BTicinoConnector", return_value=DummyBT()), \
@@ -3440,7 +3448,181 @@ def test_65_v47_synoptic_syntax_and_energia_ux(_cfg: str, _st: str, _wx: str):
     assert 'id="analyticsFilterButtons"' in html_src and 'data-hours="24"' in html_src and 'data-hours="48"' in html_src
     assert 'id="familyChartTimeframeButtons"' in html_src and "Acceso (riscalda)" in html_src
     assert "Resa Termica Totale" in html_src and "Energia elettrica inserita" in html_src
-    assert "setAnalyticsTimeframe" in app_src and "vitocal-remote-v47" in sw_src
+    assert "setAnalyticsTimeframe" in app_src and "vitocal-remote-v48" in sw_src
+
+
+def test_66_v48_night_only_legionella_all_edge_cases(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    from scripts import cloud_commander
+    from storage.analytics import r410a_cond_temp_c
+    import re
+
+    tz = _rome_tz()
+    otc_calls: list[bool] = []
+    t2_calls: list[int] = []
+
+    class DummyVi:
+        def connect(self): return None
+        def get_telemetry(self): return {"dhw_storage_temp_c": 46.0, "dhw_temp2_setpoint_c": 60.0}
+        def set_dhw_temp2(self, t): t2_calls.append(int(t)); return True, "OK"
+        def set_dhw_onetime_charge(self, active): otc_calls.append(bool(active)); return True, "OK"
+
+    # 1) Summer (summer_dhw) after 6 days idle (< 7 weekly interval):
+    #    Daytime 15:00 -> scheduled_night for 1st night; at 03:10 (15m summer cron) -> starts first_night_after_idle!
+    cfg_sum = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="summer_dhw", summer_dhw_temp_c=45, legionella_night_hour=3)
+    t_day_loc = datetime(2026, 7, 10, 15, 0, tzinfo=tz)
+    t_day_utc = t_day_loc.astimezone(timezone.utc)
+    st_sum_in = {
+        **autopilot.DEFAULT_STATE,
+        "state": "SUMMER_DHW",
+        "active_mode_profile": "summer_dhw",
+        "dhw_idle_since_utc": (t_day_utc - timedelta(days=6)).isoformat(),
+        "dhw_last_legionella_ok_utc": (t_day_utc - timedelta(days=6, hours=2)).isoformat(),  # < 7d interval, yet < idle_since? wait: make last_ok BEFORE idle_since
+    }
+    st_sum_in["dhw_last_legionella_ok_utc"] = (t_day_utc - timedelta(days=6, hours=12)).isoformat()
+    # Set interval_days=10 to specifically prove idle_days >= 5 triggers even when days_since_ok < interval_days!
+    cfg_sum_iv10 = {**cfg_sum, "legionella_interval_days": 10}
+    s_sum = {**_sample(t_day_utc, t_in=24.0, oat=22.0, buf=25.0), "active_mode": "dhw", "dhw_storage_temp_c": 44.0, "dhw_setpoint_c": 45.0}
+    with patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()):
+        st_sum_day = autopilot._run_legionella_manager(cfg_sum_iv10, dict(st_sum_in), s_sum, t_day_utc, t_day_loc, dry_run=False)
+        assert otc_calls == [], f"Summer daytime must NOT start legionella, got {otc_calls}"
+        assert st_sum_day["legionella_status"] == "scheduled_night"
+        assert st_sum_day["legionella_scheduled_night_date"] == "2026-07-11"
+
+        t_sum_night_loc = datetime(2026, 7, 11, 3, 10, tzinfo=tz)
+        t_sum_night_utc = t_sum_night_loc.astimezone(timezone.utc)
+        st_sum_night = autopilot._run_legionella_manager(
+            cfg_sum_iv10, dict(st_sum_day), {**s_sum, "timestamp_utc": t_sum_night_utc.isoformat()}, t_sum_night_utc, t_sum_night_loc, dry_run=False
+        )
+    assert otc_calls == [True] and st_sum_night["legionella_status"] == "running"
+    assert st_sum_night["legionella_trigger_reason"] == "first_night_after_idle"
+
+    # 2) Winter (comfort_home) cold preheat (< 24h, T_in = 10.0 < 17.5, DHW ON):
+    #    Skips 1st night at 03:00 (winter_second_night, date = 2nd night), runs on 2nd night (>= 24h)!
+    otc_calls.clear(); t2_calls.clear()
+    cfg_win = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_target_temp_c=20.5, comfort_dhw_enabled=True, legionella_night_hour=3)
+    t_win_start_loc = datetime(2026, 12, 10, 14, 0, tzinfo=tz)
+    t_win_start_utc = t_win_start_loc.astimezone(timezone.utc)
+    st_win = {
+        **autopilot.DEFAULT_STATE,
+        "state": "COMFORT_ACTIVE",
+        "comfort_started_utc": t_win_start_utc.isoformat(),
+        "dhw_idle_since_utc": (t_win_start_utc - timedelta(days=8)).isoformat(),
+        "dhw_last_legionella_ok_utc": (t_win_start_utc - timedelta(days=15)).isoformat(),
+    }
+    t_n1_loc = datetime(2026, 12, 11, 3, 5, tzinfo=tz)  # 13h05m after start (< 24h)
+    t_n1_utc = t_n1_loc.astimezone(timezone.utc)
+    s_win_cold = {**_sample(t_n1_utc, t_in=10.0, oat=0.0, buf=35.0), "active_mode": "dhwAndHeating", "dhw_storage_temp_c": 46.0, "dhw_setpoint_c": 47.0}
+    with patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()):
+        st_n1 = autopilot._run_legionella_manager(cfg_win, dict(st_win), s_win_cold, t_n1_utc, t_n1_loc, dry_run=False)
+        assert otc_calls == [], f"Cold winter 1st night must defer to 2nd night, got {otc_calls}"
+        assert st_n1["legionella_status"] == "scheduled_night"
+        assert st_n1["legionella_trigger_reason"] == "winter_second_night"
+        assert st_n1["legionella_scheduled_night_date"] == "2026-12-12"
+
+        t_n2_loc = datetime(2026, 12, 12, 3, 5, tzinfo=tz)  # 37h05m after start (>= 24h)
+        t_n2_utc = t_n2_loc.astimezone(timezone.utc)
+        st_n2 = autopilot._run_legionella_manager(
+            cfg_win, dict(st_n1), {**s_win_cold, "indoor_temp_bticino_c": 16.5, "timestamp_utc": t_n2_utc.isoformat()}, t_n2_utc, t_n2_loc, dry_run=False
+        )
+    assert otc_calls == [True] and st_n2["legionella_status"] == "running" and st_n2["legionella_trigger_reason"] == "first_night_after_idle"
+
+    # 3) Winter (comfort_home) warm house (T_in = 20.0 >= 17.5): runs on 1st night immediately at 03:05!
+    otc_calls.clear()
+    with patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()):
+        st_warm = autopilot._run_legionella_manager(
+            cfg_win, dict(st_win), {**s_win_cold, "indoor_temp_bticino_c": 20.0}, t_n1_utc, t_n1_loc, dry_run=False
+        )
+    assert otc_calls == [True] and st_warm["legionella_status"] == "running"
+
+    # 4) Hard window cutoff at 05:40: stops at 56.5 C (stalled_timeout, preserves old last_ok), completes at 58.3 C!
+    otc_calls.clear()
+    t_cut_loc = datetime(2026, 12, 12, 5, 40, tzinfo=tz)
+    t_cut_utc = t_cut_loc.astimezone(timezone.utc)
+    old_ok = (t_cut_utc - timedelta(days=10)).isoformat()
+    st_cut_in = {
+        **autopilot.DEFAULT_STATE,
+        "legionella_status": "running",
+        "legionella_started_utc": (t_cut_utc - timedelta(minutes=90)).isoformat(),
+        "legionella_last_rise_utc": (t_cut_utc - timedelta(minutes=5)).isoformat(),
+        "legionella_max_temp_c": 56.5,
+        "dhw_last_legionella_ok_utc": old_ok,
+    }
+    with patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()):
+        st_cut_low = autopilot._run_legionella_manager(
+            cfg_win, dict(st_cut_in), {**s_win_cold, "dhw_storage_temp_c": 56.5}, t_cut_utc, t_cut_loc, dry_run=False
+        )
+    assert otc_calls == [False] and st_cut_low["legionella_status"] == "stalled_timeout"
+    assert st_cut_low["dhw_last_legionella_ok_utc"] == old_ok
+    assert "05:40" in (st_cut_low.get("legionella_last_error") or "")
+
+    otc_calls.clear()
+    with patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()):
+        st_cut_hi = autopilot._run_legionella_manager(
+            cfg_win, dict(st_cut_in), {**s_win_cold, "dhw_storage_temp_c": 58.3}, t_cut_utc, t_cut_loc, dry_run=False
+        )
+    assert otc_calls == [False] and st_cut_hi["legionella_status"] == "completed"
+    assert st_cut_hi["dhw_last_legionella_ok_utc"] == t_cut_utc.isoformat()
+
+    # 5) Cold tank late-slot guard: 03:30 with 15 C tank (rem_min=130 < 135) defers cleanly
+    otc_calls.clear()
+    t_late_loc = datetime(2026, 12, 12, 3, 30, tzinfo=tz)
+    t_late_utc = t_late_loc.astimezone(timezone.utc)
+    st_late_in = {
+        **autopilot.DEFAULT_STATE,
+        "dhw_last_legionella_ok_utc": (t_late_utc - timedelta(days=10)).isoformat(),
+    }
+    with patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()):
+        st_late = autopilot._run_legionella_manager(
+            cfg_win, st_late_in, {**s_win_cold, "indoor_temp_bticino_c": 20.0, "dhw_storage_temp_c": 15.0}, t_late_utc, t_late_loc, dry_run=False
+        )
+    assert otc_calls == [] and st_late["legionella_status"] == "scheduled_night"
+
+    # 6) Commander validation (allowed 23,0,1,2,3; rejects 4,14,22) + v_conn UnboundLocalError fix
+    for h_ok in (23, 0, 1, 2, 3):
+        c_ok = cloud_commander._validate_command("legionella_update_config", {"legionella_night_hour": h_ok})
+        assert c_ok["legionella_night_hour"] == h_ok
+        c_ap = cloud_commander._validate_autopilot_params({"legionella_night_hour": h_ok})
+        assert c_ap["legionella_night_hour"] == h_ok
+    for h_bad in (4, 14, 22):
+        for fn in (
+            lambda hb=h_bad: cloud_commander._validate_command("legionella_update_config", {"legionella_night_hour": hb}),
+            lambda hb=h_bad: cloud_commander._validate_autopilot_params({"legionella_night_hour": hb}),
+        ):
+            raised = False
+            try:
+                fn()
+            except ValueError:
+                raised = True
+            assert raised, f"Hour {h_bad} must be rejected outside Silent+L1 window"
+
+    otc_calls.clear(); t2_calls.clear()
+    autopilot.save_config(dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="summer_dhw", legionella_night_hour=3))
+    autopilot.save_state({**autopilot.DEFAULT_STATE, "state": "SUMMER_DHW", "legionella_status": "idle"})
+    with patch.object(cloud_commander, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(cloud_commander, "log_sample", return_value=True), \
+         patch.object(cloud_commander.time, "sleep", return_value=None):
+        res_post_idle = cloud_commander.execute_command("legionella_postpone_night", {}, write_receipt_file=False)
+        assert res_post_idle["success"] is True and otc_calls == [], f"Unexpected calls from idle postpone: {res_post_idle}"
+        assert autopilot.load_state()["legionella_status"] == "postponed_tonight"
+
+        res_trig = cloud_commander.execute_command("legionella_trigger_now", {}, write_receipt_file=False)
+        assert res_trig["success"] is True and otc_calls == [True], f"trigger_now failed: {res_trig}"
+        assert autopilot.load_state()["legionella_status"] == "running"
+
+        otc_calls.clear()
+        res_post_run = cloud_commander.execute_command("legionella_postpone_night", {}, write_receipt_file=False)
+        assert res_post_run["success"] is True and otc_calls == [False], f"postpone from running failed: {res_post_run}"
+        assert autopilot.load_state()["legionella_status"] == "postponed_tonight"
+
+    # 7) NIST R410A table check (22.5 bara -> ~36.87 C in Python & JS) + PWA v48 alignment
+    tc_py = r410a_cond_temp_c(22.5)
+    assert tc_py is not None and 36.80 <= tc_py <= 36.95, f"Unexpected NIST T_cond(22.5): {tc_py}"
+    ch_src = (BASE_DIR / "web" / "js" / "charts.js").read_text(encoding="utf-8")
+    m_js = re.search(r"const R410A_P_ABS\s*=\s*\[([^\]]+)\]", ch_src)
+    assert m_js is not None and "21.44" in m_js.group(1) and "24.28" in m_js.group(1)
+    html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
+    assert "?v=48" in html_src and 'id="apLegionellaNightHour"' in html_src and '<option value="23">' in html_src
+    assert "?v=47" not in html_src
 
 
 def main() -> int:
@@ -3501,10 +3683,10 @@ def main() -> int:
         ("51. Ripresa Comfort dopo pausa manuale: usa T live & preserva ancora start", test_51_comfort_brief_manual_pause_resumes_from_live_tin),
         ("52. Defrost v2 cattura defrost nascosti (21:31) & zero falsi in carica ACS", test_52_defrost_v2_hidden_events_and_zero_dhw_false_positives),
         ("53. Rilevamento recupero olio (OIL_PEAK) esclusi gli spunti da defrost", test_53_oil_recovery_detection_without_false_positives),
-        ("54. Antilegionella condizionale 60C: passiva, mai away, guard 44C, stallo 45m, 04:00", test_54_conditional_legionella_manager_full_lifecycle),
+        ("54. Antilegionella notturna 60C: passiva, mai away, mai diurna, stallo 45m, 03:00", test_54_conditional_legionella_manager_full_lifecycle),
         ("55. Fix APPROACH v42: isteresi, deadband +/-1.2K, cap -1K & bypass solare rapido", test_55_comfort_approach_hysteresis_step_cap_and_fast_solar_bypass),
         ("56. Pausa Solare v42: PdC in dhw, Grundfos OFF a puffer scarico & pre-apertura 1 tick", test_56_comfort_solar_pause_dhw_mode_grundfos_off_and_1tick_preopen),
-        ("57. Postpone da waiting_preheat & validazione parametri v42", test_57_legionella_postpone_from_waiting_preheat_and_v42_config_validation),
+        ("57. Postpone da scheduled_night & validazione parametri v42", test_57_legionella_postpone_from_waiting_preheat_and_v42_config_validation),
         ("58. Trim v43 immune al sole & auto-apprendimento senza/con vicini (zero toggle)", test_58_v43_solar_immune_trim_and_auto_learn_no_neighbors),
         ("59. Legge continua v43 senza scalino APPROACH->MAINTAIN & target 20.5 esatto", test_59_v43_continuous_proportional_lwt_zero_cliff_and_exact_half_degree),
         ("60. Riavvio post-pausa centrato su LWT da raffreddamento & migrazione trim -3", test_60_v43_restart_after_off_targets_exact_lwt_by_cooling_and_trim_migration),
@@ -3513,6 +3695,7 @@ def main() -> int:
         ("63. Hold mod<=48% sotto 20.5C & anticipo riaccensione OFF su raffreddamento (v45)", test_63_v45_low_mod_hold_until_target_and_off_restart_anticipation),
         ("64. Formula ufficiale WO1C 7209+7204 (p.51) & testi Energia famiglia (v46)", test_64_v46_wo1c_7209_7204_cutoff_formula_and_energia_copy),
         ("65. Fix duplicate satFrac, hardening check_web_js & UX Energia v47", test_65_v47_synoptic_syntax_and_energia_ux),
+        ("66. Antilegionella v48 solo notte Silent+L1 (22:20-05:50), 2a notte inverno, cutoff 05:40 & NIST", test_66_v48_night_only_legionella_all_edge_cases),
     ]
     for title, fn in cases:
         _run_case(title, fn)

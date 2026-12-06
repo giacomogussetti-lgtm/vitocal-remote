@@ -38,7 +38,7 @@ const EXTRA_CHANNELS_STORAGE_KEY = "vitocal_extra_channels";
 let yAxisCustom = loadYAxisCustom();
 
 const R410A_T_PTS = [-20, -15, -10, -5, 0, 5, 10, 15, 20, 25, 30, 35, 40, 45];
-const R410A_P_ABS = [3.996, 4.812, 5.750, 6.822, 8.040, 9.417, 10.966, 12.700, 14.634, 16.782, 19.160, 21.784, 24.671, 27.839];
+const R410A_P_ABS = [3.996, 4.801, 5.731, 6.798, 8.006, 9.369, 10.900, 12.612, 14.518, 16.633, 18.970, 21.440, 24.280, 27.380];
 
 function computeR410aCondTempC(pBarAbs) {
   if (pBarAbs == null || isNaN(Number(pBarAbs))) return null;

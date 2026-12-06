@@ -18,10 +18,10 @@ const HELP_CATALOG = {
     tip: "Con casa fredda (~8 °C) servono circa 2 giorni: guarda la stima qui sotto per sapere quando accendere prima di partire!"
   },
   ap_legionella: {
-    title: "🦠 Antilegionella Automatica (60 °C)",
-    what: "Porta il bollitore dell'acqua calda a 60 °C per eliminare i batteri Legionella, SOLO quando la casa è abitata e l'acqua calda è accesa (mai a casa vuota).",
-    impact: "Dopo un lungo fermo (≥ 5 giorni), attende prima che il bollitore raggiunga ≥ 44 °C in sola PdC e poi lancia la sanificazione a 60 °C (così PdC modulata + resistenza su L1 restano sotto i 6,0 kW del contatore; puoi sempre rimandarla all'ora notturna configurata). In mantenimento ripete 1 volta a settimana all'ora scelta (default 04:00).",
-    tip: "Con 6040=0, 6008=50 e 600D=8–10, la resistenza elettrica da ~3 kW interviene solo sopra ~52–54 °C per chiudere i 60 °C senza toccare le docce normali."
+    title: "🦠 Antilegionella Notturna Automatica (60 °C)",
+    what: "Porta il bollitore dell'acqua calda a 60 °C SOLO di notte nella finestra hardware Silent + resistenza L1 (22:20–05:50) e SOLO a casa abitata (mai in Assenza Antigelo).",
+    impact: "Avvio di default alle 03:00 (ore ammesse 23, 00, 01, 02, 03) con stop di sicurezza alle 05:40 per chiudere sempre prima delle 05:50. Dopo lungo fermo (≥ 5 gg): in Estate Solo ACS parte la 1ª notte utile; in Riscaldamento Casa freddo (< 24h e casa > 3 °C sotto target) rimanda automaticamente alla 2ª notte per dare priorità al massetto; poi ripete 1 volta ogni 7 giorni.",
+    tip: "Con Silent Mode (compressore ≤ 63%), Gewiss tarato a 6,5 kW e WO1C su 6040=0 / 6008=70 / 600D=4, il parallelo notturno resta entro il limite continuo del contatore (6,6 kW) e L1 non entra mai di giorno sulle docce."
   },
   ap_solar_pause: {
     title: "☀️ Pausa Solare Automatica (Zero ON/OFF & Stop Grundfos)",

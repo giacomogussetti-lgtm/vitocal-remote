@@ -1216,7 +1216,11 @@ function readAutopilotFormValues() {
     comfort_solar_pause_delta_c: parseFloat(document.getElementById("apSolarPauseDeltaC")?.value || "0.5"),
     comfort_solar_gf_stop_delta_k: parseFloat(document.getElementById("apSolarGfStopDeltaK")?.value || "2.5"),
     legionella_enabled: Boolean(document.getElementById("apLegionellaEnabled")?.checked ?? true),
-    legionella_night_hour: clampInt(document.getElementById("apLegionellaNightHour")?.value, 0, 23, 4),
+    legionella_night_hour: (() => {
+      const allowed = [23, 0, 1, 2, 3];
+      const v = parseInt(document.getElementById("apLegionellaNightHour")?.value ?? "3", 10);
+      return allowed.includes(v) ? v : 3;
+    })(),
     legionella_interval_days: clampInt(document.getElementById("apLegionellaIntervalDays")?.value, 3, 30, 7),
     legionella_idle_days_trigger: clampInt(document.getElementById("apLegionellaIdleDays")?.value, 1, 30, 5),
     defrost_clean_finish_enabled: Boolean(document.getElementById("apDefrostCleanFinishEnabled")?.checked),
@@ -1334,12 +1338,29 @@ function bindAutopilotButtons() {
   const btnLegNow = document.getElementById("btnTriggerLegionellaNow");
   if (btnLegNow) {
     btnLegNow.addEventListener("click", () => {
-      requestCommandConfirm(
-        "legionella_trigger_now",
-        {},
-        "Avviare ora un ciclo di sanificazione Antilegionella (ACS a 60 °C via carica singola + resistenza su L1)?",
-        null
-      );
+      const cfg = cmdState.lastAutopilotConfig || {};
+      const allowedH = [23, 0, 1, 2, 3];
+      const rawNh = cfg.legionella_night_hour != null ? Number(cfg.legionella_night_hour) : 3;
+      const nightHNum = allowedH.includes(rawNh) ? rawNh : 3;
+      const nightH = String(nightHNum).padStart(2, "0");
+      const nowLoc = new Date();
+      const nowMin = nowLoc.getHours() * 60 + nowLoc.getMinutes();
+      const inSafeStartWin = (nowMin >= (22 * 60 + 25)) || (nowMin <= (3 * 60 + 45));
+      if (inSafeStartWin) {
+        requestCommandConfirm(
+          "legionella_trigger_now",
+          {},
+          "Avviare ora un ciclo di sanificazione Antilegionella (ACS a 60 °C in Silent + L1 con chiusura prima delle 05:50)?",
+          null
+        );
+      } else {
+        requestCommandConfirm(
+          "legionella_postpone_night",
+          {},
+          `Fuori fascia notturna Silent + L1 (22:20–05:50): di giorno la resistenza elettrica è bloccata da hardware e la PdC non è in Silent Mode.\n\nVuoi prenotare il ciclo Antilegionella (60 °C) per stanotte alle ${nightH}:00?`,
+          null
+        );
+      }
     });
   }
 }
@@ -1521,7 +1542,11 @@ function renderAutopilotUI(cfg, st) {
       apComfortBticinoForce: cfg.comfort_bticino_force_on_temp_c,
       apSolarPauseDeltaC: cfg.comfort_solar_pause_delta_c != null ? cfg.comfort_solar_pause_delta_c : 0.5,
       apSolarGfStopDeltaK: cfg.comfort_solar_gf_stop_delta_k != null ? cfg.comfort_solar_gf_stop_delta_k : 2.5,
-      apLegionellaNightHour: cfg.legionella_night_hour != null ? cfg.legionella_night_hour : 4,
+      apLegionellaNightHour: (() => {
+        const allowed = [23, 0, 1, 2, 3];
+        const v = cfg.legionella_night_hour != null ? Number(cfg.legionella_night_hour) : 3;
+        return String(allowed.includes(v) ? v : 3);
+      })(),
       apLegionellaIntervalDays: cfg.legionella_interval_days != null ? cfg.legionella_interval_days : 7,
       apLegionellaIdleDays: cfg.legionella_idle_days_trigger != null ? cfg.legionella_idle_days_trigger : 5,
       apDefrostCleanFinishMaxWait: cfg.defrost_clean_finish_max_wait_min,
@@ -1576,14 +1601,24 @@ function renderAutopilotUI(cfg, st) {
   const legHint = document.getElementById("apLegionellaStatusHint");
   if (legHint) {
     const legSt = String(st.legionella_status || "idle");
+    const allowedH = [23, 0, 1, 2, 3];
+    const rawNh = cfg.legionella_night_hour != null ? Number(cfg.legionella_night_hour) : 3;
+    const nightH = String(allowedH.includes(rawNh) ? rawNh : 3).padStart(2, "0");
+    const fmtSchedDate = (dStr) => {
+      const p = String(dStr || "").split("-");
+      return p.length === 3 ? `${p[2]}/${p[1]}` : "";
+    };
+    const schedTag = fmtSchedDate(st.legionella_scheduled_night_date || st.legionella_postponed_until_night_date);
+    const schedAt = schedTag ? `${schedTag} alle ${nightH}:00` : `stanotte alle ${nightH}:00`;
     const lastOk = st.dhw_last_legionella_ok_utc
       ? new Date(st.dhw_last_legionella_ok_utc).toLocaleString("it-IT", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
       : "mai rilevato ≥59°C";
     const mapLbl = {
-      idle: "Pronta (solo a casa abitata)",
-      waiting_preheat: "⏳ In attesa bollitore ≥ 44 °C (sicurezza 6 kW)",
-      running: "🦠 In corso (target 60 °C)",
-      postponed_tonight: `🌙 Rimandata alle ${String(cfg.legionella_night_hour ?? 4).padStart(2, "0")}:00`,
+      idle: "Pronta (notturna Silent + L1)",
+      scheduled_night: `🌙 Programmata ${schedAt}${st.legionella_trigger_reason === "winter_second_night" ? " (2ª notte post-riscaldo)" : ""}`,
+      waiting_preheat: `🌙 Programmata ${schedAt} (Silent + L1)`,
+      running: "🦠 In corso (target 60 °C · max 05:40)",
+      postponed_tonight: `🌙 Prenotata per ${schedAt}`,
       completed: "✅ Completata",
       stalled_timeout: `⚠️ Interrotta (${st.legionella_last_error || "timeout"})`,
     };
@@ -2708,11 +2743,13 @@ function initHomeTabUI() {
 
   document.getElementById("btnHomeLegionellaPostpone")?.addEventListener("click", () => {
     const cfg = cmdState.lastAutopilotConfig || {};
-    const nightH = String(cfg.legionella_night_hour != null ? cfg.legionella_night_hour : 4).padStart(2, "0");
+    const allowedH = [23, 0, 1, 2, 3];
+    const rawNh = cfg.legionella_night_hour != null ? Number(cfg.legionella_night_hour) : 3;
+    const nightH = String(allowedH.includes(rawNh) ? rawNh : 3).padStart(2, "0");
     requestCommandConfirm(
       "legionella_postpone_night",
       {},
-      `Vuoi rimandare il ciclo antilegionella (60 °C) a stanotte alle ${nightH}:00?\n\nLa PdC tornerà subito a scaldare casa e farà la pulizia dell'acqua stanotte.`,
+      `Vuoi rimandare il ciclo antilegionella (60 °C) a stanotte alle ${nightH}:00?\n\nLa PdC tornerà subito a scaldare casa e farà la pulizia dell'acqua stanotte nella fascia Silent + L1.`,
       null
     );
   });
@@ -3037,14 +3074,17 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
   }
 
   if (isLegLive) {
+    const allowedH = [23, 0, 1, 2, 3];
+    const rawNh = cfg && cfg.legionella_night_hour != null ? Number(cfg.legionella_night_hour) : 3;
+    const nightH = String(allowedH.includes(rawNh) ? rawNh : 3).padStart(2, "0");
     return {
       cls: "is-legionella",
       shortText: `🦠 Pulizia igienica acqua (60 °C) · ora ${dhwTempTxt}`,
       helpEntry: {
         title: "🦠 Ciclo Antilegionella in corso (60 °C)",
-        what: `Il sistema sta portando il serbatoio dell'acqua calda a 60 °C (ora è a ${dhwTempTxt}) per sanificarlo dai batteri.`,
+        what: `Il sistema sta portando il serbatoio dell'acqua calda a 60 °C (ora è a ${dhwTempTxt}) nella fascia notturna Silent + L1 (chiusura entro le 05:40).`,
         impact: "Durante questo ciclo (~45–90 min) il riscaldamento dei pavimenti attende un attimo, poi riprende da solo.",
-        tip: "Se preferisci scaldare subito i pavimenti e rimandare la pulizia a stanotte, premi «Rimanda a stanotte (04:00)».",
+        tip: `Se preferisci scaldare subito i pavimenti e spostare la pulizia al prossimo slot notturno, premi «Rimanda a stanotte (${nightH}:00)».`,
         liveStats,
       },
     };
@@ -3419,25 +3459,34 @@ function renderHomeTab() {
     if (legBanner && legMsg) {
       const legSt = String(st.legionella_status || "idle");
       const legReason = String(st.legionella_trigger_reason || "");
-      const nightH = String(cfg.legionella_night_hour != null ? cfg.legionella_night_hour : 4).padStart(2, "0");
+      const allowedH = [23, 0, 1, 2, 3];
+      const rawNh = cfg.legionella_night_hour != null ? Number(cfg.legionella_night_hour) : 3;
+      const nightH = String(allowedH.includes(rawNh) ? rawNh : 3).padStart(2, "0");
+      const fmtSchedDate = (dStr) => {
+        const p = String(dStr || "").split("-");
+        return p.length === 3 ? `${p[2]}/${p[1]}` : "";
+      };
+      const schedTag = fmtSchedDate(st.legionella_scheduled_night_date || st.legionella_postponed_until_night_date);
+      const schedAt = schedTag ? `${schedTag} alle ${nightH}:00` : `stanotte alle ${nightH}:00`;
       if (legPostponeBtn) {
         legPostponeBtn.textContent = `🌙 Rimanda a stanotte (${nightH}:00)`;
       }
       if (legSt === "running") {
         legBanner.style.display = "flex";
         const dhwC = (s && s.dhw_storage_temp_c != null) ? `${Math.round(Number(s.dhw_storage_temp_c))} °C` : "--";
-        legMsg.textContent = legReason === "first_start_after_idle"
-          ? `🦠 Primo avvio acqua calda dopo fermo prolungato: ciclo Antilegionella (60 °C) in corso (ora ${dhwC}).`
-          : `🦠 Ciclo Antilegionella (60 °C) in corso per sanificare l'acqua (ora ${dhwC}).`;
+        legMsg.textContent = legReason === "first_night_after_idle"
+          ? `🦠 Prima notte dopo lungo fermo: ciclo Antilegionella (60 °C) in corso in Silent + L1 (ora ${dhwC}, stop max 05:40).`
+          : `🦠 Ciclo Antilegionella (60 °C) in corso in fascia Silent + L1 (ora ${dhwC}, stop max 05:40).`;
         if (legPostponeBtn) legPostponeBtn.style.display = "inline-flex";
-      } else if (legSt === "waiting_preheat") {
+      } else if (legSt === "scheduled_night" || legSt === "waiting_preheat") {
         legBanner.style.display = "flex";
-        const dhwC = (s && s.dhw_storage_temp_c != null) ? `${Math.round(Number(s.dhw_storage_temp_c))} °C` : "--";
-        legMsg.textContent = `⏳ Antilegionella in coda dopo fermo lungo: attende che l'acqua superi 44 °C in sola PdC (ora ${dhwC}) per non superare i 6 kW.`;
-        if (legPostponeBtn) legPostponeBtn.style.display = "inline-flex";
+        legMsg.textContent = legReason === "winter_second_night"
+          ? `🌙 Antilegionella (60 °C) programmata il ${schedAt} (2ª notte per dare priorità al riscaldamento casa).`
+          : `🌙 Antilegionella (60 °C) programmata per ${schedAt} in fascia Silent + L1 (22:20–05:50).`;
+        if (legPostponeBtn) legPostponeBtn.style.display = "none";
       } else if (legSt === "postponed_tonight") {
         legBanner.style.display = "flex";
-        legMsg.textContent = `🌙 Pulizia Antilegionella (60 °C) rimandata a stanotte alle ${nightH}:00: ora continua a scaldare la casa.`;
+        legMsg.textContent = `🌙 Pulizia Antilegionella (60 °C) prenotata per ${schedAt} in fascia Silent + L1.`;
         if (legPostponeBtn) legPostponeBtn.style.display = "none";
       } else if (legSt === "stalled_timeout") {
         legBanner.style.display = "flex";

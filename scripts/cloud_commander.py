@@ -313,8 +313,8 @@ def _validate_command(command: str, params: dict[str, Any]) -> dict[str, Any]:
             clean["legionella_enabled"] = bool(params["legionella_enabled"])
         if params.get("legionella_night_hour") is not None:
             nh = int(params["legionella_night_hour"])
-            if not (0 <= nh <= 23):
-                raise ValueError("Ora notturna antilegionella fuori range (0 – 23).")
+            if nh not in (23, 0, 1, 2, 3):
+                raise ValueError("Ora antilegionella consentita solo nella fascia Silent + L1 (23, 0, 1, 2 o 3) per terminare prima delle 05:50.")
             clean["legionella_night_hour"] = nh
         if params.get("legionella_interval_days") is not None:
             iv = int(params["legionella_interval_days"])
@@ -396,10 +396,12 @@ def _validate_autopilot_params(params: dict[str, Any], force_enable: bool = Fals
         "cron_comfort_steady_minutes": (2, 30, int),
         "cron_summer_minutes": (5, 60, int),
         "summer_dhw_temp_c": (35, 58, int),
-        "legionella_night_hour": (0, 23, int),
         "legionella_interval_days": (3, 30, int),
         "legionella_idle_days_trigger": (1, 30, int),
         "legionella_trigger1_min_dhw_c": (30.0, 52.0, float),
+        "legionella_comfort_first_night_delay_hours": (0, 48, int),
+        "legionella_max_runtime_min": (60, 180, int),
+        "legionella_start_window_minutes": (15, 60, int),
         "defrost_clean_finish_min_age_min": (20, 42, int),
         "defrost_clean_finish_max_wait_min": (5, 30, int),
         "defrost_clean_finish_oat_max_c": (0.0, 8.0, float),
@@ -433,7 +435,20 @@ def _validate_autopilot_params(params: dict[str, Any], force_enable: bool = Fals
     if "comfort_boost_enabled" in params:
         clean["comfort_boost_enabled"] = False
 
-    for tkey in ("cop_window_start", "cop_window_end", "weather_search_start", "weather_search_end"):
+    if params.get("legionella_night_hour") is not None:
+        nh = int(params["legionella_night_hour"])
+        if nh not in (23, 0, 1, 2, 3):
+            raise ValueError("Ora antilegionella consentita solo nella fascia Silent + L1 (23, 0, 1, 2 o 3) per terminare prima delle 05:50.")
+        clean["legionella_night_hour"] = nh
+
+    for tkey in (
+        "cop_window_start",
+        "cop_window_end",
+        "weather_search_start",
+        "weather_search_end",
+        "legionella_window_start_hhmm",
+        "legionella_window_end_hhmm",
+    ):
         if params.get(tkey) is not None:
             clean[tkey] = _validate_hhmm(str(params[tkey]), tkey)
 
@@ -497,7 +512,7 @@ def execute_command(
     is_gha = os.environ.get("GITHUB_ACTIONS", "").lower() == "true"
 
     try:
-        ap_v_cmds = ("autopilot_activate_away", "autopilot_activate_comfort", "autopilot_update_comfort_targets", "autopilot_activate_summer", "autopilot_update_summer_dhw")
+        ap_v_cmds = ("autopilot_activate_away", "autopilot_activate_comfort", "autopilot_update_comfort_targets", "autopilot_activate_summer", "autopilot_update_summer_dhw", "legionella_trigger_now")
         ap_b_cmds = ("autopilot_activate_away", "autopilot_activate_comfort", "autopilot_update_comfort_targets", "autopilot_activate_summer")
         needs_v = command.startswith("viessmann_") or command.startswith("preset_") or command in ap_v_cmds or (
             command == "apply_full_profile" and any(k in clean_params for k in ("pdc_mode", "pdc_normal", "pdc_reduced", "pdc_dhw", "curve_slope", "pdc_schedule"))
@@ -1235,27 +1250,41 @@ def execute_command(
                 messages.append(st["last_action_reason"])
 
         elif command == "legionella_postpone_night":
-            from scripts.autopilot import load_config, load_state, save_state, record_api_usage, _get_rome_tz
+            from scripts.autopilot import (
+                ALLOWED_LEGIONELLA_NIGHT_HOURS,
+                compute_next_legionella_night_date,
+                load_config,
+                load_state,
+                save_state,
+                record_api_usage,
+                _get_rome_tz,
+            )
             cfg = load_config()
             st = load_state()
-            if str(st.get("legionella_status") or "") == "waiting_preheat":
-                ok_d, msg_d = True, "Antilegionella in coda rimandata a stanotte."
-            else:
+            if str(st.get("legionella_status") or "") == "running":
+                v_conn = ViessmannConnector()
+                v_conn.connect()
+                v_reads += 1
                 ok_d, msg_d = v_conn.set_dhw_onetime_charge(False)
                 v_writes += 1
+            else:
+                ok_d, msg_d = True, "Antilegionella prenotata per la fascia notturna Silent + L1."
             now_utc = datetime.now(timezone.utc)
             now_loc = now_utc.astimezone(_get_rome_tz())
-            night_h = int(cfg.get("legionella_night_hour") if cfg.get("legionella_night_hour") is not None else 4) % 24
-            target_date = now_loc.date() if now_loc.hour < night_h else (now_loc.date() + timedelta(days=1))
+            raw_nh = int(cfg.get("legionella_night_hour") if cfg.get("legionella_night_hour") is not None else 3) % 24
+            night_h = raw_nh if raw_nh in ALLOWED_LEGIONELLA_NIGHT_HOURS else 3
+            start_win_m = int(cfg.get("legionella_start_window_minutes") if cfg.get("legionella_start_window_minutes") is not None else 45)
+            target_date = compute_next_legionella_night_date(now_loc, night_h, start_win_m)
             st["legionella_status"] = "postponed_tonight"
-            st["legionella_postponed_until_night_date"] = target_date.strftime("%Y-%m-%d")
+            st["legionella_postponed_until_night_date"] = target_date
+            st["legionella_scheduled_night_date"] = target_date
             st["legionella_last_attempt_date"] = None
             st["legionella_started_utc"] = None
             st["legionella_last_rise_utc"] = None
             st["legionella_last_error"] = None
             st["dhw_idle_since_utc"] = None
             st["last_action_utc"] = now_utc.isoformat()
-            st["last_action_reason"] = f"🌙 Antilegionella rimandata a stanotte alle {night_h:02d}:00."
+            st["last_action_reason"] = f"🌙 Antilegionella (60 °C) prenotata per il {target_date} alle {night_h:02d}:00 (Silent + L1)."
             record_api_usage(v_reads=v_reads, v_writes=v_writes, gh_runs=1 if is_gha else 0, event_label="cmd:legionella_postpone_night", state_dict=st)
             state_already_recorded = True
             save_state(st)
@@ -1288,6 +1317,7 @@ def execute_command(
                 st["legionella_last_rise_utc"] = now_iso
                 st["legionella_last_attempt_date"] = now_loc.strftime("%Y-%m-%d")
                 st["legionella_postponed_until_night_date"] = None
+                st["legionella_scheduled_night_date"] = None
                 st["legionella_last_error"] = None
                 st["dhw_idle_since_utc"] = None
                 st["last_action_utc"] = now_iso
@@ -1304,7 +1334,7 @@ def execute_command(
             cfg.update(clean_params)
             saved_cfg = save_config(cfg)
             st = load_state()
-            nh = int(saved_cfg.get("legionella_night_hour", 4))
+            nh = int(saved_cfg.get("legionella_night_hour") if saved_cfg.get("legionella_night_hour") is not None else 3)
             iv = int(saved_cfg.get("legionella_interval_days", 7))
             en_txt = "ATTIVA" if saved_cfg.get("legionella_enabled", True) else "DISATTIVA"
             st["last_action_reason"] = f"🦠 Antilegionella {en_txt} (ogni {iv} gg alle {nh:02d}:00)."

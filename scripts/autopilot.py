@@ -110,12 +110,16 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "cron_summer_minutes": 15,
     "summer_dhw_temp_c": 45,
     "legionella_enabled": True,
-    "legionella_night_hour": 4,
+    "legionella_night_hour": 3,
+    "legionella_window_start_hhmm": "22:30",
+    "legionella_window_end_hhmm": "05:40",
+    "legionella_start_window_minutes": 45,
+    "legionella_comfort_first_night_delay_hours": 24,
     "legionella_interval_days": 7,
     "legionella_idle_days_trigger": 5,
     "legionella_trigger1_min_dhw_c": 44.0,
     "legionella_target_temp_c": 60,
-    "legionella_max_runtime_min": 135,
+    "legionella_max_runtime_min": 150,
     "legionella_stall_minutes": 45,
     "defrost_clean_finish_enabled": True,
     "defrost_clean_finish_min_age_min": 30,
@@ -194,6 +198,7 @@ DEFAULT_STATE: dict[str, Any] = {
     "legionella_max_temp_c": None,
     "legionella_last_rise_utc": None,
     "legionella_postponed_until_night_date": None,
+    "legionella_scheduled_night_date": None,
     "legionella_last_attempt_date": None,
     "legionella_last_error": None,
     "quota_guard_active": False,
@@ -1893,6 +1898,63 @@ def _run_summer_dhw_tick(
     return st
 
 
+ALLOWED_LEGIONELLA_NIGHT_HOURS: tuple[int, ...] = (23, 0, 1, 2, 3)
+
+
+def _safe_hhmm_to_minutes(hhmm: str, default_min: int) -> int:
+    try:
+        m = _hhmm_to_minutes(str(hhmm or ""))
+        if 0 <= m < 1440:
+            return m
+    except Exception:
+        pass
+    return default_min
+
+
+def is_in_legionella_window(now_local: datetime, cfg: dict[str, Any]) -> bool:
+    """True when local time is strictly inside the hardware Silent + L1 window (default 22:30-05:40)."""
+    start_m = _safe_hhmm_to_minutes(str(cfg.get("legionella_window_start_hhmm") or "22:30"), 22 * 60 + 30)
+    end_m = _safe_hhmm_to_minutes(str(cfg.get("legionella_window_end_hhmm") or "05:40"), 5 * 60 + 40)
+    now_m = now_local.hour * 60 + now_local.minute
+    if start_m > end_m:
+        return (now_m >= start_m) or (now_m < end_m)
+    return start_m <= now_m < end_m
+
+
+def _minutes_until_legionella_window_end(now_local: datetime, cfg: dict[str, Any]) -> int:
+    """Minutes remaining until legionella_window_end_hhmm (0 if outside window)."""
+    if not is_in_legionella_window(now_local, cfg):
+        return 0
+    start_m = _safe_hhmm_to_minutes(str(cfg.get("legionella_window_start_hhmm") or "22:30"), 22 * 60 + 30)
+    end_m = _safe_hhmm_to_minutes(str(cfg.get("legionella_window_end_hhmm") or "05:40"), 5 * 60 + 40)
+    now_m = now_local.hour * 60 + now_local.minute
+    if start_m > end_m and now_m >= start_m:
+        return (1440 - now_m) + end_m
+    return max(0, end_m - now_m)
+
+
+def compute_next_legionella_night_date(
+    now_local: datetime,
+    night_hour: int,
+    start_window_min: int = 45,
+    min_start_utc: Optional[datetime] = None,
+) -> str:
+    """Returns YYYY-MM-DD of the next valid night_hour slot not yet expired (and >= min_start_utc)."""
+    nh = int(night_hour) % 24
+    sw = max(1, int(start_window_min))
+    d = now_local.date()
+    if (now_local.hour > nh) or (now_local.hour == nh and now_local.minute >= sw):
+        d = d + timedelta(days=1)
+    if min_start_utc is not None:
+        min_loc = min_start_utc.astimezone(now_local.tzinfo) if now_local.tzinfo else min_start_utc
+        for _ in range(7):
+            slot_dt = datetime(d.year, d.month, d.day, nh, 0, tzinfo=now_local.tzinfo)
+            if slot_dt >= min_loc:
+                break
+            d = d + timedelta(days=1)
+    return d.strftime("%Y-%m-%d")
+
+
 def _run_legionella_manager(
     cfg: dict[str, Any],
     st: dict[str, Any],
@@ -1902,13 +1964,14 @@ def _run_legionella_manager(
     dry_run: bool,
 ) -> dict[str, Any]:
     """
-    Conditional Anti-Legionella manager (60 C via ViCare temp2 + oneTimeCharge):
+    Night-Only Conditional Anti-Legionella manager (60 C via ViCare temp2 + oneTimeCharge):
       1) Passive completion detection whenever DHW reaches >= 59.0 C (even manually).
       2) Tracks prolonged DHW idle periods (>= legionella_idle_days_trigger, default 5d).
-      3) Strictly runs ONLY when house is occupied / DHW active (never in empty-house away mode).
-      4) First start after prolonged idle -> launches immediately (can be postponed to tonight via UI).
-      5) Weekly maintenance -> runs in the configured night window (default 04:00-05:00 local).
-      6) Anti-stall guard -> deactivates oneTimeCharge cleanly if stalled >= 45m above 54 C or > 135m.
+      3) Strictly runs ONLY when house is occupied / DHW active (never in away_antifrost)
+         AND exclusively inside the Silent + L1 night window (22:30-05:40, start slot default 03:00-03:44).
+      4) First night after prolonged idle: runs on 1st night in summer_dhw (or warm house),
+         and defers to 2nd night in winter comfort_home cold preheat (<24h & T_in < T_tgt - 3.0 C).
+      5) Hard window cutoff at 05:40 + anti-stall guard (45m above 54 C or > 150m).
     """
     now_iso = now_utc.isoformat()
     today_loc = now_local.strftime("%Y-%m-%d")
@@ -1922,10 +1985,13 @@ def _run_legionella_manager(
     otc_active = sample.get("dhw_onetime_charge_active")
 
     target_c = int(round(float(cfg.get("legionella_target_temp_c") or 60)))
-    night_hour = int(cfg.get("legionella_night_hour") if cfg.get("legionella_night_hour") is not None else 4) % 24
+    raw_nh = int(cfg.get("legionella_night_hour") if cfg.get("legionella_night_hour") is not None else 3) % 24
+    night_hour = raw_nh if raw_nh in ALLOWED_LEGIONELLA_NIGHT_HOURS else 3
+    start_window_min = int(cfg.get("legionella_start_window_minutes") if cfg.get("legionella_start_window_minutes") is not None else 45)
+    win_end_str = str(cfg.get("legionella_window_end_hhmm") or "05:40")
     interval_days = float(cfg.get("legionella_interval_days") or 7)
     idle_trigger_days = float(cfg.get("legionella_idle_days_trigger") or 5)
-    max_runtime_min = float(cfg.get("legionella_max_runtime_min") or 135)
+    max_runtime_min = float(cfg.get("legionella_max_runtime_min") or 150)
     stall_min_limit = float(cfg.get("legionella_stall_minutes") or 45)
     leg_enabled = bool(cfg.get("legionella_enabled", True))
 
@@ -1936,9 +2002,10 @@ def _run_legionella_manager(
         st["dhw_last_legionella_ok_utc"] = now_iso
         st["dhw_idle_since_utc"] = None
         st["legionella_postponed_until_night_date"] = None
+        st["legionella_scheduled_night_date"] = None
         st["legionella_last_error"] = None
         st["legionella_max_temp_c"] = round(dhw_temp, 1)
-        if cur_status in ("running", "pending_immediate", "postponed_tonight", "waiting_preheat"):
+        if cur_status in ("running", "pending_immediate", "postponed_tonight", "waiting_preheat", "scheduled_night"):
             st["legionella_status"] = "completed"
             st["legionella_started_utc"] = None
             st["legionella_last_rise_utc"] = None
@@ -2002,20 +2069,21 @@ def _run_legionella_manager(
         st["legionella_last_error"] = None
         st["dhw_idle_since_utc"] = None
         st["legionella_postponed_until_night_date"] = None
+        st["legionella_scheduled_night_date"] = None
         st["last_action_utc"] = now_iso
         return True
 
     if not is_occupied_dhw:
         if cur_status == "running":
             _stop_onetime_charge()
+        if cur_status in ("running", "waiting_preheat", "scheduled_night", "postponed_tonight"):
             st["legionella_status"] = "idle"
+            st["legionella_scheduled_night_date"] = None
             st["legionella_started_utc"] = None
             st["legionella_last_rise_utc"] = None
-        elif cur_status == "waiting_preheat":
-            st["legionella_status"] = "idle"
         return st
 
-    # 4. Monitor active cycle & anti-stall / timeout guard
+    # 4. Monitor active cycle, hard window cutoff (05:40), & anti-stall / timeout guard
     if cur_status == "running":
         started_dt = _parse_iso(st.get("legionella_started_utc")) or now_utc
         elapsed_min = (now_utc - started_dt).total_seconds() / 60.0
@@ -2026,6 +2094,23 @@ def _run_legionella_manager(
                 st["legionella_last_rise_utc"] = now_iso
         last_rise_dt = _parse_iso(st.get("legionella_last_rise_utc")) or started_dt
         stall_min = (now_utc - last_rise_dt).total_seconds() / 60.0
+
+        # Hard cutoff when leaving Silent + L1 window (default 05:40)
+        if not is_in_legionella_window(now_local, cfg):
+            _stop_onetime_charge()
+            st["legionella_started_utc"] = None
+            st["legionella_last_rise_utc"] = None
+            st["legionella_scheduled_night_date"] = None
+            if dhw_temp is not None and dhw_temp >= 58.0:
+                st["dhw_last_legionella_ok_utc"] = now_iso
+                st["legionella_status"] = "completed"
+                st["legionella_last_error"] = None
+            else:
+                st["legionella_status"] = "stalled_timeout"
+                temp_txt = f" a {dhw_temp:.1f}°C" if dhw_temp is not None else ""
+                st["legionella_last_error"] = f"Fine finestra Silent/L1 ({win_end_str}): stop sicurezza{temp_txt}"
+            st["last_action_utc"] = now_iso
+            return st
 
         # If ViCare explicitly confirms oneTimeCharge stopped after >= 15 min without reaching target
         if otc_active is False and elapsed_min >= 15.0:
@@ -2038,6 +2123,7 @@ def _run_legionella_manager(
                 st["legionella_last_error"] = "Ciclo antilegionella terminato prima dei 59 °C"
             st["legionella_started_utc"] = None
             st["legionella_last_rise_utc"] = None
+            st["legionella_scheduled_night_date"] = None
             return st
 
         is_stalled_high = (dhw_temp is not None and dhw_temp >= 54.0 and stall_min >= stall_min_limit)
@@ -2046,6 +2132,7 @@ def _run_legionella_manager(
             st["legionella_status"] = "stalled_timeout"
             st["legionella_started_utc"] = None
             st["legionella_last_rise_utc"] = None
+            st["legionella_scheduled_night_date"] = None
             st["legionella_last_error"] = (
                 f"Stallo sopra 54°C ({stall_min:.0f}m senza salita)"
                 if is_stalled_high
@@ -2054,8 +2141,11 @@ def _run_legionella_manager(
             st["last_action_utc"] = now_iso
         return st
 
-    # 5. Evaluate automatic triggers when enabled and not running
+    # 5. Evaluate night-only automatic triggers when enabled and not running
     if not leg_enabled:
+        if cur_status in ("scheduled_night", "waiting_preheat"):
+            st["legionella_status"] = "idle"
+            st["legionella_scheduled_night_date"] = None
         return st
 
     idle_dt = _parse_iso(st.get("dhw_idle_since_utc"))
@@ -2063,50 +2153,93 @@ def _run_legionella_manager(
     last_ok_dt = _parse_iso(st.get("dhw_last_legionella_ok_utc"))
     days_since_ok = ((now_utc - last_ok_dt).total_seconds() / 86400.0) if last_ok_dt else None
 
-    needs_cycle = (days_since_ok is None) or (days_since_ok >= interval_days)
-    postponed_date = st.get("legionella_postponed_until_night_date")
-    is_postponed_waiting = bool(
-        cur_status == "postponed_tonight"
-        and postponed_date
-        and (today_loc < str(postponed_date) or (today_loc == str(postponed_date) and now_local.hour < night_hour))
+    after_long_idle = bool(
+        idle_dt is not None
+        and idle_days >= idle_trigger_days
+        and (last_ok_dt is None or last_ok_dt < idle_dt)
     )
+    weekly_due = (days_since_ok is None) or (days_since_ok >= interval_days)
+    needs_auto = after_long_idle or weekly_due
+
+    in_window = is_in_legionella_window(now_local, cfg)
+    in_start_slot = bool(in_window and (now_local.hour == night_hour) and (now_local.minute < start_window_min))
+
+    postponed_date = st.get("legionella_postponed_until_night_date")
     postponed_due_now = bool(
         cur_status == "postponed_tonight"
         and postponed_date
         and today_loc >= str(postponed_date)
-        and now_local.hour == night_hour
+        and in_start_slot
+    )
+    is_postponed_waiting = bool(
+        cur_status == "postponed_tonight"
+        and postponed_date
+        and not postponed_due_now
     )
 
     # Clear brief idle marker while house is occupied and not awaiting an immediate/postponed cycle
     if idle_dt and idle_days < idle_trigger_days and not is_postponed_waiting:
         st["dhw_idle_since_utc"] = None
 
-    # Trigger 1: Immediate sanitization on first DHW heat-up after prolonged idle (>= idle_trigger_days)
-    # Guard (v42): wait until normal DHW charge reaches >= 44.0 C so PdC modulates low before L1 rod engages (< 6.0 kW Gewiss)
-    min_start_dhw = float(cfg.get("legionella_trigger1_min_dhw_c") if cfg.get("legionella_trigger1_min_dhw_c") is not None else 44.0)
-    if (
-        idle_days >= idle_trigger_days
-        and needs_cycle
-        and not is_postponed_waiting
-        and st.get("legionella_last_attempt_date") != today_loc
-    ):
-        if dhw_temp is not None and dhw_temp < min_start_dhw:
-            st["legionella_status"] = "waiting_preheat"
-            st["legionella_trigger_reason"] = "first_start_after_idle"
-            return st
-        _start_onetime_charge("first_start_after_idle")
+    if not needs_auto and cur_status != "postponed_tonight":
+        if cur_status in ("scheduled_night", "waiting_preheat"):
+            st["legionella_status"] = "idle"
+            st["legionella_scheduled_night_date"] = None
         return st
 
-    # Trigger 2: Scheduled night maintenance (default 04:00-05:00 local) or postponed night run
+    # Winter cold 1st-night delay in comfort_home: let house warm up first, run 2nd night
+    delay_h = float(
+        cfg.get("legionella_comfort_first_night_delay_hours")
+        if cfg.get("legionella_comfort_first_night_delay_hours") is not None
+        else 24.0
+    )
+    t_in_raw = sample.get("indoor_temp_bticino_c")
+    t_in_val = float(t_in_raw) if t_in_raw is not None else None
+    t_tgt = float(cfg.get("comfort_target_temp_c") or 20.5)
+    comf_started = _parse_iso(st.get("comfort_started_utc"))
+    comf_uptime_h = ((now_utc - comf_started).total_seconds() / 3600.0) if comf_started else 999.0
+    is_winter_cold_first_night = bool(
+        op_mode == "comfort_home"
+        and cur_status != "postponed_tonight"
+        and delay_h > 0
+        and comf_started is not None
+        and comf_uptime_h < delay_h
+        and t_in_val is not None
+        and t_in_val < (t_tgt - 3.0)
+    )
+
+    # Guard against starting too close to 05:40 with a very cold tank
+    rem_min = _minutes_until_legionella_window_end(now_local, cfg)
+    enough_margin = (rem_min >= 135) if (dhw_temp is not None and dhw_temp < 30.0) else (rem_min >= 100)
+
+    # Launch ONLY inside the night Silent + L1 start slot
     if (
-        now_local.hour == night_hour
-        and (postponed_due_now or needs_cycle)
+        in_start_slot
+        and enough_margin
+        and not is_winter_cold_first_night
+        and (postponed_due_now or needs_auto)
         and st.get("legionella_last_attempt_date") != today_loc
     ):
-        reason = "postponed_night" if postponed_due_now else "weekly_night"
+        reason = "postponed_night" if postponed_due_now else ("first_night_after_idle" if after_long_idle else "weekly_night")
         _start_onetime_charge(reason)
         return st
 
+    # Outside night slot (or deferred to 2nd night in winter preheat): keep scheduled for next valid night
+    if cur_status != "postponed_tonight":
+        min_start_utc = (comf_started + timedelta(hours=delay_h)) if (is_winter_cold_first_night and comf_started) else None
+        sched_date = compute_next_legionella_night_date(
+            now_local,
+            night_hour,
+            start_window_min,
+            min_start_utc=min_start_utc,
+        )
+        st["legionella_status"] = "scheduled_night"
+        st["legionella_scheduled_night_date"] = sched_date
+        st["legionella_trigger_reason"] = (
+            "winter_second_night"
+            if is_winter_cold_first_night
+            else ("first_night_after_idle" if after_long_idle else "weekly_night")
+        )
     return st
 
 
@@ -2373,9 +2506,10 @@ def run_autopilot_tick(
             st["dhw_last_legionella_ok_utc"] = now_iso
             st["dhw_idle_since_utc"] = None
             st["legionella_postponed_until_night_date"] = None
+            st["legionella_scheduled_night_date"] = None
             st["legionella_last_error"] = None
             st["legionella_max_temp_c"] = round(float(dhw_t_dis), 1)
-            if str(st.get("legionella_status") or "") in ("running", "pending_immediate", "postponed_tonight"):
+            if str(st.get("legionella_status") or "") in ("running", "pending_immediate", "postponed_tonight", "waiting_preheat", "scheduled_night"):
                 st["legionella_status"] = "completed"
                 st["legionella_started_utc"] = None
                 st["legionella_last_rise_utc"] = None
