@@ -1862,7 +1862,7 @@
     "frost_penalty_scale": 1.04,
     "tin_proj_samples_matched": 21,
     "tin_projection_mae_c": 0.09,
-    "calibrated_utc": "2026-12-06T20:14:03.239366+00:00"
+    "calibrated_utc": "2026-12-06T20:14:57.242085+00:00"
   },
   "calibration_history": [
     {
@@ -4472,8 +4472,8 @@
     },
     "projection_to_tomorrow": {
       "start_tin_c": 19.2,
-      "min_tin_c": 17.02,
-      "end_tin_c": 17.02,
+      "min_tin_c": 17.03,
+      "end_tin_c": 17.03,
       "hours_simulated": 13.8,
       "target_local": "07/12 11:00",
       "first_below_tmin_local": null,

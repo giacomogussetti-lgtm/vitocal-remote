@@ -6,10 +6,10 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-12-06T20:14:03.069102+00:00",
+  "last_eval_utc": "2026-12-06T20:14:57.111965+00:00",
   "last_action_utc": "2026-12-06T18:50:51.786224+00:00",
   "last_action_reason": "🔥 Comfort Casa H24 (19.2°C → 20.5°C, ACS ON 47°C): Rampa Efficiente — No Resistenza (LWT 39.6°C)",
-  "indoor_slope_c_per_h": -0.526,
+  "indoor_slope_c_per_h": -0.506,
   "calculated_target_lwt_c": 39.6,
   "calculated_pdc_setpoint_c": 21,
   "target_pdc_setpoint_c": 21,
@@ -27,7 +27,7 @@
   "heating_rod_delta_s": 4092,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-12-06T20:14:03.069102+00:00",
+  "last_grundfos_run_utc": "2026-12-06T20:14:57.111965+00:00",
   "last_anti_seize_utc": null,
   "bticino_allow_on_until_utc": null,
   "error_counter_d6": 0,
@@ -129,8 +129,8 @@
     },
     "projection_to_tomorrow": {
       "start_tin_c": 19.2,
-      "min_tin_c": 17.02,
-      "end_tin_c": 17.02,
+      "min_tin_c": 17.03,
+      "end_tin_c": 17.03,
       "hours_simulated": 13.8,
       "target_local": "07/12 11:00",
       "first_below_tmin_local": null,
@@ -271,12 +271,12 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-12-06",
-    "viessmann_reads": 574,
+    "viessmann_reads": 576,
     "viessmann_writes": 28,
-    "bticino_reads": 523,
+    "bticino_reads": 525,
     "bticino_writes": 1,
     "cronjob_patches": 2,
-    "github_runs": 261,
+    "github_runs": 262,
     "recent_events": [
       {
         "ts": "2026-12-05T20:16:00.047680+00:00",
@@ -2611,6 +2611,13 @@
       },
       {
         "ts": "2026-12-06T20:14:03.065395+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
+      },
+      {
+        "ts": "2026-12-06T20:14:57.105158+00:00",
         "lbl": "telemetry_poll",
         "vr": 2,
         "br": 2,
