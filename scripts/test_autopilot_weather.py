@@ -1070,12 +1070,12 @@ def test_25_comfort_home_three_phases_autotrim_and_overheat(cfg_file: Path, st_f
     assert ph3 == "APPROACH" and lwt3 < lwt2 and lwt3 <= 40.0
 
     ph4, sp4, lwt4, sh4 = autopilot.compute_comfort_desired_shift(t_in_c=21.0, target_temp_c=21.0, oat_c=2.0, cfg=cfg, trim_k=0)
-    assert ph4 == "MAINTAIN" and sh4 == -5 and sp4 == 21
+    assert ph4 == "MAINTAIN" and sp4 == 21 and 31.5 <= lwt4 <= 33.2, f"Expected physics MAINTAIN equilibrium ~32.3 C, got {ph4} {lwt4}"
 
     ph5, _, _, _ = autopilot.compute_comfort_desired_shift(t_in_c=23.0, target_temp_c=21.0, oat_c=2.0, cfg=cfg, trim_k=0)
     assert ph5 == "OVERHEAT_PAUSE"
 
-    # Test slow auto-trim -1 K after 180 min cooldown when T_in = 21.6 C
+    # Test slow solar-immune auto-trim -1 K after 180 min cooldown when T_in = 21.6 C with active heating
     tz = _rome_tz()
     now_utc = datetime(2026, 12, 4, 15, 0, tzinfo=tz).astimezone(timezone.utc)
     autopilot.save_state({
@@ -1087,20 +1087,21 @@ def test_25_comfort_home_three_phases_autotrim_and_overheat(cfg_file: Path, st_f
         "comfort_trim_k": 0,
         "comfort_last_trim_utc": (now_utc - timedelta(minutes=200)).isoformat(),
         "comfort_last_bticino_refresh_utc": now_utc.isoformat(),
+        "comfort_v43_trim_migrated": True,
     })
     s_warm = {
         **_sample(now_utc, t_in=21.6, oat=4.0, buf=31.0),
         "indoor_setpoint_bticino_c": 26.0,
         "grundfos_pump_active": 1,
+        "compressor_active": 1,
         "active_mode": "dhwAndHeating",
         "normal_setpoint_c": 21,
         "reduced_setpoint_c": 21,
         "dhw_setpoint_c": 45,
-        "heating_curve_shift": -5,
+        "heating_curve_shift": sh4,
     }
     res_trim = autopilot.run_autopilot_tick(s_warm, dry_run=True, now_utc_override=now_utc, weather_cache_file=wx_file)
     assert res_trim["comfort_trim_k"] == -1, f"Expected auto-trim -1 K, got {res_trim['comfort_trim_k']}"
-    assert res_trim["comfort_applied_shift_k"] == -6
 
 
 def test_26_comfort_home_bticino_wall_tamper_reassert_and_12h_renew(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
@@ -2164,11 +2165,11 @@ def test_47_comfort_approach_no_jump_when_boost_disabled(cfg_file: Path, st_file
     )
     assert ph_15 == "APPROACH" and lwt_15 <= 39.6, f"Expected APPROACH for 15C target gap 0.7C, got {ph_15} {lwt_15}"
 
-    # 3) Near arrival (20.6 -> 21.0 C, gap=0.4 C): tapers cleanly down toward lwt_maint
+    # 3) Near arrival (20.6 -> 21.0 C, gap=0.4 C): tapers cleanly along proportional law (33.5..36.5 C) < PREHEAT_NORMAL
     ph_arr, _, lwt_arr, _ = autopilot.compute_comfort_desired_shift(
         t_in_c=20.6, target_temp_c=21.0, oat_c=0.0, cfg=cfg_norm, live_lwt_c=35.0, live_buf_c=33.2
     )
-    assert ph_arr == "APPROACH" and lwt_arr <= 34.5, f"Expected smooth taper near target, got {lwt_arr}"
+    assert ph_arr == "APPROACH" and 33.5 <= lwt_arr <= 36.5 and lwt_arr < lwt_n, f"Expected smooth proportional taper near target, got {ph_arr} {lwt_arr}"
 
 
 def test_48_comfort_hidden_defrost_freezes_shift_and_caps_stepdown(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
@@ -2930,6 +2931,270 @@ def test_57_legionella_postpone_from_waiting_preheat_and_v42_config_validation(c
     assert clean["legionella_trigger1_min_dhw_c"] == 45.0
 
 
+def test_58_v43_solar_immune_trim_and_auto_learn_no_neighbors(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    tz = _rome_tz()
+    now_utc = datetime(2026, 12, 5, 13, 30, tzinfo=tz).astimezone(timezone.utc)
+    cfg = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_target_temp_c=20.5, comfort_dhw_enabled=True, comfort_dhw_temp_c=47)
+    autopilot.save_config(cfg)
+
+    def _mk_hist(comp_val: int, dhw_val: bool = False, n: int = 10) -> list[dict[str, Any]]:
+        out = []
+        for i in range(n):
+            dt_i = now_utc - timedelta(minutes=10 * (n - i))
+            out.append({
+                **_sample(dt_i, t_in=20.6, oat=4.0, buf=30.0),
+                "compressor_active": comp_val,
+                "compressor_phase": "heating" if comp_val else "off",
+                "active_mode": "dhwAndHeating",
+                "dhw_charging_active": dhw_val,
+                "pdc_supply_temp_c": 49.0 if dhw_val else 32.0,
+            })
+        return out
+
+    base_st = {
+        **autopilot.DEFAULT_STATE,
+        "state": "COMFORT_ACTIVE",
+        "active_mode_profile": "comfort_home",
+        "comfort_started_utc": (now_utc - timedelta(hours=18)).isoformat(),
+        "comfort_phase": "MAINTAIN",
+        "comfort_trim_k": 0,
+        "comfort_last_trim_utc": (now_utc - timedelta(hours=4)).isoformat(),
+        "comfort_last_bticino_refresh_utc": now_utc.isoformat(),
+        "comfort_v43_trim_migrated": True,
+        "comfort_target_lwt_c": 32.5,
+    }
+
+    # 1) Sunny afternoon: T_in = 20.9 (> 20.5 + 0.35), compressor OFF for 100m -> trim MUST remain 0
+    autopilot.save_state(dict(base_st))
+    s_solar = {
+        **_sample(now_utc, t_in=20.9, oat=4.5, buf=29.0),
+        "indoor_setpoint_bticino_c": 26.0, "grundfos_pump_active": 1,
+        "compressor_active": 0, "compressor_phase": "off", "active_mode": "dhwAndHeating",
+        "normal_setpoint_c": 21, "reduced_setpoint_c": 21, "dhw_setpoint_c": 47, "heating_curve_shift": -4,
+    }
+    with patch.object(autopilot, "_load_recent_samples", return_value=_mk_hist(0)):
+        r_sol = autopilot.run_autopilot_tick(s_solar, dry_run=True, now_utc_override=now_utc, weather_cache_file=wx_file)
+    assert r_sol["comfort_trim_k"] == 0, f"Solar gain with compressor OFF must NOT poison trim_k, got {r_sol['comfort_trim_k']}"
+
+    # 2) Cold night without neighbors: T_in = 20.1 (<= 20.5 - 0.30), slope <= +0.02, active heating, zero DHW -> trim MUST become +1
+    hist_night = [
+        {**_sample(now_utc - timedelta(hours=2), t_in=20.3, oat=1.5, buf=32.0), "compressor_active": 1},
+        {**_sample(now_utc - timedelta(minutes=60), t_in=20.2, oat=1.5, buf=32.0), "compressor_active": 1},
+        {**_sample(now_utc - timedelta(minutes=15), t_in=20.1, oat=1.5, buf=32.0), "compressor_active": 1},
+    ]
+    autopilot.save_state(dict(base_st))
+    s_no_neigh = {
+        **_sample(now_utc, t_in=20.1, oat=1.5, buf=32.0),
+        "indoor_setpoint_bticino_c": 26.0, "grundfos_pump_active": 1,
+        "compressor_active": 1, "compressor_phase": "heating", "active_mode": "dhwAndHeating",
+        "normal_setpoint_c": 21, "reduced_setpoint_c": 21, "dhw_setpoint_c": 47, "heating_curve_shift": -4,
+    }
+    with patch.object(autopilot, "_load_recent_samples", return_value=hist_night):
+        r_cold = autopilot.run_autopilot_tick(s_no_neigh, dry_run=True, now_utc_override=now_utc, weather_cache_file=wx_file)
+    assert r_cold["comfort_trim_k"] == 1, f"Cooling while in steady dhwAndHeating must self-learn +1 K, got {r_cold['comfort_trim_k']}"
+
+    # 3) DHW-heavy trailing window (> 35% DHW) blocks false +1 trim even if T_in cooled to 20.1 C
+    hist_dhw = _mk_hist(1, dhw_val=True, n=6) + [
+        {**_sample(now_utc - timedelta(minutes=30), t_in=20.3, oat=1.5, buf=31.8), "compressor_active": 1, "dhw_charging_active": False},
+        {**_sample(now_utc - timedelta(minutes=10), t_in=20.1, oat=1.5, buf=31.8), "compressor_active": 1, "dhw_charging_active": False},
+    ]
+    autopilot.save_state(dict(base_st))
+    with patch.object(autopilot, "_load_recent_samples", return_value=hist_dhw):
+        r_dhw = autopilot.run_autopilot_tick(s_no_neigh, dry_run=True, now_utc_override=now_utc, weather_cache_file=wx_file)
+    assert r_dhw["comfort_trim_k"] == 0, f"DHW-dominated window must block +1 trim, got {r_dhw['comfort_trim_k']}"
+
+    # 4) Heated neighbors (comp actively heating ~85% duty, T_in drifts up to 20.9 C) -> learns -1 K cleanly
+    hist_warm = _mk_hist(1, dhw_val=False, n=9) + [{**_sample(now_utc - timedelta(minutes=5), t_in=20.8, oat=4.0, buf=30.0), "compressor_active": 1}]
+    autopilot.save_state(dict(base_st))
+    with patch.object(autopilot, "_load_recent_samples", return_value=hist_warm):
+        r_neigh = autopilot.run_autopilot_tick({**s_solar, "compressor_active": 1, "compressor_phase": "heating"}, dry_run=True, now_utc_override=now_utc, weather_cache_file=wx_file)
+    assert r_neigh["comfort_trim_k"] == -1, f"Heated-neighbors steady overheating with active compressor must learn -1 K, got {r_neigh['comfort_trim_k']}"
+
+
+def test_59_v43_continuous_proportional_lwt_zero_cliff_and_exact_half_degree(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    cfg = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_target_temp_c=20.5)
+    # 1) Half-degree target 20.5 uses sp_int == 21 (not Python round(20.5) == 20)
+    ph_m, sp_m, lwt_m, _ = autopilot.compute_comfort_desired_shift(t_in_c=20.5, target_temp_c=20.5, oat_c=2.0, cfg=cfg)
+    assert sp_m == 21 and ph_m == "MAINTAIN" and 30.8 <= lwt_m <= 32.5, f"Expected SP=21 & ~31.5 C at 20.5/OAT 2C, got SP={sp_m} {ph_m} {lwt_m}"
+
+    # 2) Strictly monotone LWT without cliff across APPROACH -> MAINTAIN (19.3 .. 20.5 C)
+    lwts = []
+    for tin in (19.3, 19.6, 19.9, 20.2, 20.5):
+        _, _, lv, _ = autopilot.compute_comfort_desired_shift(t_in_c=tin, target_temp_c=20.5, oat_c=2.0, cfg=cfg)
+        lwts.append(lv)
+    assert all(lwts[i] >= lwts[i + 1] for i in range(len(lwts) - 1)), f"Expected monotone decrease without cliff, got {lwts}"
+    assert lwts[0] >= lwts[-1] + 5.0 and all((lwts[i] - lwts[i + 1]) <= 2.5 for i in range(len(lwts) - 1)), f"Unexpected jump in {lwts}"
+
+    # 3) Switching APPROACH -> MAINTAIN with compressor ON and hot buffer never drops >1 K or below BUF-1.5 K
+    tz = _rome_tz()
+    now_utc = datetime(2026, 12, 6, 3, 5, tzinfo=tz).astimezone(timezone.utc)
+    autopilot.save_config(cfg)
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE,
+        "state": "COMFORT_ACTIVE",
+        "active_mode_profile": "comfort_home",
+        "comfort_started_utc": (now_utc - timedelta(hours=12)).isoformat(),
+        "comfort_phase": "APPROACH",
+        "comfort_schedule_24h_applied": True,
+        "comfort_last_bticino_refresh_utc": now_utc.isoformat(),
+        "comfort_last_curve_write_utc": (now_utc - timedelta(minutes=30)).isoformat(),
+        "comfort_v43_trim_migrated": True,
+    })
+    writes: list[int] = []
+
+    class DummyBT:
+        def set_thermostat_setpoint(self, **kw): return True, "OK"
+
+    class DummyVi:
+        def connect(self): return None
+        def set_heating_curve(self, slope, shift): writes.append(int(shift)); return True, "OK"
+        def set_normal_temperature(self, v): return True, "OK"
+        def set_reduced_temperature(self, v): return True, "OK"
+        def set_dhw_temperature(self, v): return True, "OK"
+        def set_mode(self, m): return True, "OK"
+        def set_heating_schedule_simple(self, **kw): return True, "OK"
+
+    s_switch = {
+        **_sample(now_utc, t_in=20.25, oat=2.0, buf=35.0),
+        "pdc_supply_temp_c": 36.2, "pdc_return_temp_c": 33.4,
+        "indoor_setpoint_bticino_c": 26.0, "grundfos_pump_active": 1,
+        "compressor_active": 1, "compressor_phase": "heating", "active_mode": "dhwAndHeating",
+        "normal_setpoint_c": 21, "reduced_setpoint_c": 21, "dhw_setpoint_c": 47, "heating_curve_shift": 0,
+    }
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        r_sw = autopilot.run_autopilot_tick(s_switch, dry_run=False, now_utc_override=now_utc, weather_cache_file=wx_file)
+    assert r_sw["comfort_phase"] == "MAINTAIN"
+    assert all(w >= -1 for w in writes), f"APPROACH->MAINTAIN must cap stepdown to max -1K & respect BUF-1.5K, got {writes}"
+
+
+def test_60_v43_restart_after_off_targets_exact_lwt_by_cooling_and_trim_migration(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    tz = _rome_tz()
+    now_utc = datetime(2026, 12, 6, 17, 30, tzinfo=tz).astimezone(timezone.utc)
+    cfg = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_target_temp_c=20.5)
+    autopilot.save_config(cfg)
+
+    writes: list[int] = []
+
+    class DummyBT:
+        def set_thermostat_setpoint(self, **kw): return True, "OK"
+
+    class DummyVi:
+        def connect(self): return None
+        def set_heating_curve(self, slope, shift): writes.append(int(shift)); return True, "OK"
+        def set_normal_temperature(self, v): return True, "OK"
+        def set_reduced_temperature(self, v): return True, "OK"
+        def set_dhw_temperature(self, v): return True, "OK"
+        def set_mode(self, m): return True, "OK"
+        def set_heating_schedule_simple(self, **kw): return True, "OK"
+
+    # 1) Legacy state with solar-poisoned comfort_trim_k = -3 migrates once to 0;
+    #    exiting Solar Pause with compressor OFF writes proportional Shift directly (higher at 19.7 C than 20.4 C!)
+    def _run_exit(t_in_val: float) -> tuple[dict[str, Any], list[int]]:
+        writes.clear()
+        autopilot.save_state({
+            **autopilot.DEFAULT_STATE,
+            "state": "COMFORT_ACTIVE",
+            "active_mode_profile": "comfort_home",
+            "comfort_started_utc": (now_utc - timedelta(hours=24)).isoformat(),
+            "comfort_phase": "OVERHEAT_PAUSE",
+            "comfort_solar_pause_since_utc": (now_utc - timedelta(hours=3)).isoformat(),
+            "comfort_solar_gf_paused": False,
+            "comfort_trim_k": -3,
+            "comfort_last_trim_utc": (now_utc - timedelta(hours=2)).isoformat(),
+            "comfort_v43_trim_migrated": False,
+            "comfort_schedule_24h_applied": True,
+            "comfort_last_bticino_refresh_utc": now_utc.isoformat(),
+            "comfort_last_curve_write_utc": (now_utc - timedelta(minutes=45)).isoformat(),
+        })
+        s = {
+            **_sample(now_utc, t_in=t_in_val, oat=2.0, buf=25.0),
+            "indoor_setpoint_bticino_c": 26.0, "grundfos_pump_active": 1,
+            "compressor_active": 0, "compressor_phase": "off", "active_mode": "dhw",
+            "normal_setpoint_c": 20, "reduced_setpoint_c": 20, "dhw_setpoint_c": 47, "heating_curve_shift": -8,
+        }
+        with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+             patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+             patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+            res = autopilot.run_autopilot_tick(s, dry_run=False, now_utc_override=now_utc, weather_cache_file=wx_file)
+        return res, list(writes)
+
+    r_mild, w_mild = _run_exit(20.4)
+    r_cool, w_cool = _run_exit(19.7)
+    assert r_mild["comfort_trim_k"] == 0 and r_mild["comfort_v43_trim_migrated"] is True
+    assert len(w_mild) == 1 and len(w_cool) == 1
+    assert r_cool["comfort_target_lwt_c"] >= r_mild["comfort_target_lwt_c"] + 2.5, (
+        f"Cooler restart (19.7 C) must target higher LWT than warm restart (20.4 C): {r_cool['comfort_target_lwt_c']} vs {r_mild['comfort_target_lwt_c']}"
+    )
+    assert w_cool[0] > w_mild[0], f"Expected higher restart Shift when cooler: cool={w_cool}, mild={w_mild}"
+
+
+def test_61_charts_js_rod_smoothing_preserves_totals_and_fills_3min_gaps(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    import shutil
+    charts_src = (BASE_DIR / "web" / "js" / "charts.js").read_text(encoding="utf-8")
+    assert "function computeSmoothedHeatingRodInterval" in charts_src
+    assert "computeSmoothedHeatingRodInterval(arr, idx).dutyPct" in charts_src
+    assert "cur.totalSec += ivRaw.deltaS" in charts_src
+
+    # Verify exact mathematical equivalence of smoothing 3-min polls against 323s ViCare quantization chunks
+    t0 = datetime(2026, 12, 6, 3, 40, tzinfo=timezone.utc)
+    samples = [
+        (0, 1000), (3, 1000), (6, 1323), (9, 1323), (12, 1646), (15, 1646), (18, 1646),
+    ]
+
+    def _raw_iv(i: int) -> dict[str, float]:
+        if i <= 0:
+            return {"d1": 0.0, "dt": 0.0, "duty": 0}
+        dt_s = (samples[i][0] - samples[i - 1][0]) * 60.0
+        d1 = max(0.0, float(samples[i][1] - samples[i - 1][1]))
+        return {"d1": d1, "dt": dt_s, "duty": round(min(100.0, (d1 / dt_s) * 100.0))}
+
+    def _smooth_iv(i: int) -> dict[str, Any]:
+        cur = _raw_iv(i)
+        if cur["d1"] == 0.0 and 10.0 < cur["dt"] <= 330.0 and i + 1 < len(samples):
+            nxt = _raw_iv(i + 1)
+            if nxt["d1"] > 0.0 and 10.0 < nxt["dt"] <= 330.0 and nxt["d1"] > nxt["dt"] * 1.15:
+                return {"duty": round(min(100.0, (nxt["d1"] / (cur["dt"] + nxt["dt"])) * 100.0)), "smoothed": True}
+        if cur["d1"] > 0.0 and 10.0 < cur["dt"] <= 330.0 and cur["d1"] > cur["dt"] * 1.15 and i - 2 >= 0:
+            prv = _raw_iv(i - 1)
+            if prv["d1"] == 0.0 and 10.0 < prv["dt"] <= 330.0:
+                return {"duty": round(min(100.0, (cur["d1"] / (prv["dt"] + cur["dt"])) * 100.0)), "smoothed": True}
+        return {"duty": cur["duty"], "smoothed": False}
+
+    # [3m]=90%, [6m]=90% (fills sawtooth gap!), while [18m] stays 0%, and raw sum stays 646s
+    assert 85 <= _smooth_iv(1)["duty"] <= 95 and _smooth_iv(1)["smoothed"] is True
+    assert _smooth_iv(2)["duty"] == _smooth_iv(1)["duty"] and _smooth_iv(2)["smoothed"] is True
+    assert _smooth_iv(6)["duty"] == 0 and _smooth_iv(6)["smoothed"] is False
+    assert sum(_raw_iv(i)["d1"] for i in range(1, len(samples))) == 646.0
+
+    node = shutil.which("node")
+    if not node:
+        return
+    # Extract clamp + computeHeatingRodInterval + computeSmoothedHeatingRodInterval and execute unit check in Node
+    js_probe = (
+        "const ROD_L1_ARMED_MS_CHART = Date.parse('2026-12-04T16:40:00Z');\n"
+        "function clamp(v, lo, hi){ return Math.max(lo, Math.min(hi, v)); }\n"
+    )
+    idx_start = charts_src.index("function computeHeatingRodInterval(")
+    idx_end = charts_src.index("function estimateSamplePower(", idx_start)
+    js_probe += charts_src[idx_start:idx_end] + """
+const t0 = Date.parse('2026-12-06T03:40:00Z');
+const mk = (m, s1) => ({ timestamp_utc: new Date(t0 + m * 60000).toISOString(), viessmann_ok: true, heating_rod_level1_s: s1, heating_rod_level2_s: 0 });
+const arr = [mk(0, 1000), mk(3, 1000), mk(6, 1323), mk(9, 1323), mk(12, 1646), mk(15, 1646), mk(18, 1646)];
+const iv1 = computeSmoothedHeatingRodInterval(arr, 1);
+const iv2 = computeSmoothedHeatingRodInterval(arr, 2);
+const ivOff = computeSmoothedHeatingRodInterval(arr, 6);
+if (!(iv1.smoothed && iv1.dutyPct >= 85 && iv1.dutyPct <= 95)) throw new Error('Bad iv1: ' + JSON.stringify(iv1));
+if (!(iv2.smoothed && iv2.dutyPct === iv1.dutyPct)) throw new Error('Bad iv2: ' + JSON.stringify(iv2));
+if (ivOff.dutyPct !== 0 || ivOff.on) throw new Error('Bad real OFF: ' + JSON.stringify(ivOff));
+console.log('NODE_ROD_SMOOTH_OK', iv1.dutyPct, iv2.dutyPct, ivOff.dutyPct);
+"""
+    import subprocess
+    res = subprocess.run([node, "-e", js_probe], capture_output=True, text=True, check=True)
+    assert "NODE_ROD_SMOOTH_OK" in res.stdout, res.stdout
+
+
 def main() -> int:
     print("=" * 72)
     print("  VITOCAL REMOTE - TEST SUITE METEO & CASI LIMITE AUTOPILOTA")
@@ -2992,6 +3257,10 @@ def main() -> int:
         ("55. Fix APPROACH v42: isteresi, deadband +/-1.2K, cap -1K & bypass solare rapido", test_55_comfort_approach_hysteresis_step_cap_and_fast_solar_bypass),
         ("56. Pausa Solare v42: PdC in dhw, Grundfos OFF a puffer scarico & pre-apertura 1 tick", test_56_comfort_solar_pause_dhw_mode_grundfos_off_and_1tick_preopen),
         ("57. Postpone da waiting_preheat & validazione parametri v42", test_57_legionella_postpone_from_waiting_preheat_and_v42_config_validation),
+        ("58. Trim v43 immune al sole & auto-apprendimento senza/con vicini (zero toggle)", test_58_v43_solar_immune_trim_and_auto_learn_no_neighbors),
+        ("59. Legge continua v43 senza scalino APPROACH->MAINTAIN & target 20.5 esatto", test_59_v43_continuous_proportional_lwt_zero_cliff_and_exact_half_degree),
+        ("60. Riavvio post-pausa centrato su LWT da raffreddamento & migrazione trim -3", test_60_v43_restart_after_off_targets_exact_lwt_by_cooling_and_trim_migration),
+        ("61. Smoothing grafico Resistenza 3m/5.4m in charts.js preserva kWh totali", test_61_charts_js_rod_smoothing_preserves_totals_and_fills_3min_gaps),
     ]
     for title, fn in cases:
         _run_case(title, fn)

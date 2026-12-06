@@ -79,7 +79,7 @@ function isDhwChargingSampleChart(s) {
 }
 
 function computeHeatingRodInterval(sample, prevSample) {
-  const zero = { deltaS1: 0, deltaS2: 0, deltaS: 0, dutyPct: 0, isArmed: false, on: false };
+  const zero = { deltaS1: 0, deltaS2: 0, deltaS: 0, dtSec: 0, dutyPct: 0, isArmed: false, on: false };
   if (!sample || !prevSample || sample.viessmann_ok === false || prevSample.viessmann_ok === false) return zero;
   const tCur = sample.timestamp_utc ? new Date(sample.timestamp_utc).getTime() : NaN;
   const tPrev = prevSample.timestamp_utc ? new Date(prevSample.timestamp_utc).getTime() : NaN;
@@ -95,7 +95,32 @@ function computeHeatingRodInterval(sample, prevSample) {
   const deltaS = d1 + d2;
   const dutyPct = clamp(Math.round((Math.max(d1, d2) / dtSec) * 100), 0, 100);
   const isArmed = tCur >= ROD_L1_ARMED_MS_CHART;
-  return { deltaS1: d1, deltaS2: d2, deltaS, dutyPct, isArmed, on: deltaS > 0 };
+  return { deltaS1: d1, deltaS2: d2, deltaS, dtSec, dutyPct, isArmed, on: deltaS > 0 };
+}
+
+function computeSmoothedHeatingRodInterval(arr, idx) {
+  const getS = (i) => (Array.isArray(arr) && i >= 0 && i < arr.length) ? (arr[i]?.sample || arr[i]) : null;
+  const s = getS(idx);
+  const prevS = getS(idx - 1);
+  const cur = computeHeatingRodInterval(s, prevS);
+  if (!Array.isArray(arr) || idx <= 0 || cur.dtSec <= 10 || cur.dtSec > 330) return cur;
+  if (cur.deltaS === 0 && idx + 1 < arr.length) {
+    const nxt = computeHeatingRodInterval(getS(idx + 1), s);
+    if (nxt.deltaS > 0 && nxt.dtSec > 10 && nxt.dtSec <= 330 && nxt.deltaS > nxt.dtSec * 1.15) {
+      const dtTot = cur.dtSec + nxt.dtSec;
+      const dutyPct = clamp(Math.round((Math.max(nxt.deltaS1, nxt.deltaS2) / dtTot) * 100), 0, 100);
+      return { ...cur, dutyPct, isArmed: nxt.isArmed, on: dutyPct > 0, smoothed: true };
+    }
+  }
+  if (cur.deltaS > 0 && cur.deltaS > cur.dtSec * 1.15 && idx - 2 >= 0) {
+    const prv = computeHeatingRodInterval(prevS, getS(idx - 2));
+    if (prv.deltaS === 0 && prv.dtSec > 10 && prv.dtSec <= 330) {
+      const dtTot = prv.dtSec + cur.dtSec;
+      const dutyPct = clamp(Math.round((Math.max(cur.deltaS1, cur.deltaS2) / dtTot) * 100), 0, 100);
+      return { ...cur, dutyPct, smoothed: true };
+    }
+  }
+  return cur;
 }
 
 function estimateSamplePower(sample, prevSample = null) {
@@ -499,8 +524,7 @@ const CHANNEL_DEFS = [
     keywords: "resistenza elettrica backup s1 s2 on off duty runtime",
     computed: (s, idx, arr) => {
       if (!s || s.heating_rod_level1_s == null) return null;
-      const prev = (Array.isArray(arr) && idx > 0) ? arr[idx - 1] : null;
-      return computeHeatingRodInterval(s, prev).dutyPct;
+      return computeSmoothedHeatingRodInterval(arr, idx).dutyPct;
     },
   },
   { key: "compressor_hours", label: "Ore Compressore", unit: "h", color: "#cbd5e1", yAxis: "yOther", group: "system", borderWidth: 1.7, active: false, defaultInLegend: false, keywords: "ore compressore totali runtime" },
@@ -1189,7 +1213,8 @@ function buildHeatingRodRuns(chronoFiltered, blackoutFlags) {
       if (cur) { runs.push(cur); cur = null; }
       continue;
     }
-    const iv = computeHeatingRodInterval(chronoFiltered[i].sample, chronoFiltered[i - 1].sample);
+    const ivRaw = computeHeatingRodInterval(chronoFiltered[i].sample, chronoFiltered[i - 1].sample);
+    const iv = computeSmoothedHeatingRodInterval(chronoFiltered, i);
     if (!iv.on) {
       if (cur) { runs.push(cur); cur = null; }
       continue;
@@ -1198,11 +1223,11 @@ function buildHeatingRodRuns(chronoFiltered, blackoutFlags) {
     const segE = chronoFiltered[i].ts;
     if (cur && (segS - cur.segEnd) <= maxGapMs) {
       cur.segEnd = segE;
-      cur.totalSec += iv.deltaS;
+      cur.totalSec += ivRaw.deltaS;
       cur.dutyMax = Math.max(cur.dutyMax, iv.dutyPct);
     } else {
       if (cur) runs.push(cur);
-      cur = { segStart: segS, segEnd: segE, totalSec: iv.deltaS, dutyMax: iv.dutyPct, armed: iv.isArmed };
+      cur = { segStart: segS, segEnd: segE, totalSec: ivRaw.deltaS, dutyMax: iv.dutyPct, armed: iv.isArmed };
     }
   }
   if (cur) runs.push(cur);
@@ -1992,9 +2017,10 @@ function renderScrubHud(entry) {
     } else if (pInst.isDefrost) {
       metaParts.push(`<span style="color:#38bdf8;">⚡ P_in ${pInst.pElecKw.toFixed(2)}kW · Defrost -3.5kWₜ</span>`);
     }
-    const rodIv = prevS ? computeHeatingRodInterval(s, prevS) : { on: false };
+    const rodIv = (chronoIdx >= 0 && telemetryChart._activityChrono) ? computeSmoothedHeatingRodInterval(telemetryChart._activityChrono, chronoIdx) : { on: false };
     if (rodIv.on) {
-      metaParts.push(`<span style="color:#fb7185;font-weight:700;">⚡ Res. ON (+${rodIv.deltaS}s · ${rodIv.dutyPct}%)</span>`);
+      const rodTag = rodIv.smoothed ? `${rodIv.dutyPct}% medio` : `+${rodIv.deltaS}s · ${rodIv.dutyPct}%`;
+      metaParts.push(`<span style="color:#fb7185;font-weight:700;">⚡ Res. ON (${rodTag})</span>`);
     }
     if (s.pdc_supply_temp_c != null && s.pdc_return_temp_c != null) {
       const dtPrim = (Number(s.pdc_supply_temp_c) - Number(s.pdc_return_temp_c)).toFixed(1);
@@ -2602,9 +2628,10 @@ function buildChart() {
                 } else if (pInst.isDefrost) {
                   lines.push(`⚡ Istant.: P_in ${pInst.pElecKw.toFixed(2)} kWₑ · Defrost -3.50 kWₜ`);
                 }
-                const rodIv = prevS ? computeHeatingRodInterval(s, prevS) : { on: false };
+                const rodIv = (rawIdx >= 0 && telemetryChart._activityChrono) ? computeSmoothedHeatingRodInterval(telemetryChart._activityChrono, rawIdx) : { on: false };
                 if (rodIv.on) {
-                  lines.push(`⚡ Resistenza S1/S2: ON (+${rodIv.deltaS}s · ${rodIv.dutyPct}%)`);
+                  const rodTag = rodIv.smoothed ? `${rodIv.dutyPct}% medio` : `+${rodIv.deltaS}s · ${rodIv.dutyPct}%`;
+                  lines.push(`⚡ Resistenza S1/S2: ON (${rodTag})`);
                 }
                 const nearOil = (telemetryChart._oilEvents || []).find(ev => Math.abs(ev.ts - targetTs) <= 6 * 60 * 1000);
                 if (nearOil) {

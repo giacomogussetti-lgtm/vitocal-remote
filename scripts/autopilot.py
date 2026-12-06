@@ -100,9 +100,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "comfort_trim_cooldown_minutes": 180,
     "comfort_bticino_force_on_temp_c": 26.0,
     "comfort_solar_pause_enabled": True,
-    "comfort_solar_pause_delta_c": 0.6,
-    "comfort_solar_pause_exit_delta_c": 0.1,
-    "comfort_solar_pause_min_minutes": 30,
+    "comfort_solar_pause_delta_c": 0.5,
+    "comfort_solar_pause_exit_delta_c": 0.0,
+    "comfort_solar_pause_min_minutes": 45,
     "comfort_solar_gf_stop_delta_k": 2.5,
     "cron_comfort_startup_minutes": 3,
     "comfort_startup_hours": 5,
@@ -184,6 +184,7 @@ DEFAULT_STATE: dict[str, Any] = {
     "comfort_solar_pause_since_utc": None,
     "comfort_solar_gf_paused": False,
     "comfort_solar_gf_reopened_utc": None,
+    "comfort_v43_trim_migrated": False,
     "comfort_eta": None,
     "dhw_last_legionella_ok_utc": None,
     "dhw_idle_since_utc": None,
@@ -824,75 +825,83 @@ def compute_comfort_desired_shift(
     solar_pause_elapsed_min: Optional[float] = None,
 ) -> tuple[str, int, float, int]:
     """
-    Computes the 3-phase Comfort H24 curve target (Boost-with-rod removed; 7902=0 in hardware):
-      - PREHEAT_NORMAL (gap > 1.0 C, exit hysteresis 1.2 C): ramps LWT cleanly toward comfort_normal_max_lwt_c
-        (default 39.5 C, always <= 40.0 C for 200E=40 C, safely below 7204=43 C)
-        with asymmetric deadband hysteresis on integer Shift to prevent ping-pong.
-      - APPROACH (0.3 < gap <= 1.0 C): smooth linear taper down to maintenance curve with +/-1.2 K Shift deadband
-      - MAINTAIN (gap <= 0.3 C, exit hysteresis 0.5 C): base_shift (-5) + auto-trim_k (gentle +/-1 K)
-      - OVERHEAT_PAUSE (Solar/Warm Pause, enter T_in >= target + 0.6 C, exit <= target + 0.1 C after 30m):
-        pauses heating (dhw if DHW ON, else standby) to avoid daytime solar ON/OFF cycling.
+    Computes the continuous physics-based Comfort H24 curve target (v43):
+      - Equilibrium law (zero manual neighbors toggle):
+          LWT_eq(T_tgt, OAT) = T_tgt + 0.62 * max(0, T_tgt - OAT) - 0.45 + trim_k
+        using exact decimal T_tgt (0.62 K/C neutral midpoint between with/without neighbors,
+        -0.45 K for WO1C BUF_top steady offset, plus solar-immune self-learning trim_k).
+      - PREHEAT_NORMAL (gap > 1.2 C, hysteresis 1.3 C from APPROACH): ramps up to comfort_normal_max_lwt_c (<= 40.0 C).
+      - APPROACH & MAINTAIN (gap <= 1.2 C): single continuous proportional law with zero cliff:
+          LWT_des = min(normal_max, LWT_eq + 5.0 * max(0.0, gap))
+        providing exact LWT scaled to cooling on restart and clean +/-0.85..1.1 K Shift deadband.
+      - OVERHEAT_PAUSE (Solar Pause, default enter +0.5 C, exit <= target after 45m):
+        pauses floor heating (dhw if DHW ON, else standby) to avoid daytime solar cycling.
     Returns (phase, sp_int, actual_lwt_c, shift_int).
     """
-    sp_int = max(14, min(26, int(round(float(target_temp_c)))))
-    base_shift = int(cfg.get("comfort_base_shift_k", -5))
-    maint_shift = max(-10, min(3, base_shift + int(trim_k)))
-    while maint_shift > -12 and compute_wo1c_lwt(oat_c, float(sp_int), slope, float(maint_shift)) > 40.0:
-        maint_shift -= 1
-    lwt_maint = compute_wo1c_lwt(oat_c, float(sp_int), slope, float(maint_shift))
+    t_tgt = float(target_temp_c)
+    t_in = float(t_in_c)
+    sp_int = max(14, min(26, int(math.floor(t_tgt + 0.5))))
     normal_max = min(40.0, max(32.0, float(cfg.get("comfort_normal_max_lwt_c", 39.5))))
-    normal_ceiling_lwt = max(lwt_maint + 2.0, min(normal_max, max(34.0, float(t_in_c) + 24.0)))
+    min_floor = max(22.0, min(normal_max, float(cfg.get("comfort_normal_min_lwt_c", 24.5))))
+
+    lwt_eq_raw = t_tgt + 0.62 * max(0.0, t_tgt - float(oat_c)) - 0.45 + float(trim_k)
+    lwt_maint_des = max(min_floor, min(normal_max, lwt_eq_raw))
+
+    def _solve_shift(desired_val: float, prefer_up: bool = False) -> tuple[int, float]:
+        best_sh = None
+        best_l = None
+        best_err = float("inf")
+        for sh in range(-12, 10):
+            cand_lwt = compute_wo1c_lwt(oat_c, float(sp_int), slope, float(sh))
+            if cand_lwt > 40.05:
+                continue
+            err = abs(cand_lwt - desired_val)
+            if prefer_up and current_shift is not None and sh > current_shift and cand_lwt >= desired_val - 0.3:
+                err -= 0.05
+            if err < best_err:
+                best_err = err
+                best_sh = sh
+                best_l = cand_lwt
+        if best_sh is None:
+            best_sh = -12
+            best_l = compute_wo1c_lwt(oat_c, float(sp_int), slope, -12.0)
+        return int(best_sh), float(best_l)
+
+    maint_shift, lwt_maint = _solve_shift(lwt_maint_des)
+    normal_ceiling_lwt = min(normal_max, max(lwt_maint + 2.0, 34.0, t_in + 24.0))
 
     solar_en = bool(cfg.get("comfort_solar_pause_enabled", True))
     pause_enter_delta = (
-        float(cfg.get("comfort_solar_pause_delta_c") if cfg.get("comfort_solar_pause_delta_c") is not None else 0.6)
+        float(cfg.get("comfort_solar_pause_delta_c") if cfg.get("comfort_solar_pause_delta_c") is not None else 0.5)
         if solar_en else 1.8
     )
     pause_exit_delta = (
-        float(cfg.get("comfort_solar_pause_exit_delta_c") if cfg.get("comfort_solar_pause_exit_delta_c") is not None else 0.1)
+        float(cfg.get("comfort_solar_pause_exit_delta_c") if cfg.get("comfort_solar_pause_exit_delta_c") is not None else 0.0)
         if solar_en else 0.8
     )
-    pause_min_min = float(cfg.get("comfort_solar_pause_min_minutes") if cfg.get("comfort_solar_pause_min_minutes") is not None else 30.0)
+    pause_min_min = float(cfg.get("comfort_solar_pause_min_minutes") if cfg.get("comfort_solar_pause_min_minutes") is not None else 45.0)
 
-    gap = float(target_temp_c) - float(t_in_c)
-    if float(t_in_c) >= float(target_temp_c) + pause_enter_delta:
+    gap = t_tgt - t_in
+    if t_in >= t_tgt + pause_enter_delta:
         return "OVERHEAT_PAUSE", sp_int, round(lwt_maint, 1), maint_shift
     if prev_phase == "OVERHEAT_PAUSE":
         min_hold_ok = (solar_pause_elapsed_min is None) or (float(solar_pause_elapsed_min) >= pause_min_min)
-        exit_pause = (float(t_in_c) <= float(target_temp_c) - 0.1) or (
-            float(t_in_c) <= float(target_temp_c) + pause_exit_delta and min_hold_ok
+        exit_pause = (t_in <= t_tgt - 0.2) or (
+            t_in <= t_tgt + pause_exit_delta and min_hold_ok
         )
         if not exit_pause:
             return "OVERHEAT_PAUSE", sp_int, round(lwt_maint, 1), maint_shift
 
-    maintain_exit_gap = 0.5 if prev_phase == "MAINTAIN" else 0.3
-    if gap <= maintain_exit_gap:
-        return "MAINTAIN", sp_int, round(lwt_maint, 1), maint_shift
-
-    min_floor = max(22.0, min(normal_ceiling_lwt, float(cfg.get("comfort_normal_min_lwt_c", 24.5))))
-    approach_enter_gap = 1.2 if prev_phase == "APPROACH" else 1.0
+    approach_enter_gap = 1.3 if prev_phase == "APPROACH" else 1.2
     if gap > approach_enter_gap:
         phase = "PREHEAT_NORMAL"
         desired_lwt = max(min_floor, normal_ceiling_lwt)
     else:
-        phase = "APPROACH"
-        frac = max(0.0, min(1.0, (gap - 0.3) / 0.7))
-        desired_lwt = min(normal_max, lwt_maint + frac * max(0.0, normal_max - lwt_maint))
+        maintain_exit_gap = 0.45 if prev_phase == "MAINTAIN" else 0.30
+        phase = "MAINTAIN" if gap <= maintain_exit_gap else "APPROACH"
+        desired_lwt = min(normal_max, lwt_maint_des + 5.0 * max(0.0, gap))
 
-    best_shift = maint_shift
-    best_lwt = lwt_maint
-    best_err = float("inf")
-    for sh in range(-12, 10):
-        cand_lwt = compute_wo1c_lwt(oat_c, float(sp_int), slope, float(sh))
-        if cand_lwt > 40.05:
-            continue
-        err = abs(cand_lwt - desired_lwt)
-        if phase == "PREHEAT_NORMAL" and current_shift is not None and sh > current_shift and cand_lwt >= desired_lwt - 0.3:
-            err -= 0.05
-        if err < best_err:
-            best_err = err
-            best_shift = sh
-            best_lwt = cand_lwt
+    best_shift, best_lwt = _solve_shift(desired_lwt, prefer_up=(phase == "PREHEAT_NORMAL"))
 
     if phase == "PREHEAT_NORMAL" and current_shift is not None:
         cur_sh = int(current_shift)
@@ -906,17 +915,16 @@ def compute_comfort_desired_shift(
                 if desired_lwt > cur_lwt_target - 0.8:
                     best_shift = cur_sh
                     best_lwt = cur_lwt_target
-    elif phase == "APPROACH" and current_shift is not None:
+    elif phase in ("APPROACH", "MAINTAIN") and current_shift is not None and prev_phase in ("APPROACH", "MAINTAIN"):
         cur_sh = int(current_shift)
         cur_lwt_target = compute_wo1c_lwt(oat_c, float(sp_int), slope, float(cur_sh))
-        if best_shift > cur_sh:
-            if desired_lwt < cur_lwt_target + 1.2:
-                best_shift = cur_sh
-                best_lwt = cur_lwt_target
-        elif best_shift < cur_sh:
-            if desired_lwt > cur_lwt_target - 1.2:
-                best_shift = cur_sh
-                best_lwt = cur_lwt_target
+        deadband = 1.1 if phase == "APPROACH" else 0.85
+        if best_shift > cur_sh and desired_lwt < cur_lwt_target + deadband:
+            best_shift = cur_sh
+            best_lwt = cur_lwt_target
+        elif best_shift < cur_sh and desired_lwt > cur_lwt_target - deadband:
+            best_shift = cur_sh
+            best_lwt = cur_lwt_target
 
     return phase, sp_int, round(best_lwt, 1), int(best_shift)
 
@@ -1272,6 +1280,37 @@ def _is_defrost_or_post_defrost_sample(
     return False
 
 
+def _compute_recent_heating_duty(
+    recent_samples: Optional[list[dict[str, Any]]],
+    now_utc: datetime,
+    window_hours: float = 2.5,
+) -> dict[str, Any]:
+    """Computes non-DHW compressor heating duty and DHW charge fraction over the trailing window."""
+    if not recent_samples:
+        return {"n_valid": 0, "heating_duty": None, "dhw_fraction": 0.0}
+    cutoff = now_utc - timedelta(hours=window_hours)
+    n_total = 0
+    n_dhw = 0
+    n_comp_heat = 0
+    for s in recent_samples:
+        if not isinstance(s, dict) or s.get("viessmann_ok") is False or s.get("stale_fallback"):
+            continue
+        dt = _parse_iso(s.get("timestamp_utc"))
+        if dt is None or dt < cutoff or dt > now_utc:
+            continue
+        n_total += 1
+        if _is_dhw_charging_sample(s):
+            n_dhw += 1
+        elif s.get("compressor_active") == 1:
+            n_comp_heat += 1
+    n_heat_eligible = n_total - n_dhw
+    return {
+        "n_valid": n_heat_eligible,
+        "heating_duty": (n_comp_heat / float(n_heat_eligible)) if n_heat_eligible > 0 else None,
+        "dhw_fraction": (n_dhw / float(n_total)) if n_total > 0 else 0.0,
+    }
+
+
 def _run_comfort_home_tick(
     cfg: dict[str, Any],
     st: dict[str, Any],
@@ -1328,30 +1367,61 @@ def _run_comfort_home_tick(
             st["comfort_start_temp_c"] = t_in_f
     st["bticino_allow_on_until_utc"] = None
 
-    # 1. Determine Comfort phase & auto-trim (auto-trim freezes once already inside OVERHEAT_PAUSE)
+    # 1. One-shot v43 migration of solar-poisoned negative comfort_trim_k & self-learning auto-trim
+    if not st.get("comfort_v43_trim_migrated"):
+        if int(st.get("comfort_trim_k") or 0) <= -2 and st.get("comfort_last_trim_utc") is not None:
+            st["comfort_trim_k"] = 0
+            st["comfort_last_trim_utc"] = None
+        st["comfort_v43_trim_migrated"] = True
+
     started_dt = _parse_iso(st.get("comfort_started_utc")) or now_utc
     comfort_uptime_s = (now_utc - started_dt).total_seconds()
     prev_phase = st.get("comfort_phase")
+
+    lwt_live = sample.get("pdc_supply_temp_c")
+    buf_live = sample.get("buffer_temp_c")
+    comp_active = sample.get("compressor_active")
+    active_mode = str(sample.get("active_mode") or "")
 
     trim_k = int(st.get("comfort_trim_k") or 0)
     hours_running = comfort_uptime_s / 3600.0
     last_trim_dt = _parse_iso(st.get("comfort_last_trim_utc"))
     cooldown_min = float(cfg.get("comfort_trim_cooldown_minutes") or 180)
     trim_cd_ok = (last_trim_dt is None) or ((now_utc - last_trim_dt).total_seconds() / 60.0 >= cooldown_min)
-    in_maintain_band = ((t_in_f >= target_t - 0.3) or (prev_phase == "MAINTAIN")) and (prev_phase != "OVERHEAT_PAUSE")
-    if in_maintain_band and hours_running >= 1.0 and trim_cd_ok:
-        if t_in_f > target_t + 0.35 and slope_c_h >= -0.05 and trim_k > -4:
+    duty_info = _compute_recent_heating_duty(recent_samples, now_utc, window_hours=2.5)
+    if duty_info["n_valid"] >= 4 and duty_info["heating_duty"] is not None:
+        h_duty = float(duty_info["heating_duty"])
+        comp_was_heating = (h_duty >= 0.40) or (comp_active == 1 and h_duty >= 0.25)
+    else:
+        comp_was_heating = (comp_active == 1)
+
+    if prev_phase != "OVERHEAT_PAUSE" and hours_running >= 1.0 and trim_cd_ok:
+        if (
+            t_in_f >= target_t + 0.35
+            and slope_c_h >= -0.05
+            and comp_was_heating
+            and trim_k > -4
+        ):
             trim_k -= 1
             st["comfort_trim_k"] = trim_k
             st["comfort_last_trim_utc"] = now_iso
-        elif t_in_f < target_t - 0.35 and slope_c_h <= 0.05 and trim_k < 4:
+        elif (
+            prev_phase in ("MAINTAIN", "APPROACH")
+            and t_in_f <= target_t - 0.30
+            and t_in_f >= target_t - 1.2
+            and slope_c_h <= 0.02
+            and active_mode == "dhwAndHeating"
+            and duty_info["dhw_fraction"] <= 0.35
+            and not (
+                buf_live is not None
+                and st.get("comfort_target_lwt_c") is not None
+                and float(buf_live) < float(st["comfort_target_lwt_c"]) - 3.5
+            )
+            and trim_k < 4
+        ):
             trim_k += 1
             st["comfort_trim_k"] = trim_k
             st["comfort_last_trim_utc"] = now_iso
-
-    lwt_live = sample.get("pdc_supply_temp_c")
-    buf_live = sample.get("buffer_temp_c")
-    comp_active = sample.get("compressor_active")
     is_defrost_now = _is_defrost_or_post_defrost_sample(
         sample=sample,
         oat=float(oat),
@@ -1387,7 +1457,7 @@ def _run_comfort_home_tick(
         slope=float(curve_slope),
         live_lwt_c=float(lwt_live) if lwt_live is not None else None,
         live_buf_c=float(buf_live) if buf_live is not None else None,
-        current_shift=live_shift if prev_phase in ("PREHEAT_NORMAL", "APPROACH") else None,
+        current_shift=live_shift if prev_phase in ("PREHEAT_NORMAL", "APPROACH", "MAINTAIN") else None,
         prev_phase=prev_phase,
         solar_pause_elapsed_min=solar_pause_elapsed_min,
     )
@@ -1405,13 +1475,20 @@ def _run_comfort_home_tick(
         and (desired_shift < live_shift)
         and ((slope_c_h >= 0.40) or (comp_active != 1 and t_in_f >= target_t - 0.4))
     )
+    from_solar_pause = (prev_phase == "OVERHEAT_PAUSE" and phase != "OVERHEAT_PAUSE")
 
     if phase == "PREHEAT_NORMAL" and not is_mode_switch and desired_shift < live_shift:
         desired_shift = max(desired_shift, live_shift - 1)
         desired_lwt = round(compute_wo1c_lwt(float(oat), float(sp_int), float(curve_slope), float(desired_shift)), 1)
-    elif phase == "APPROACH" and not is_mode_switch and not fast_solar_rise:
-        desired_shift = max(live_shift - 1, min(live_shift + 1, desired_shift))
-        if desired_shift < live_shift and comp_active == 1 and buf_live is not None:
+    elif (
+        phase in ("APPROACH", "MAINTAIN")
+        and comp_active == 1
+        and desired_shift < live_shift
+        and not fast_solar_rise
+        and not from_solar_pause
+    ):
+        desired_shift = max(live_shift - 1, desired_shift)
+        if buf_live is not None:
             while (
                 desired_shift < live_shift
                 and compute_wo1c_lwt(float(oat), float(sp_int), float(curve_slope), float(desired_shift)) < float(buf_live) - 1.5
@@ -1419,7 +1496,7 @@ def _run_comfort_home_tick(
                 desired_shift += 1
         desired_lwt = round(compute_wo1c_lwt(float(oat), float(sp_int), float(curve_slope), float(desired_shift)), 1)
 
-    if fast_solar_rise:
+    if fast_solar_rise or from_solar_pause:
         curve_cd_ok = True
     elif phase == "PREHEAT_NORMAL" and not is_mode_switch:
         if desired_shift > live_shift:
@@ -1435,9 +1512,17 @@ def _run_comfort_home_tick(
                 curve_cd_ok = (last_curve_dt is None) or (curve_elapsed_min >= min_down_cd)
         else:
             curve_cd_ok = False
-    elif phase == "APPROACH" and not is_mode_switch:
+    elif phase in ("APPROACH", "MAINTAIN"):
         if desired_shift != live_shift:
-            if in_defrost_or_recovery or comp_active != 1:
+            if comp_active != 1:
+                # Compressor OFF: prepare exact WO1C restart target immediately on large delta or after 20m cooldown
+                curve_cd_ok = (
+                    (last_curve_dt is None)
+                    or is_mode_switch
+                    or (abs(desired_shift - live_shift) >= 2)
+                    or (curve_elapsed_min >= 20.0)
+                )
+            elif in_defrost_or_recovery:
                 curve_cd_ok = False
             else:
                 last_dir = int(st.get("comfort_last_shift_dir") or 0)
@@ -1449,7 +1534,6 @@ def _run_comfort_home_tick(
     else:
         curve_cd_ok = (last_curve_dt is None) or (curve_elapsed_min >= 20.0) or is_mode_switch
 
-    active_mode = str(sample.get("active_mode") or "")
     live_norm = sample.get("normal_setpoint_c")
     live_red = sample.get("reduced_setpoint_c")
     live_dhw = sample.get("dhw_setpoint_c")
@@ -1667,7 +1751,7 @@ def _run_comfort_home_tick(
     pause_gf_lbl = "Grundfos OFF" if st.get("comfort_solar_gf_paused") else "Scarico Puffer"
     phase_labels = {
         "PREHEAT_NORMAL": f"Rampa Efficiente — No Resistenza (LWT {desired_lwt:.1f}°C)",
-        "APPROACH": f"Avvicinamento Dolce (LWT {desired_lwt:.1f}°C)",
+        "APPROACH": f"Avvicinamento Dolce (LWT {desired_lwt:.1f}°C, Trim {trim_k:+d}K)",
         "MAINTAIN": f"Mantenimento Efficiente (LWT {desired_lwt:.1f}°C, Trim {trim_k:+d}K)",
         "OVERHEAT_PAUSE": f"Pausa Solare (PdC {pause_mode_lbl} · {pause_gf_lbl})",
     }

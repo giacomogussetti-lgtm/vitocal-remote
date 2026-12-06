@@ -25,9 +25,9 @@ const HELP_CATALOG = {
   },
   ap_solar_pause: {
     title: "☀️ Pausa Solare Automatica (Zero ON/OFF & Stop Grundfos)",
-    what: "Quando il sole o altri apporti portano la casa sopra il target (default +0.6 °C), mette i pavimenti in pausa passando la PdC in modalità Solo ACS (o Standby se l'acqua calda è spenta).",
-    impact: "Una volta che il puffer nel box freddo si è scaricato (BUF ≤ T_casa + 2.5 °C), spegne anche il circolatore Grundfos per risparmiare i 25 W elettrici ed evitare di disperdere calore verso il garage. Quando la casa ridiscende vicino al target, riapre la Grundfos 1 ciclo prima di riavviare la PdC.",
-    tip: "Evita i cicli brevi ON/OFF nelle ore soleggiate quando il fabbisogno è inferiore alla potenza minima della pompa di calore."
+    what: "Quando il sole o altri apporti portano la casa sopra il target (default +0.5 °C), mette i pavimenti in pausa passando la PdC in modalità Solo ACS (o Standby se l'acqua calda è spenta).",
+    impact: "Una volta che il puffer nel box freddo si è scaricato (BUF ≤ T_casa + 2.5 °C), spegne anche il circolatore Grundfos per risparmiare i 25 W elettrici ed evitare di disperdere calore verso il garage. Quando la casa ridiscende al target (dopo almeno 45 min), riapre la Grundfos 1 ciclo prima e riavvia la PdC alla mandata esatta proporzionale al raffreddamento.",
+    tip: "Evita i cicli brevi ON/OFF nelle ore soleggiate e l'Auto-Trim resta immune al sole (non abbassa mai la curva quando il compressore è fermo)."
   },
   home_comfort_dhw: {
     title: "🚿 Acqua Calda (Docce & Sanitari)",
@@ -301,8 +301,8 @@ const HELP_CATALOG = {
   },
   ap_comfort_strategy: {
     title: "🔥 Strategia Automatica Riscaldamento Casa H24",
-    what: "Regola automaticamente la curva climatica (Inclinazione 0.6) in 3 fasi: Rampa Efficiente (No Resistenza, default: insegue LWT_live + 1.8 K tenendo il compressore in spinta senza caricare l'integrale resistenza 7312) oppure Boost Rapido (opzionale, fino a 39–40 °C max), Avvicinamento Dolce negli ultimi 1.5 °C, e Mantenimento Efficiente (Shift base -5 K con Auto-Trim lento ±1 K ogni 3 ore).",
-    impact: "Il BTicino viene tenuto aperto ben sopra la soglia (26 °C con rinnovo ogni 12h e ripristino automatico al tick successivo se toccato a muro) così la Grundfos gira continua e la PdC modula al minimo senza short-cycling.",
+    what: "Regola automaticamente la curva climatica (Inclinazione 0.6) con legge fisica continua auto-apprendente: Rampa Efficiente per scaldare da freddo, raccordo proporzionale continuo (LWT_eq + 5·ΔT) senza scalini fino al target e Mantenimento auto-bilanciato (Trim ±1 K immune al sole, zero impostazioni manuali per vicini).",
+    impact: "Il BTicino viene tenuto aperto ben sopra la soglia (26 °C con rinnovo ogni 12h e ripristino automatico al tick successivo se toccato a muro) così la Grundfos gira continua e la PdC modula al minimo senza short-cycling, fermandosi solo in Pausa Solare.",
     tip: "Con casa fredda attorno a 8 °C servono circa 44–56 ore (~2 giorni) per arrivare a 20.5–21 °C: conviene accendere mercoledì pomeriggio per venerdì sera."
   },
   sync_pat: {
