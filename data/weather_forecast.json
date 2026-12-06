@@ -1862,7 +1862,7 @@
     "frost_penalty_scale": 1.04,
     "tin_proj_samples_matched": 21,
     "tin_projection_mae_c": 0.09,
-    "calibrated_utc": "2026-12-06T20:05:42.604274+00:00"
+    "calibrated_utc": "2026-12-06T20:10:53.378020+00:00"
   },
   "calibration_history": [
     {
@@ -4420,7 +4420,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "06/12 21:05",
+    "evaluated_local": "06/12 21:10",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -4472,9 +4472,9 @@
     },
     "projection_to_tomorrow": {
       "start_tin_c": 19.1,
-      "min_tin_c": 16.92,
-      "end_tin_c": 16.92,
-      "hours_simulated": 13.9,
+      "min_tin_c": 16.93,
+      "end_tin_c": 16.93,
+      "hours_simulated": 13.8,
       "target_local": "07/12 11:00",
       "first_below_tmin_local": null,
       "first_below_safe_local": null
@@ -4489,7 +4489,7 @@
     "decision_trace": [
       "Finestra Oggi: 11:00–16:00 (COP netto stimato 4.79, OAT +3.4°C, RH 60%, Brina BASSO, allineata a statica).",
       "Finestra Domani: 11:00–16:00 (COP netto 4.55, OAT +2.8°C, RH 68%, Brina BASSO).",
-      "Proiezione prudenziale sicurezza fino a domani 11:00 (13.9h, UA×1.15=0.220): 19.1°C → 16.9°C (min 16.9°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
+      "Proiezione prudenziale sicurezza fino a domani 11:00 (13.8h, UA×1.15=0.220): 19.1°C → 16.9°C (min 16.9°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
     ],
     "assumptions": {
       "ua_raw_c_24h_k": 0.191,
