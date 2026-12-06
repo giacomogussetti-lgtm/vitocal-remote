@@ -3353,6 +3353,64 @@ def test_63_v45_low_mod_hold_until_target_and_off_restart_anticipation(cfg_file:
     assert r_cool["comfort_target_lwt_c"] >= 32.0
 
 
+def test_64_v46_wo1c_7209_7204_cutoff_formula_and_energia_copy(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    from scripts import audit_strategy
+
+    # 1) 06/12 15:31 CET (14:31Z, pre-7209=20 change): 7209=0.0 K, BUF=32.8 (>Tgt 32.7), EWT=31.7 rising +0.39 K/m -> <= 1.1 K warn/danger!
+    t_prev = datetime(2026, 12, 6, 14, 25, 40, tzinfo=timezone.utc)
+    t_cur = datetime(2026, 12, 6, 14, 31, 4, tzinfo=timezone.utc)
+    s_prev = {
+        **_sample(t_prev, t_in=20.5, oat=4.3, buf=30.3),
+        "pdc_supply_temp_c": 33.8, "pdc_return_temp_c": 29.6,
+        "target_supply_temp_c": 32.7, "active_program": "normal",
+        "compressor_active": 1, "compressor_modulation_percent": 66.0, "compressor_phase": "heating",
+        "viessmann_ok": True,
+    }
+    s_1531 = {
+        **_sample(t_cur, t_in=20.7, oat=4.3, buf=32.8),
+        "pdc_supply_temp_c": 35.3, "pdc_return_temp_c": 31.7,
+        "target_supply_temp_c": 32.7, "active_program": "normal",
+        "compressor_active": 1, "compressor_modulation_percent": 58.0, "compressor_phase": "heating",
+        "viessmann_ok": True,
+    }
+    res_pre = audit_strategy.eval_wo1c_7209_sample(t_cur, s_1531, [(t_prev, s_prev)])
+    assert res_pre["margin_off_c"] <= 1.1, f"Expected pre-box-fix margin <= 1.1 K (caught 15:35 cutoff), got {res_pre}"
+    assert res_pre["tone"] in ("warn", "danger"), f"Expected warn/danger before 15:35 cutoff, got {res_pre}"
+
+    # 2) After 2026-12-06T15:00Z (7209=20 -> +2.0 K): identical temps have ~3.0 K breathing room and safe tone
+    t_post_prev = datetime(2026, 12, 6, 15, 25, 40, tzinfo=timezone.utc)
+    t_post_cur = datetime(2026, 12, 6, 15, 31, 4, tzinfo=timezone.utc)
+    res_post = audit_strategy.eval_wo1c_7209_sample(
+        t_post_cur,
+        {**s_1531, "timestamp_utc": t_post_cur.isoformat()},
+        [(t_post_prev, {**s_prev, "timestamp_utc": t_post_prev.isoformat()})],
+    )
+    assert res_post["margin_off_c"] >= 2.8, f"Expected post-7209=20 margin >= 2.8 K, got {res_post}"
+    assert res_post["tone"] == "safe", f"Expected safe tone with 7209=20 headroom, got {res_post}"
+
+    # 3) High-ramp sample near rigid 7204=43.0 C cap: BUF=42.6, Tgt=39.5, EWT=38.0 -> limited by 7204 (0.4 K, danger!)
+    s_cap = {
+        **_sample(t_post_cur, t_in=15.0, oat=0.0, buf=42.6),
+        "pdc_supply_temp_c": 44.5, "pdc_return_temp_c": 38.0,
+        "target_supply_temp_c": 39.5, "active_program": "normal",
+        "compressor_active": 1, "compressor_modulation_percent": 85.0, "compressor_phase": "heating",
+        "viessmann_ok": True,
+    }
+    res_cap = audit_strategy.eval_wo1c_7209_sample(t_post_cur, s_cap, [])
+    assert res_cap["margin_off_c"] <= 0.5 and res_cap["tone"] == "danger", (
+        f"Expected rigid 7204=43.0 C cap to dominate high ramp, got {res_cap}"
+    )
+
+    syn_src = (BASE_DIR / "web" / "js" / "synoptic.js").read_text(encoding="utf-8")
+    charts_src = (BASE_DIR / "web" / "js" / "charts.js").read_text(encoding="utf-8")
+    html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
+    app_src = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    assert "WO1C_7209_2K_MS" in syn_src and "WO1C_7204_43C_MS" in syn_src and "level" in syn_src and "headline" in syn_src
+    assert 'if (info.mode === "pause")' in charts_src
+    assert "Calore Consegnato" in html_src and "Energia risparmiata" in html_src and "energySavingsExplain" in html_src
+    assert "energySavingsExplain" in app_src and "risparmiato vs stufa" in app_src
+
+
 def main() -> int:
     print("=" * 72)
     print("  VITOCAL REMOTE - TEST SUITE METEO & CASI LIMITE AUTOPILOTA")
@@ -3421,6 +3479,7 @@ def main() -> int:
         ("61. Smoothing grafico Resistenza 3m/5.4m in charts.js preserva kWh totali", test_61_charts_js_rod_smoothing_preserves_totals_and_fills_3min_gaps),
         ("62. Defrost durante carica ACS (05/12 19:55), banda Res. continua & SW update v44", test_62_v44_dhw_internal_defrost_and_rod_band_continuity),
         ("63. Hold mod<=48% sotto 20.5C & anticipo riaccensione OFF su raffreddamento (v45)", test_63_v45_low_mod_hold_until_target_and_off_restart_anticipation),
+        ("64. Formula ufficiale WO1C 7209+7204 (p.51) & testi Energia famiglia (v46)", test_64_v46_wo1c_7209_7204_cutoff_formula_and_energia_copy),
     ]
     for title, fn in cases:
         _run_case(title, fn)

@@ -26,17 +26,20 @@ from storage.analytics import analyze_telemetry_period, mark_frozen_blackout_sam
 CET = timezone(timedelta(hours=1))
 
 
+WO1C_7204_43C_DT = datetime(2026, 12, 4, 16, 40, tzinfo=timezone.utc)
+WO1C_7209_2K_DT = datetime(2026, 12, 6, 15, 0, tzinfo=timezone.utc)
+
+
 def eval_wo1c_7209_sample(
     dt: datetime,
     s: dict[str, Any],
     prev_samples: list[tuple[datetime, dict[str, Any]]],
 ) -> dict[str, Any]:
     """
-    Python mirror of PWA v24 3-condition AND-gate computeWo1cCutoffMargin:
-      WO1C trips pause (7209) only when ALL THREE converge while pushing:
-        1) LWT >= Tgt_eff + 3.85 K
-        2) BUF >= Tgt_eff + 2.20 K (and rising / Mod >= 60%)
-        3) EWT >= Tgt_eff - 0.35 K (bottom absorbing limit)
+    Python mirror of PWA v46 official WO1C Manual (p. 51 / 247-248) OR(7209, 7204) formula:
+      Stop occurs when EITHER:
+        A) 7209 AND-gate: BUF > Target AND EWT > Target + 7209 (+0.0 K before 06/12 16:00 CET, +2.0 K after)
+        B) 7204 hard ceiling: BUF >= 7204 (40.0 C before 04/12 17:40 CET, 43.0 C after)
     Returns {mode, tone, pct, margin_off_c, margin_buf, margin_ewt, margin_lwt}.
     """
     prog = str(s.get("active_program") or "standby").lower()
@@ -52,7 +55,6 @@ def eval_wo1c_7209_sample(
     if not comp and prog != "standby":
         return {"mode": "pause", "tone": "pause", "pct": 0, "margin_off_c": None, "margin_buf": None, "margin_ewt": None}
 
-    lwt = float(s["pdc_supply_temp_c"]) if s.get("pdc_supply_temp_c") is not None else None
     buf = float(s["buffer_temp_c"]) if s.get("buffer_temp_c") is not None else None
     ewt = float(s["pdc_return_temp_c"]) if s.get("pdc_return_temp_c") is not None else None
 
@@ -78,40 +80,54 @@ def eval_wo1c_7209_sample(
     if buf is None or tgt_eff is None:
         return {"mode": "heating", "tone": "safe", "pct": 25, "margin_off_c": None, "margin_buf": None, "margin_ewt": None}
 
-    d_buf = 0.0
+    d_buf = None
+    d_ewt = None
     for p_dt, p_s in reversed(prev_samples):
         dt_m = (dt - p_dt).total_seconds() / 60.0
         if 2.5 <= dt_m <= 12.0:
             if p_s.get("buffer_temp_c") is not None:
                 d_buf = (buf - float(p_s["buffer_temp_c"])) / dt_m
+            if ewt is not None and p_s.get("pdc_return_temp_c") is not None:
+                d_ewt = (ewt - float(p_s["pdc_return_temp_c"])) / dt_m
             break
         if dt_m > 12.0:
             break
 
-    ceil_lwt = tgt_eff + 3.85
-    ceil_buf = tgt_eff + 2.20
-    ceil_ewt = tgt_eff - 0.35
+    dt_utc = dt.astimezone(timezone.utc) if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    hyst_7209_k = 2.0 if dt_utc >= WO1C_7209_2K_DT else 0.0
+    max_buf_7204_c = 43.0 if dt_utc >= WO1C_7204_43C_DT else 40.0
 
-    rem_lwt = (ceil_lwt - lwt) if lwt is not None else (ceil_buf - buf)
-    rem_buf = ceil_buf - buf
+    ceil_ewt = tgt_eff + hyst_7209_k
+    rem_buf = tgt_eff - buf
     rem_ewt = (ceil_ewt - ewt) if ewt is not None else rem_buf
-    margin_off_c = round(max(0.0, rem_lwt, rem_buf, rem_ewt), 1)
+    margin_7209 = max(rem_buf, rem_ewt)
+    margin_7204 = max_buf_7204_c - buf
+    limiting_7204 = margin_7204 < margin_7209
 
-    s_lwt = max(0.0, min(1.0, ((lwt - (tgt_eff + 1.0)) / 2.85))) if lwt is not None else 0.0
-    s_buf = max(0.0, min(1.0, (buf - (tgt_eff - 0.2)) / 2.40))
-    s_ewt = max(0.0, min(1.0, ((ewt - (tgt_eff - 2.1)) / 1.75))) if ewt is not None else s_buf
-    sat = 0.72 * min(s_lwt, s_buf, s_ewt) + 0.28 * ((s_lwt + s_buf + s_ewt) / 3.0)
+    margin_off_c = round(max(0.0, min(margin_7209, margin_7204)), 1)
+    s_7209 = max(0.05, min(1.0, (4.5 - margin_7209) / 4.5))
+    s_7204 = max(0.05, min(1.0, (4.5 - margin_7204) / 4.5))
+    sat = max(s_7209, s_7204)
 
-    if d_buf <= -0.02 or mod <= 52.0:
-        sat = min(sat, 0.68)
-        margin_off_c = max(margin_off_c, 0.8)
-    elif d_buf > 0.12 and mod >= 60.0 and rem_lwt <= 0.30 and rem_buf <= 0.40 and rem_ewt <= 0.35:
-        sat = max(sat, 0.88)
+    gov_rate = d_buf if limiting_7204 else (d_ewt if d_ewt is not None else d_buf)
+    eta_min = None
+    if gov_rate is not None and gov_rate > 0.04 and margin_off_c > 0:
+        est = max(1, int(round(margin_off_c / gov_rate)))
+        if est <= 30:
+            eta_min = est
 
+    if gov_rate is not None and gov_rate <= -0.03:
+        sat = min(sat, 0.60)
+    else:
+        if margin_off_c <= 0.6 or (margin_off_c <= 1.6 and eta_min is not None and eta_min <= 5):
+            sat = max(sat, 0.86)
+        elif margin_off_c <= 1.5 or (margin_off_c <= 2.4 and eta_min is not None and eta_min <= 10):
+            sat = max(sat, 0.66)
     pct = int(round(max(0.05, min(1.0, sat)) * 100))
-    if pct >= 85 or (rem_lwt <= 0.25 and rem_buf <= 0.35 and rem_ewt <= 0.35 and mod >= 60.0):
+
+    if margin_off_c <= 0.6 or (margin_off_c <= 1.6 and eta_min is not None and eta_min <= 5):
         tone = "danger"
-    elif pct >= 64 or margin_off_c <= 0.8:
+    elif margin_off_c <= 1.5 or (margin_off_c <= 2.4 and eta_min is not None and eta_min <= 10):
         tone = "warn"
     else:
         tone = "safe"
@@ -122,7 +138,7 @@ def eval_wo1c_7209_sample(
         "margin_off_c": margin_off_c,
         "margin_buf": rem_buf,
         "margin_ewt": rem_ewt,
-        "margin_lwt": rem_lwt,
+        "margin_lwt": margin_7204,
     }
 
 

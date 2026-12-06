@@ -898,6 +898,35 @@ function _computeEffectiveDampedTarget(d, samplesList) {
   return inst != null ? (0.45 * inst + 0.55 * mean) : mean;
 }
 
+const WO1C_7204_43C_MS = Date.parse("2026-12-04T16:40:00Z"); // 7204 raised 40 -> 43 C in box
+const WO1C_7209_2K_MS = Date.parse("2026-12-06T15:00:00Z");  // 7209 raised 0 -> 20 (+2.0 K) in box
+
+function _evalOfficialWo1cStop(tsMs, targetLwt, buf, ewt) {
+  const safeTs = (typeof tsMs === "number" && !isNaN(tsMs)) ? tsMs : Date.now();
+  const hyst7209K = safeTs >= WO1C_7209_2K_MS ? 2.0 : 0.0;
+  const maxBuf7204C = safeTs >= WO1C_7204_43C_MS ? 43.0 : 40.0;
+  const ceilEwt = targetLwt + hyst7209K;
+  const remBuf7209 = targetLwt - buf;
+  const remEwt7209 = ewt != null ? (ceilEwt - ewt) : remBuf7209;
+  const margin7209 = Math.max(remBuf7209, remEwt7209);
+  const margin7204 = maxBuf7204C - buf;
+  const limitingBy7204 = margin7204 < margin7209;
+  const rawMargin = Math.min(margin7209, margin7204);
+  const ceilStopC = Math.round(Math.min(maxBuf7204C, ceilEwt) * 10) / 10;
+  return {
+    hyst7209K,
+    maxBuf7204C,
+    ceilEwt,
+    remBuf7209,
+    remEwt7209,
+    margin7209,
+    margin7204,
+    limitingBy7204,
+    rawMargin,
+    ceilStopC,
+  };
+}
+
 function computeLastCyclePeak7209(samplesList) {
   if (!Array.isArray(samplesList) || samplesList.length === 0) return null;
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -926,24 +955,16 @@ function computeLastCyclePeak7209(samplesList) {
     lastActiveMs = tMs;
     if (phase.includes("defrost") || phase === "unreachable") continue;
 
-    const lwt = s.pdc_supply_temp_c != null ? Number(s.pdc_supply_temp_c) : null;
     const buf = s.buffer_temp_c != null ? Number(s.buffer_temp_c) : null;
     const ewt = s.pdc_return_temp_c != null ? Number(s.pdc_return_temp_c) : null;
     const tgt = _computeEffectiveDampedTarget(s, samplesList.slice(Math.max(0, i - 25), i + 1));
     if (buf == null || tgt == null) continue;
 
-    const remLwt = lwt != null ? ((tgt + 3.85) - lwt) : ((tgt + 2.20) - buf);
-    const remBuf = (tgt + 2.20) - buf;
-    const remEwt = ewt != null ? ((tgt - 0.35) - ewt) : remBuf;
-    const marginOffC = Math.round(Math.max(0, remLwt, remBuf, remEwt) * 10) / 10;
-
-    const sLwt = lwt != null ? clamp((lwt - (tgt + 1.0)) / 2.85, 0, 1) : 0;
-    const sBuf = clamp((buf - (tgt - 0.2)) / 2.40, 0, 1);
-    const sEwt = ewt != null ? clamp((ewt - (tgt - 2.1)) / 1.75, 0, 1) : sBuf;
-    let satFrac = 0.72 * Math.min(sLwt, sBuf, sEwt) + 0.28 * ((sLwt + sBuf + sEwt) / 3.0);
-    if (mod <= 52) satFrac = Math.min(satFrac, 0.68);
-    else if (mod >= 60 && remLwt <= 0.30 && remBuf <= 0.40 && remEwt <= 0.35) satFrac = Math.max(satFrac, 0.88);
-    const pct = Math.round(clamp(satFrac, 0.05, 1.0) * 100);
+    const ev = _evalOfficialWo1cStop(tMs, tgt, buf, ewt);
+    const marginOffC = Math.round(Math.max(0, ev.rawMargin) * 10) / 10;
+    const sat7209 = clamp((4.5 - ev.margin7209) / 4.5, 0.05, 1.0);
+    const sat7204 = clamp((4.5 - ev.margin7204) / 4.5, 0.05, 1.0);
+    const pct = Math.round(clamp(Math.max(sat7209, sat7204), 0.05, 1.0) * 100);
 
     if (!best || pct > best.maxPct) {
       const dt = new Date(tMs);
@@ -953,15 +974,17 @@ function computeLastCyclePeak7209(samplesList) {
       const mi = String(dt.getMinutes()).padStart(2, "0");
       best = {
         maxPct: pct,
-        maxTone: pct >= 85 ? "danger" : (pct >= 64 ? "warn" : "safe"),
-        satBufPct: Math.round(sBuf * 100),
-        satEwtPct: Math.round(sEwt * 100),
+        maxTone: marginOffC <= 0.6 ? "danger" : (marginOffC <= 1.5 ? "warn" : "safe"),
+        satBufPct: Math.round(sat7209 * 100),
+        satEwtPct: Math.round(clamp((4.5 - ev.remEwt7209) / 4.5, 0.05, 1.0) * 100),
         marginOffC,
-        marginBuf: remBuf,
-        marginEwt: remEwt,
+        marginBuf: ev.remBuf7209,
+        marginEwt: ev.remEwt7209,
         buf,
         ewt,
         tgt,
+        hyst7209K: ev.hyst7209K,
+        maxBuf7204C: ev.maxBuf7204C,
         mod,
         timeStr: `${dd}/${mm} ${hh}:${mi}`,
         shortTime: `${hh}:${mi}`,
@@ -1030,11 +1053,15 @@ function computeWo1cCutoffMargin(d, samplesList) {
   // Standby: PdC off and outside active heating schedule -> show standby state + last cycle peak memory!
   if (!compActive && progLower === "standby") {
     const pkIcon = lastPeak ? (lastPeak.maxPct >= 85 ? "🔴" : (lastPeak.maxPct >= 64 ? "🟡" : "🟢")) : "⏸";
+    const stbySummary = lastPeak
+      ? `PdC a riposo. Ultimo ciclo (${lastPeak.timeStr}): picco saturazione ${lastPeak.maxPct}% (marg. min ${lastPeak.marginOffC.toFixed(1)} K).`
+      : "PdC in standby: il tachimetro si accende in tempo reale appena parte il compressore.";
     return {
       mode: "standby",
       title: "🛡️ Anti-Stacco WO1C (7209)",
       badge: lastPeak ? `STANDBY · ULT. PICCO ${pkIcon} ${lastPeak.maxPct}%` : "STANDBY (attivo in marcia)",
       tone: "idle",
+      level: "neutral",
       pct: 0,
       pctLabel: "OFF",
       ghostPct: lastPeak ? lastPeak.maxPct : null,
@@ -1045,20 +1072,20 @@ function computeWo1cCutoffMargin(d, samplesList) {
       marginEwt: null,
       modNum: 0,
       lastPeak,
-      summary: lastPeak
-        ? `PdC a riposo. Ultimo ciclo (${lastPeak.timeStr}): picco saturazione ${lastPeak.maxPct}% (marg. min Testa ${lastPeak.marginBuf >= 0 ? "+" : ""}${lastPeak.marginBuf.toFixed(1)} K${lastPeak.marginEwt != null ? `, Fondo ${lastPeak.marginEwt >= 0 ? "+" : ""}${lastPeak.marginEwt.toFixed(1)} K` : ""}). Tocca per dettagli.`
-        : "PdC in standby: il tachimetro si accende in tempo reale appena parte il compressore.",
+      summary: stbySummary,
+      headline: "Standby",
+      detail: stbySummary,
       chips: lastPeak
         ? [
             {
               lbl: `Picco Testa (${lastPeak.shortTime})`,
-              val: `${lastPeak.buf.toFixed(1)}° / ${(lastPeak.tgt + 2.5).toFixed(1)}°`,
-              sub: `Marg. min ${lastPeak.marginBuf >= 0 ? "+" : ""}${lastPeak.marginBuf.toFixed(1)} K (Tgt ${lastPeak.tgt.toFixed(1)}°)`,
+              val: `${lastPeak.buf.toFixed(1)}° / ${lastPeak.maxBuf7204C ? lastPeak.maxBuf7204C.toFixed(0) : "43"}°`,
+              sub: `Tgt ${lastPeak.tgt.toFixed(1)}° (${lastPeak.marginBuf >= 0 ? "+" : ""}${lastPeak.marginBuf.toFixed(1)} K vs Tgt)`,
             },
             {
               lbl: `Picco Fondo (${lastPeak.shortTime})`,
-              val: lastPeak.ewt != null ? `${lastPeak.ewt.toFixed(1)}° / ${lastPeak.tgt.toFixed(1)}°` : "--",
-              sub: lastPeak.marginEwt != null ? `Marg. min ${lastPeak.marginEwt >= 0 ? "+" : ""}${lastPeak.marginEwt.toFixed(1)} K` : "--",
+              val: lastPeak.ewt != null ? `${lastPeak.ewt.toFixed(1)}° / ${(lastPeak.tgt + (lastPeak.hyst7209K || 0)).toFixed(1)}°` : "--",
+              sub: lastPeak.marginEwt != null ? `Marg. ${lastPeak.marginEwt >= 0 ? "+" : ""}${lastPeak.marginEwt.toFixed(1)} K (7209)` : "--",
             },
             {
               lbl: "Puffer Ora (Riposo)",
@@ -1069,7 +1096,7 @@ function computeWo1cCutoffMargin(d, samplesList) {
         : [
             { lbl: "Puffer Attuale", val: buf != null ? `${buf.toFixed(1)} °C` : "--", sub: "Macchina a riposo" },
             { lbl: "Ritorno Attuale", val: ewt != null ? `${ewt.toFixed(1)} °C` : "--", sub: "Circolatori fermi" },
-            { lbl: "Soglia WO1C 7209", val: "BUF +2.5K & EWT ≥ Tgt", sub: "Attivo a compressore ON" },
+            { lbl: "Soglia WO1C", val: "EWT > Tgt+7209 | BUF ≥ 43°", sub: "Attivo a compressore ON" },
           ],
     };
   }
@@ -1172,24 +1199,30 @@ function computeWo1cCutoffMargin(d, samplesList) {
       if (mins <= 45) etaTxt = ` · riavvio stimato ~${mins} min`;
     }
     const isPrep = phaseLower === "preparing";
+    const pauseSummary = isPrep
+      ? "Puffer sceso a soglia 7203: compressore in fase di preparazione / riavvio."
+      : (distRestart != null && restartThr != null
+        ? `Pausa WO1C: riaccensione a BUF ≤ ${restartThr.toFixed(1)} °C (mancano ${Math.max(0, distRestart).toFixed(1)} K${etaTxt}).`
+        : "Compressore in pausa termostatica all'interno della fascia attiva.");
     return {
       mode: "pause",
       title: isPrep ? "⏳ Avviamento Compressore WO1C" : "⏸️ Pausa Isteresi WO1C (7203)",
       badge: isPrep ? "AVVIAMENTO..." : "PAUSA 7203",
       tone: "pause",
+      level: isPrep ? "amber" : (distRestart != null && distRestart <= 1.2 ? "amber" : "green"),
       pct: isPrep ? 96 : coolPct,
       pctLabel: distRestart != null ? `${distRestart <= 0 ? "0.0" : distRestart.toFixed(1)}K` : "--",
       satBufPct: isPrep ? 96 : coolPct,
       satEwtPct: coolPct,
       marginBuf: distRestart,
       marginEwt: null,
+      marginOffC: distRestart != null ? Math.round(Math.max(0, distRestart) * 10) / 10 : null,
+      ceilLwt: restartThr != null ? Math.round(restartThr * 10) / 10 : null,
       modNum: 0,
       lastPeak,
-      summary: isPrep
-        ? "Puffer sceso a soglia 7203: compressore in fase di preparazione / riavvio."
-        : (distRestart != null && restartThr != null
-          ? `Stacco per puffer saturo: riaccensione WO1C prevista a BUF ≤ ${restartThr.toFixed(1)} °C (mancano ${Math.max(0, distRestart).toFixed(1)} K${etaTxt}).`
-          : "Compressore in pausa termostatica all'interno della fascia attiva."),
+      summary: pauseSummary,
+      headline: isPrep ? "Avvio imminente" : `Riavvio ≤ ${restartThr != null ? restartThr.toFixed(1) : "--"}°${etaTxt}`,
+      detail: pauseSummary,
       chips: [
         {
           lbl: "Puffer (BUF) → Riavvio",
@@ -1210,13 +1243,14 @@ function computeWo1cCutoffMargin(d, samplesList) {
     };
   }
 
-  // Case C: Active Heating -> Dual-sensor WO1C 7209 Cutoff Proximity Gauge
+  // Case C: Active Heating -> Official WO1C p. 51 / 247-248 OR(7209, 7204) Cutoff Margin
   if (buf == null || targetLwt == null) {
     return {
       mode: "heating",
-      title: "🛡️ Anti-Stacco WO1C (7209)",
+      title: "🛡️ Anti-Stacco WO1C (7209/7204)",
       badge: "IN MARCIA",
       tone: "safe",
+      level: "green",
       pct: 25,
       pctLabel: "--%",
       satBufPct: 25,
@@ -1225,7 +1259,9 @@ function computeWo1cCutoffMargin(d, samplesList) {
       marginEwt: null,
       modNum,
       lastPeak,
-      summary: "Compressore attivo; in attesa di sonde Puffer/Target per calcolare il margine 7209.",
+      summary: "Compressore attivo; in attesa di sonde Puffer/Target per calcolare il margine 7209/7204.",
+      headline: "In attesa sonde",
+      detail: "Compressore attivo; in attesa di sonde Puffer/Target.",
       chips: [
         { lbl: "Testa Puffer (BUF)", val: buf != null ? `${buf.toFixed(1)} °C` : "--", sub: "--" },
         { lbl: "Fondo / Ritorno (EWT)", val: ewt != null ? `${ewt.toFixed(1)} °C` : "--", sub: "--" },
@@ -1234,57 +1270,73 @@ function computeWo1cCutoffMargin(d, samplesList) {
     };
   }
 
-  const ceilLwt = targetLwt + 3.85; // 1) Primary Supply ceiling (WO1C trip ~ +3.8..+4.1 K)
-  const ceilBuf = targetLwt + 2.20; // 2) Top Buffer ceiling (~ +2.0..+2.5 K while pushing)
-  const ceilEwt = targetLwt - 0.35; // 3) Return / Bottom absorption ceiling (~ -0.4..+0.1 K)
-  const deltaBuf = buf - targetLwt;
-  const deltaEwt = ewt != null ? (ewt - targetLwt) : null;
+  const tsMs = d.timestamp_utc ? Date.parse(d.timestamp_utc) : Date.now();
+  const ev = _evalOfficialWo1cStop(tsMs, targetLwt, buf, ewt);
+  const ceilEwt = ev.ceilEwt;
+  const maxBuf7204C = ev.maxBuf7204C;
+  const hyst7209K = ev.hyst7209K;
+  const remBuf = ev.remBuf7209;
+  const remEwt = ev.remEwt7209;
+  const margin7209 = ev.margin7209;
+  const margin7204 = ev.margin7204;
+  const limitingBy7204 = ev.limitingBy7204;
 
-  const remLwt = lwt != null ? (ceilLwt - lwt) : (ceilBuf - buf);
-  const marginBuf = ceilBuf - buf;
-  const marginEwt = ewt != null ? (ceilEwt - ewt) : marginBuf;
-  let marginOffC = Math.max(0, remLwt, marginBuf, marginEwt);
+  let marginOffC = Math.round(Math.max(0, ev.rawMargin) * 10) / 10;
+  const ceilStopC = ev.ceilStopC;
 
-  const sLwt = lwt != null ? clamp((lwt - (targetLwt + 1.0)) / 2.85, 0, 1) : 0;
-  const satBuf = clamp((buf - (targetLwt - 0.2)) / 2.40, 0, 1);
-  const satEwt = ewt != null ? clamp((ewt - (targetLwt - 2.1)) / 1.75, 0, 1) : satBuf;
-  let satFrac = 0.72 * Math.min(sLwt, satBuf, satEwt) + 0.28 * ((sLwt + satBuf + satEwt) / 3.0);
+  const sat7209 = clamp((4.5 - margin7209) / 4.5, 0.05, 1.0);
+  const sat7204 = clamp((4.5 - margin7204) / 4.5, 0.05, 1.0);
+  let satFrac = Math.max(sat7209, sat7204);
 
-  // Braking / cooling relief: if inverter already modulated down (<=52%) or puffer is cooling, cannot trip!
-  if ((dBufPerMin != null && dBufPerMin <= -0.02) || modNum <= 52) {
-    satFrac = Math.min(satFrac, 0.68);
-    marginOffC = Math.max(marginOffC, 0.8);
-  } else if ((dBufPerMin == null || dBufPerMin > 0.12) && modNum >= 60 && remLwt <= 0.30 && marginBuf <= 0.40 && marginEwt <= 0.35) {
-    // Dual/triple saturation post-defrost push (83-88% slamming LWT >= +3.85K, BUF >= +2.2K, EWT >= -0.35K)
-    satFrac = Math.max(satFrac, 0.88);
-  }
-  const satPct = Math.round(clamp(satFrac, 0.05, 1.0) * 100);
-  marginOffC = Math.round(marginOffC * 10) / 10;
-
+  const govRate = limitingBy7204 ? dBufPerMin : (dEwtPerMin != null ? dEwtPerMin : dBufPerMin);
+  let etaMin = null;
   let etaStr = "";
-  if (satPct >= 60 && dBufPerMin != null && dBufPerMin > 0.05 && marginOffC > 0) {
-    const etaMin = Math.max(1, Math.round(marginOffC / dBufPerMin));
-    if (etaMin <= 30) {
-      etaStr = ` · ~${etaMin} min se Mod resta alta`;
+  if (govRate != null && govRate > 0.04 && marginOffC > 0) {
+    const est = Math.max(1, Math.round(marginOffC / govRate));
+    if (est <= 30) {
+      etaMin = est;
+      etaStr = ` · ~${etaMin} min a questo ritmo`;
     }
   }
 
-  const fmtSigned = v => `${v >= 0 ? "+" : ""}${v.toFixed(1)} K`;
-  let tone = "safe";
-  let badge = `🟢 MARGINE +${marginOffC.toFixed(1)}°`;
-  let summary = `Distanza da OFF: +${marginOffC.toFixed(1)} °C · Mandata ${lwt != null ? lwt.toFixed(1) : "--"}° / soglia ${ceilLwt.toFixed(1)}° · Testa ${fmtSigned(deltaBuf)}.`;
+  let satFrac = Math.max(sat7209, sat7204);
+  if (govRate != null && govRate <= -0.03) {
+    satFrac = Math.min(satFrac, 0.60);
+  } else {
+    if (marginOffC <= 0.6 || (marginOffC <= 1.6 && etaMin != null && etaMin <= 5)) {
+      satFrac = Math.max(satFrac, 0.86);
+    } else if (marginOffC <= 1.5 || (marginOffC <= 2.4 && etaMin != null && etaMin <= 10)) {
+      satFrac = Math.max(satFrac, 0.66);
+    }
+  }
+  const satPct = Math.round(clamp(satFrac, 0.05, 1.0) * 100);
 
-  if (satPct >= 85 || (remLwt <= 0.25 && marginBuf <= 0.35 && marginEwt <= 0.35 && modNum >= 60)) {
+  const fmtSigned = v => `${v >= 0 ? "+" : ""}${v.toFixed(1)} K`;
+  const limTag = limitingBy7204
+    ? `Limite 7204 (${maxBuf7204C.toFixed(0)}°)`
+    : `7209 (+${hyst7209K.toFixed(1)}K)`;
+  let tone = "safe";
+  let level = "green";
+  let badge = `🟢 MARGINE +${marginOffC.toFixed(1)}°`;
+  let summary = limitingBy7204
+    ? `Distanza da OFF: +${marginOffC.toFixed(1)} °C (tetto 7204 ${maxBuf7204C.toFixed(0)}° vs BUF ${buf.toFixed(1)}°, EWT ${ewt != null ? ewt.toFixed(1) : "--"}°).`
+    : `Distanza da OFF: +${marginOffC.toFixed(1)} °C · EWT ${ewt != null ? ewt.toFixed(1) : "--"}° / stop ${ceilEwt.toFixed(1)}° (7209 +${hyst7209K.toFixed(1)}K) · BUF ${buf.toFixed(1)}° / Tgt ${targetLwt.toFixed(1)}°.`;
+
+  if (marginOffC <= 0.6 || (marginOffC <= 1.6 && etaMin != null && etaMin <= 5)) {
     tone = "danger";
+    level = "red";
     badge = `🔴 OFF IMMINENTE (+${marginOffC.toFixed(1)}°)`;
-    summary = `Rischio stacco 7209: Mandata ${lwt != null ? lwt.toFixed(1) : "--"}° su ${ceilLwt.toFixed(1)}°, Testa ${buf.toFixed(1)}°, EWT ${ewt != null ? ewt.toFixed(1) : "--"}°${etaStr}.`;
-  } else if (satPct >= 64 || marginOffC <= 0.8) {
+    summary = limitingBy7204
+      ? `Vicino a 7204 (${maxBuf7204C.toFixed(0)} °C): BUF ${buf.toFixed(1)} °C${etaStr}.`
+      : `Vicino a 7209: BUF ${buf.toFixed(1)}° > Tgt ${targetLwt.toFixed(1)}° ed EWT ${ewt != null ? ewt.toFixed(1) : "--"}° → ${ceilEwt.toFixed(1)}°${etaStr}.`;
+  } else if (marginOffC <= 1.5 || (marginOffC <= 2.4 && etaMin != null && etaMin <= 10)) {
     tone = "warn";
+    level = "amber";
     badge = `🟡 ATTENZIONE (+${marginOffC.toFixed(1)}°)`;
-    summary = `Margine ridotto (+${marginOffC.toFixed(1)} °C): Mod ${modNum.toFixed(0)}%, EWT ${deltaEwt != null ? fmtSigned(deltaEwt) : "--"}${etaStr}.`;
+    summary = `Margine ridotto (+${marginOffC.toFixed(1)} °C su ${limTag}): BUF ${buf.toFixed(1)}°, EWT ${ewt != null ? ewt.toFixed(1) : "--"}° / ${ceilEwt.toFixed(1)}°${etaStr}.`;
   }
 
-  const dBufTxt = dBufPerMin != null ? `${dBufPerMin >= 0 ? "+" : ""}${dBufPerMin.toFixed(2)}°/m` : "trend --";
+  const dEwtTxt = dEwtPerMin != null ? `${dEwtPerMin >= 0 ? "+" : ""}${dEwtPerMin.toFixed(2)}°/m` : (dBufPerMin != null ? `${dBufPerMin >= 0 ? "+" : ""}${dBufPerMin.toFixed(2)}°/m` : "trend --");
   const dModTxt = dModPerMin != null && Math.abs(dModPerMin) >= 0.3 ? ` (${dModPerMin >= 0 ? "+" : ""}${dModPerMin.toFixed(1)}%/m)` : "";
   let piNote = "Regime";
   if (modNum <= 45) piNote = "Inverter dolce ✓";
@@ -1294,40 +1346,43 @@ function computeWo1cCutoffMargin(d, samplesList) {
 
   return {
     mode: "heating",
-    title: "🛡️ Anti-Stacco WO1C (7209)",
+    title: "🛡️ Anti-Stacco WO1C (7209 / 7204)",
     badge,
     tone,
+    level,
     pct: satPct,
     pctLabel: `+${marginOffC.toFixed(1)}°`,
-    satLwtPct: Math.round(sLwt * 100),
-    satBufPct: Math.round(satBuf * 100),
-    satEwtPct: Math.round(satEwt * 100),
+    satLwtPct: Math.round(sat7204 * 100),
+    satBufPct: Math.round(clamp((4.5 - remBuf) / 4.5, 0.05, 1.0) * 100),
+    satEwtPct: Math.round(clamp((4.5 - remEwt) / 4.5, 0.05, 1.0) * 100),
     marginOffC,
-    ceilLwt: Math.round(ceilLwt * 10) / 10,
+    ceilLwt: ceilStopC,
     targetEff: Math.round(targetLwt * 10) / 10,
-    marginLwt: remLwt,
-    marginBuf,
-    marginEwt,
+    marginLwt: margin7204,
+    marginBuf: remBuf,
+    marginEwt: remEwt,
     modNum,
     lastPeak,
     summary,
+    headline: `${limTag}${etaMin != null ? ` · ~${etaMin}m` : ""}`,
+    detail: summary,
     chips: [
       {
-        lbl: "Testa Puffer (BUF)",
-        val: `${buf.toFixed(1)}° / ${ceilBuf.toFixed(1)}°`,
-        sub: `Marg. ${marginBuf >= 0 ? "+" : ""}${marginBuf.toFixed(1)} K (Tgt ${targetLwt.toFixed(1)}°)`,
+        lbl: `Testa Puffer (${maxBuf7204C.toFixed(0)}° / Tgt)`,
+        val: `${buf.toFixed(1)}° / ${maxBuf7204C.toFixed(0)}°`,
+        sub: `vs Tgt ${fmtSigned(-remBuf)} · Lim 7204 +${Math.max(0, margin7204).toFixed(1)} K`,
       },
       {
-        lbl: "Fondo / Ritorno (EWT)",
+        lbl: `Ritorno EWT (7209 +${hyst7209K.toFixed(1)}K)`,
         val: ewt != null ? `${ewt.toFixed(1)}° / ${ceilEwt.toFixed(1)}°` : "--",
-        sub: marginEwt != null
-          ? `Marg. ${marginEwt >= 0 ? "+" : ""}${marginEwt.toFixed(1)} K (${marginEwt > 0.5 ? "assorbe" : "saturo"})`
+        sub: ewt != null
+          ? `Marg. ${remEwt >= 0 ? "+" : ""}${remEwt.toFixed(1)} K (${remEwt > 0.6 ? "assorbe" : "vicino stop"})`
           : "Sonda ritorno n.d.",
       },
       {
-        lbl: "Inverter & Trend PI",
+        lbl: "Inverter & Trend EWT",
         val: `Mod ${modNum.toFixed(0)}%${dModTxt}`,
-        sub: `BUF ${dBufTxt} · ${piNote}`,
+        sub: `EWT ${dEwtTxt} · ${piNote}`,
       },
     ],
   };

@@ -10,13 +10,13 @@
   <title>Vitocal Remote - SCADA Mobile</title>
   
   <!-- PWA Manifest & Icons -->
-  <link rel="manifest" href="manifest.json?v=45">
-  <link rel="icon" type="image/png" sizes="192x192" href="icons/logo-app-192.png?v=45">
-  <link rel="apple-touch-icon" sizes="180x180" href="icons/logo-app-180.png?v=45">
-  <link rel="apple-touch-icon" sizes="192x192" href="icons/logo-app-192.png?v=45">
+  <link rel="manifest" href="manifest.json?v=46">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/logo-app-192.png?v=46">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/logo-app-180.png?v=46">
+  <link rel="apple-touch-icon" sizes="192x192" href="icons/logo-app-192.png?v=46">
 
   <!-- CSS Stylesheet -->
-  <link rel="stylesheet" href="css/styles.css?v=45">
+  <link rel="stylesheet" href="css/styles.css?v=46">
 
   <!-- Chart.js & Continuous Time Date Adapter (Offline First & PWA Ready) -->
   <script src="js/chart.min.js"></script>
@@ -26,11 +26,11 @@
 
   <!-- Full-Screen Boot Splash Screen -->
   <div id="appBootSplash" class="app-boot-splash" role="presentation" aria-hidden="true">
-    <img src="icons/splash-boot.jpg?v=45" alt="" class="app-boot-bg">
+    <img src="icons/splash-boot.jpg?v=46" alt="" class="app-boot-bg">
     <div class="app-boot-vignette"></div>
     <div class="app-boot-overlay">
       <div class="app-boot-brand-row">
-        <img src="icons/logo-app-192.png?v=45" alt="Vitocal" class="app-boot-avatar">
+        <img src="icons/logo-app-192.png?v=46" alt="Vitocal" class="app-boot-avatar">
         <div>
           <div class="app-boot-title">VITOCAL REMOTE</div>
           <div class="app-boot-sub">Casa in Montagna</div>
@@ -43,7 +43,7 @@
   <!-- Top Navigation Header -->
   <header>
     <div class="brand">
-      <img src="icons/logo-app-192.png?v=45" alt="Logo" class="brand-icon">
+      <img src="icons/logo-app-192.png?v=46" alt="Logo" class="brand-icon">
       <div>
         <div class="brand-title">VITOCAL REMOTE</div>
       </div>
@@ -1151,18 +1151,18 @@
             <span class="energy-kpi-sub" id="energyPeriodElecSub">Media -- kW</span>
           </div>
           <div class="energy-kpi-box is-free">
-            <span class="energy-kpi-lbl">🌿 Calore Gratis Aria</span>
+            <span class="energy-kpi-lbl">🔥 Calore Consegnato</span>
             <strong class="energy-kpi-val" id="energyPeriodFreeAir">-- kWh</strong>
-            <span class="energy-kpi-sub" id="energyPeriodFreeAirSub">--% gratis</span>
+            <span class="energy-kpi-sub" id="energyPeriodFreeAirSub">--% risparmiato vs stufa</span>
           </div>
           <div class="energy-kpi-box is-cop">
             <span class="energy-kpi-lbl">⭐ Rendimento Medio</span>
             <strong class="energy-kpi-val" id="energyPeriodCop">--</strong>
-            <span class="energy-kpi-sub" id="energyPeriodCopSub">Totale reso --</span>
+            <span class="energy-kpi-sub" id="energyPeriodCopSub">Calore per 1 kWh luce</span>
           </div>
         </div>
 
-        <!-- SVG Donut: Free Air Heat vs Electricity -->
+        <!-- SVG Donut: Saved Energy vs Paid Electricity -->
         <div class="energy-donut-row">
           <div class="energy-donut-wrap">
             <svg viewBox="0 0 42 42" class="energy-donut-svg" id="energyDonutSvg" aria-hidden="true">
@@ -1173,13 +1173,13 @@
             </svg>
             <div class="energy-donut-center">
               <strong id="donutCenterPct">--%</strong>
-              <span>Gratis aria</span>
+              <span>Risparmiato</span>
             </div>
           </div>
           <div class="energy-donut-legend">
             <div class="donut-leg-item">
               <span class="donut-dot is-free"></span>
-              <span class="donut-leg-name">Calore gratis dall'aria</span>
+              <span class="donut-leg-name">Energia risparmiata</span>
               <strong id="donutLegFreeVal">-- kWh</strong>
             </div>
             <div class="donut-leg-item">
@@ -1194,6 +1194,7 @@
             </div>
           </div>
         </div>
+        <div class="energy-savings-explain" id="energySavingsExplain">In attesa di dati nel periodo scelto.</div>
 
         <!-- Heating vs Hot Water Split Bar -->
         <div class="energy-split-box">
@@ -1703,12 +1704,12 @@
   <div id="toast"></div>
 
   <!-- Scripts -->
-  <script src="js/synoptic.js?v=45"></script>
-  <script src="js/charts.js?v=45"></script>
-  <script src="js/analytics.js?v=45"></script>
-  <script src="js/commands.js?v=45"></script>
-  <script src="js/help.js?v=45"></script>
-  <script src="js/invite.js?v=45"></script>
-  <script src="js/app.js?v=45"></script>
+  <script src="js/synoptic.js?v=46"></script>
+  <script src="js/charts.js?v=46"></script>
+  <script src="js/analytics.js?v=46"></script>
+  <script src="js/commands.js?v=46"></script>
+  <script src="js/help.js?v=46"></script>
+  <script src="js/invite.js?v=46"></script>
+  <script src="js/app.js?v=46"></script>
 </body>
 </html>

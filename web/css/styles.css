@@ -4999,6 +4999,16 @@ nav.bottom-nav {
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
+.energy-savings-explain {
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: rgba(16, 185, 129, 0.10);
+  border: 1px solid rgba(16, 185, 129, 0.32);
+  color: #d1fae5;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  margin-bottom: 10px;
+}
 
 .energy-split-box {
   padding: 9px 11px;

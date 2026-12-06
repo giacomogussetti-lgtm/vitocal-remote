@@ -471,12 +471,12 @@ function updateAnalyticsUI(hours) {
   setTxt("energyPeriodCostSub", hours === "today" ? `Media ~${res.projectedDailyCost.toFixed(2)} €/gg` : `${res.projectedDailyCost.toFixed(2)} €/giorno`);
   setTxt("energyPeriodElec", `${res.totalElecKwh.toFixed(1)} kWh`);
   setTxt("energyPeriodElecSub", `Media ${res.avgPowerKw.toFixed(2)} kW`);
-  setTxt("energyPeriodFreeAir", `${(res.freeAirKwh || 0).toFixed(1)} kWh`);
-  setTxt("energyPeriodFreeAirSub", `${res.freeAirPct || 0}% del calore gratis`);
+  setTxt("energyPeriodFreeAir", `${res.totalThermalNetKwh.toFixed(1)} kWh`);
+  setTxt("energyPeriodFreeAirSub", `${res.freeAirPct || 0}% risparmiato vs stufa`);
   setTxt("energyPeriodCop", res.realNetCop > 0 ? `${res.realNetCop.toFixed(2)}×` : "--");
-  setTxt("energyPeriodCopSub", res.realNetCop > 0 ? `Totale reso: ${res.totalThermalNetKwh.toFixed(1)} kWh` : "Nessun ciclo nel periodo");
+  setTxt("energyPeriodCopSub", res.realNetCop > 0 ? `1 kWh luce → ${res.realNetCop.toFixed(1)} kWh calore` : "Nessun ciclo nel periodo");
 
-  // C. SVG Donut (Calore gratis dall'aria vs Elettricità pagata vs Resistenza)
+  // C. SVG Donut (Energia risparmiata vs Elettricità pagata vs Resistenza)
   const thTot = Math.max(0.01, (res.freeAirKwh || 0) + (res.elecHeatPumpKwh || 0) + (res.rodElecKwh || 0));
   const hasEnergyData = res.totalThermalNetKwh > 0.05 || res.totalElecKwh > 0.05;
   const pctFree = hasEnergyData ? ((res.freeAirKwh || 0) / thTot) * 100 : 0;
@@ -504,6 +504,12 @@ function updateAnalyticsUI(hours) {
   const rodRow = document.getElementById("donutLegRodRow");
   if (rodRow) rodRow.style.display = (res.rodElecKwh || 0) > 0.05 ? "flex" : "none";
   setTxt("donutLegRodVal", `${(res.rodElecKwh || 0).toFixed(1)} kWh (${Math.round(pctRod)}%)`);
+
+  const paidPct = Math.max(0, 100 - (res.freeAirPct || 0));
+  const explainTxt = (hasEnergyData && res.realNetCop > 0)
+    ? `💡 Paghi solo il ${paidPct}% del calore che entra in casa: con 1 kWh di luce produce ${res.realNetCop.toFixed(1)} kWh di calore (${res.freeAirPct || 0}% gratis rispetto a una stufa elettrica).`
+    : "💡 In questo periodo l'impianto è rimasto quasi sempre a riposo (consumo minimo).";
+  setTxt("energySavingsExplain", explainTxt);
 
   // D. Casa vs Acqua Calda split bar
   const splitTot = Math.max(0.01, (res.heatingElecKwh || 0) + (res.dhwElecKwh || 0));

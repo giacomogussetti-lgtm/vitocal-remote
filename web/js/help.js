@@ -294,10 +294,10 @@ const HELP_CATALOG = {
     tip: "Venerdì in box verifica su menu servizio WO1C (OK + ≡ per 4 s) i parametri 7900/7902/7907/790B/7312 e se i magnetotermici S1/S2 nel quadro sono armati."
   },
   wo1c_cutoff_margin: {
-    title: "🛡️ Indicatore Live Anti-Stacco WO1C (7209 / 7203)",
-    what: "Misura in tempo reale quanto il puffer 200L è vicino allo spegnimento automatico del compressore per carica completa (parametro WO1C 7209), combinando 3 grandezze fisiche verificate sui log reali: Testa Puffer (BUF vs Target + 2.5 K), Fondo/Ritorno (EWT vs Target) e Spinta/Trend PI (Mod % e velocità di salita °C/min).",
-    impact: "Sulla Vitotronic WO1C lo stacco 7209 NON avviene sul solo picco di BUF se il ritorno EWT resta freddo sotto Target, ma scatta quando l'intero puffer si satura testa-fondo (BUF ≥ Target + 2.1..2.7 K E EWT ≥ Target − 0.2 K). Durante la pausa 7203 l'indicatore si trasforma automaticamente nel conto alla rovescia verso la riaccensione (BUF ≤ Target − 5.0 K), e durante il defrost mostra il margine di sicurezza BPHE (LWT ≥ 12 °C / BUF ≥ 17 °C).",
-    tip: "Se in marcia vedi l'indicatore salire spesso sul giallo/rosso subito dopo uno sbrinamento con Mod > 65%, significa che il Target LWT è troppo basso per assorbire il picco di recupero del PI sul pavimento: in quel caso conviene alzare di +0.5..+1.0 °C il pavimento LWT minimo."
+    title: "🛡️ Indicatore Live Anti-Stacco WO1C (7209 / 7204)",
+    what: "Misura in tempo reale la distanza esatta dallo spegnimento automatico del compressore secondo la logica ufficiale del manuale WO1C (pag. 51 / 247–248), prendendo il minimo tra: A) isteresi ritorno 7209 (BUF > Target E EWT > Target + 7209 = +2.0 K) e B) tetto massimo serbatoio 7204 (BUF ≥ 43.0 °C).",
+    impact: "Quando il Target è basso comanda la soglia sul ritorno EWT (con i minuti residui stimati in base alla velocità di salita di EWT); quando il Target sale verso 39–40 °C può intervenire per primo il limite rigido 7204 (43.0 °C). In pausa mostra il conto alla rovescia verso il riavvio 7203 (BUF ≤ Target − 5.0 K).",
+    tip: "Con 7209 = 20 (+2.0 K) l'inverter ha il margine necessario per frenare dolcemente verso il minimo (39%) dopo sbrinamenti e picchi senza tagli prematuri in OFF."
   },
   ap_comfort_strategy: {
     title: "🔥 Strategia Automatica Riscaldamento Casa H24",

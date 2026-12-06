@@ -1965,12 +1965,21 @@ function updateChartOffMarginStrip(entry) {
   }
 
   const info = computeWo1cCutoffMargin(targetEntry.sample, sliceSamples);
-  if (!info || info.mode === "idle") {
+  if (!info || info.mode === "standby" || info.mode === "idle") {
     setStripState("state-neutral");
     if (titleEl) titleEl.textContent = `${prefix} · Standby`;
     if (valueEl) valueEl.textContent = "OFF";
-    if (detailEl) detailEl.textContent = info && info.detail ? info.detail : "Compressore fermo";
+    if (detailEl) detailEl.textContent = (info && info.detail) ? info.detail : "Compressore fermo";
     if (fillEl) fillEl.style.width = "0%";
+    return;
+  }
+  if (info.mode === "pause") {
+    setStripState("state-neutral");
+    const pctP = Math.max(0, Math.min(100, Math.round(Number(info.pct) || 0)));
+    if (titleEl) titleEl.textContent = `${prefix} · Pausa 7203`;
+    if (valueEl) valueEl.textContent = info.marginBuf != null ? `-${Math.max(0, info.marginBuf).toFixed(1)}°` : "PAUSA";
+    if (detailEl) detailEl.textContent = info.detail || info.summary || "Pausa termostatica";
+    if (fillEl) fillEl.style.width = `${pctP}%`;
     return;
   }
   if (info.mode === "offline") {
@@ -1994,7 +2003,7 @@ function updateChartOffMarginStrip(entry) {
   if (titleEl) titleEl.textContent = `${prefix} · Lontano da OFF:`;
   if (valueEl) valueEl.textContent = marginStr;
   if (detailEl) {
-    detailEl.textContent = `${info.ceilLwt != null ? `Soglia ${info.ceilLwt.toFixed(1)}°` : ""} · Sat ${pct}% · ${info.headline || ""}`.trim();
+    detailEl.textContent = `${info.headline || (info.ceilLwt != null ? `Soglia ${info.ceilLwt.toFixed(1)}°` : "")} · Sat ${pct}% · ${info.detail || ""}`.trim();
   }
   if (fillEl) fillEl.style.width = `${pct}%`;
 }
