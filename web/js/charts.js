@@ -111,6 +111,14 @@ function computeSmoothedHeatingRodInterval(arr, idx) {
       const dutyPct = clamp(Math.round((Math.max(nxt.deltaS1, nxt.deltaS2) / dtTot) * 100), 0, 100);
       return { ...cur, dutyPct, isArmed: nxt.isArmed, on: dutyPct > 0, smoothed: true };
     }
+    if (idx - 2 >= 0 && nxt.deltaS > 0 && nxt.dtSec > 10 && nxt.dtSec <= 330) {
+      const prv = computeHeatingRodInterval(prevS, getS(idx - 2));
+      if (prv.deltaS >= 180) {
+        const dtTot = cur.dtSec + nxt.dtSec;
+        const dutyPct = clamp(Math.max(5, Math.round((Math.max(nxt.deltaS1, nxt.deltaS2) / dtTot) * 100)), 0, 100);
+        return { ...cur, dutyPct, isArmed: nxt.isArmed, on: true, smoothed: true };
+      }
+    }
   }
   if (cur.deltaS > 0 && cur.deltaS > cur.dtSec * 1.15 && idx - 2 >= 0) {
     const prv = computeHeatingRodInterval(prevS, getS(idx - 2));
@@ -1082,7 +1090,8 @@ function classifyDefrostSample(chronoFiltered, idx, blackoutFlags) {
 
   const mod = Number(s.compressor_modulation_percent) || 0;
   const isRunning = (s.compressor_active === 1) || (mod > 0);
-  if (!isRunning || isDhwChargingSampleChart(s)) return null;
+  if (!isRunning) return null;
+  const isDhwCur = isDhwChargingSampleChart(s);
 
   const lwt = s.pdc_supply_temp_c != null ? Number(s.pdc_supply_temp_c) : null;
   const ewt = s.pdc_return_temp_c != null ? Number(s.pdc_return_temp_c) : null;
@@ -1091,7 +1100,8 @@ function classifyDefrostSample(chronoFiltered, idx, blackoutFlags) {
   const buf = s.buffer_temp_c != null ? Number(s.buffer_temp_c) : null;
   const phg = s.hot_gas_pressure_bar != null ? Number(s.hot_gas_pressure_bar) : null;
 
-  if (mod > 0 && lwt != null && ewt != null && lwt < 45.0 && (lwt - ewt) <= 0.5) return { hidden: true };
+  if (mod > 0 && !isDhwCur && lwt != null && ewt != null && lwt < 45.0 && (lwt - ewt) <= 0.5) return { hidden: true };
+  if (mod > 0 && isDhwCur && lwt != null && ewt != null && lwt < 45.0 && (lwt - ewt) <= 0.0) return { hidden: true };
   if (tsuc != null && oat != null && (tsuc - oat) >= 8.0) return { hidden: true };
   if (phg != null && phg <= 12.0 && lwt != null && lwt >= 18.0) return { hidden: true };
 
@@ -1104,10 +1114,21 @@ function classifyDefrostSample(chronoFiltered, idx, blackoutFlags) {
     const ps = chronoFiltered[p].sample;
     if (!ps || ps.viessmann_ok === false) continue;
     if (String(ps.compressor_phase || "").toLowerCase() === "heating") {
-      if (isDhwChargingSampleChart(ps)) break;
+      const isDhwPrev = isDhwChargingSampleChart(ps);
       const pLwt = ps.pdc_supply_temp_c != null ? Number(ps.pdc_supply_temp_c) : null;
+      const pEwt = ps.pdc_return_temp_c != null ? Number(ps.pdc_return_temp_c) : null;
       const pBuf = ps.buffer_temp_c != null ? Number(ps.buffer_temp_c) : null;
       const pTsuc = ps.suction_gas_temp_c != null ? Number(ps.suction_gas_temp_c) : null;
+      if (isDhwCur && isDhwPrev && lwt != null && buf != null && (lwt - buf) >= 6.0) {
+        if (pLwt != null && pEwt != null && ewt != null && pTsuc != null && tsuc != null) {
+          const dlwt = pLwt - lwt;
+          const dewt = pEwt - ewt;
+          const dtsuc = tsuc - pTsuc;
+          if (dlwt >= 4.0 && dlwt <= 14.0 && dewt >= 3.0 && dtsuc >= 5.0) return { hidden: true };
+        }
+        break;
+      }
+      if (isDhwCur || isDhwPrev) break;
       if (lwt != null && pLwt != null && (pLwt - lwt) >= 3.0) return { hidden: true };
       if (buf != null && pBuf != null && tsuc != null && pTsuc != null) {
         const dbuf = pBuf - buf;
@@ -1206,7 +1227,7 @@ function buildHeatingRodRuns(chronoFiltered, blackoutFlags) {
   const runs = [];
   if (!chronoFiltered || chronoFiltered.length < 2) return runs;
   const bo = Array.isArray(blackoutFlags) ? blackoutFlags : getBlackoutFlags(chronoFiltered);
-  const maxGapMs = 20 * 60 * 1000;
+  const maxGapMs = 7 * 60 * 1000;
   let cur = null;
   for (let i = 1; i < chronoFiltered.length; i++) {
     if (bo[i] || bo[i - 1]) {
@@ -1216,7 +1237,10 @@ function buildHeatingRodRuns(chronoFiltered, blackoutFlags) {
     const ivRaw = computeHeatingRodInterval(chronoFiltered[i].sample, chronoFiltered[i - 1].sample);
     const iv = computeSmoothedHeatingRodInterval(chronoFiltered, i);
     if (!iv.on) {
-      if (cur) { runs.push(cur); cur = null; }
+      if (cur && (chronoFiltered[i].ts - cur.segEnd) > maxGapMs) {
+        runs.push(cur);
+        cur = null;
+      }
       continue;
     }
     const segS = (chronoFiltered[i - 1].ts + chronoFiltered[i].ts) / 2;

@@ -99,6 +99,17 @@ function initPWA() {
         try { reg.update(); } catch (e) {}
       })
       .catch(err => console.warn("Registrazione Service Worker fallita:", err));
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") checkPwaSwUpdate();
+    });
+  }
+}
+
+function checkPwaSwUpdate() {
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.getRegistration()
+      .then(reg => { if (reg) reg.update(); })
+      .catch(() => {});
   }
 }
 
@@ -453,6 +464,7 @@ async function checkBackendConnection() {
 // -------------------------------------------------------------
 async function syncWithGitHub(showNotification = false) {
   if (state.isSyncing) return;
+  if (showNotification) checkPwaSwUpdate();
   setSyncIndicator(true);
 
   // 1. If connected to local Python backend, use server-side proxy

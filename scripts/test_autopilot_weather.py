@@ -3195,6 +3195,64 @@ console.log('NODE_ROD_SMOOTH_OK', iv1.dutyPct, iv2.dutyPct, ivOff.dutyPct);
     assert "NODE_ROD_SMOOTH_OK" in res.stdout, res.stdout
 
 
+def test_62_v44_dhw_internal_defrost_and_rod_band_continuity(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    t0 = datetime(2026, 12, 5, 18, 50, 58, tzinfo=timezone.utc)  # 19:50:58 CET
+    t1 = datetime(2026, 12, 5, 18, 55, 41, tzinfo=timezone.utc)  # 19:55:41 CET (defrost during DHW)
+    t2 = datetime(2026, 12, 5, 19, 1, 15, tzinfo=timezone.utc)   # 20:01:15 CET (rising DHW)
+
+    dhw_before = {
+        "timestamp_utc": t0.isoformat(),
+        "compressor_active": 1,
+        "compressor_modulation_percent": 86.0,
+        "compressor_phase": "heating",
+        "pdc_supply_temp_c": 42.9,
+        "pdc_return_temp_c": 37.6,
+        "buffer_temp_c": 26.4,
+        "suction_gas_temp_c": -6.0,
+        "hot_gas_pressure_bar": 25.4,
+        "external_temp_c": 3.3,
+        "dhw_charging_active": True,
+        "viessmann_ok": True,
+    }
+    dhw_defrost = {
+        **dhw_before,
+        "timestamp_utc": t1.isoformat(),
+        "compressor_modulation_percent": 74.0,
+        "pdc_supply_temp_c": 36.3,
+        "pdc_return_temp_c": 31.2,
+        "buffer_temp_c": 25.4,
+        "suction_gas_temp_c": 3.0,
+        "hot_gas_pressure_bar": 22.3,
+    }
+    dhw_rising = {
+        **dhw_before,
+        "timestamp_utc": t2.isoformat(),
+        "compressor_modulation_percent": 88.0,
+        "pdc_supply_temp_c": 48.0,
+        "pdc_return_temp_c": 43.0,
+        "buffer_temp_c": 24.6,
+        "suction_gas_temp_c": -1.0,
+        "hot_gas_pressure_bar": 28.3,
+    }
+
+    assert autopilot._is_defrost_or_post_defrost_sample(
+        dhw_defrost, 3.3, t1, [dhw_before, dhw_defrost]
+    ), "Real DHW-internal defrost (05/12 19:55:41: LWT 42.9->36.3, EWT 37.6->31.2, Tsuc -6->+3) must be detected"
+    assert not autopilot._is_defrost_or_post_defrost_sample(
+        dhw_rising, 3.3, t2, [dhw_before, dhw_rising]
+    ), "Normal rising DHW heatup must never be flagged as defrost"
+
+    charts_src = (BASE_DIR / "web" / "js" / "charts.js").read_text(encoding="utf-8")
+    analytics_src = (BASE_DIR / "web" / "js" / "analytics.js").read_text(encoding="utf-8")
+    app_src = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    assert "const maxGapMs = 7 * 60 * 1000;" in charts_src
+    assert "(chronoFiltered[i].ts - cur.segEnd) > maxGapMs" in charts_src
+    assert "if (isDhwCur && isDhwPrev && lwt != null && buf != null && (lwt - buf) >= 6.0)" in charts_src
+    assert "if (isDhwCur && isDhwPrev && lwt != null && buf != null && (lwt - buf) >= 6.0)" in analytics_src
+    assert "function checkPwaSwUpdate()" in app_src
+    assert 'document.addEventListener("visibilitychange"' in app_src
+
+
 def main() -> int:
     print("=" * 72)
     print("  VITOCAL REMOTE - TEST SUITE METEO & CASI LIMITE AUTOPILOTA")
@@ -3261,6 +3319,7 @@ def main() -> int:
         ("59. Legge continua v43 senza scalino APPROACH->MAINTAIN & target 20.5 esatto", test_59_v43_continuous_proportional_lwt_zero_cliff_and_exact_half_degree),
         ("60. Riavvio post-pausa centrato su LWT da raffreddamento & migrazione trim -3", test_60_v43_restart_after_off_targets_exact_lwt_by_cooling_and_trim_migration),
         ("61. Smoothing grafico Resistenza 3m/5.4m in charts.js preserva kWh totali", test_61_charts_js_rod_smoothing_preserves_totals_and_fills_3min_gaps),
+        ("62. Defrost durante carica ACS (05/12 19:55), banda Res. continua & SW update v44", test_62_v44_dhw_internal_defrost_and_rod_band_continuity),
     ]
     for title, fn in cases:
         _run_case(title, fn)

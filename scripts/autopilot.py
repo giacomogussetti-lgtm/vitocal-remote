@@ -1227,8 +1227,9 @@ def _is_defrost_or_post_defrost_sample(
     mod_val = float(comp_mod) if comp_mod is not None else 0.0
     comp_active = sample.get("compressor_active")
     is_running = (comp_active == 1) or (mod_val > 0.0)
-    if not is_running or _is_dhw_charging_sample(sample):
+    if not is_running:
         return False
+    is_dhw_cur = _is_dhw_charging_sample(sample)
 
     lwt = sample.get("pdc_supply_temp_c")
     ewt = sample.get("pdc_return_temp_c")
@@ -1236,7 +1237,9 @@ def _is_defrost_or_post_defrost_sample(
     buf = sample.get("buffer_temp_c")
     phg = sample.get("hot_gas_pressure_bar")
 
-    if mod_val > 0.0 and lwt is not None and ewt is not None and float(lwt) < 45.0 and (float(lwt) - float(ewt)) <= 0.5:
+    if mod_val > 0.0 and not is_dhw_cur and lwt is not None and ewt is not None and float(lwt) < 45.0 and (float(lwt) - float(ewt)) <= 0.5:
+        return True
+    if mod_val > 0.0 and is_dhw_cur and lwt is not None and ewt is not None and float(lwt) < 45.0 and (float(lwt) - float(ewt)) <= 0.0:
         return True
     if tsuc is not None and (float(tsuc) - float(oat)) >= 8.0:
         return True
@@ -1257,11 +1260,21 @@ def _is_defrost_or_post_defrost_sample(
             if age_s > 630.0:
                 break
             p_lwt = prev.get("pdc_supply_temp_c")
+            p_ewt = prev.get("pdc_return_temp_c")
             p_buf = prev.get("buffer_temp_c")
             p_tsuc = prev.get("suction_gas_temp_c")
             p_ph = str(prev.get("compressor_phase") or "").lower()
             if p_ph == "heating":
-                if _is_dhw_charging_sample(prev):
+                is_dhw_prev = _is_dhw_charging_sample(prev)
+                if is_dhw_cur and is_dhw_prev and lwt is not None and buf is not None and (float(lwt) - float(buf)) >= 6.0:
+                    if None not in (p_lwt, p_ewt, ewt, p_tsuc, tsuc):
+                        dlwt = float(p_lwt) - float(lwt)
+                        dewt = float(p_ewt) - float(ewt)
+                        dtsuc = float(tsuc) - float(p_tsuc)
+                        if 4.0 <= dlwt <= 14.0 and dewt >= 3.0 and dtsuc >= 5.0:
+                            return True
+                    break
+                if is_dhw_cur or is_dhw_prev:
                     break
                 if lwt is not None and p_lwt is not None and (float(p_lwt) - float(lwt)) >= 3.0:
                     return True

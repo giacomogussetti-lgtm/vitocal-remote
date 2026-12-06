@@ -67,7 +67,8 @@ function _isDefrostSampleAnalytics(items, idx, blackoutFlags) {
 
   const mod = Number(s.compressor_modulation_percent) || 0;
   const isRunning = (s.compressor_active === 1) || (mod > 0);
-  if (!isRunning || isDhwChargingSampleJs(s)) return false;
+  if (!isRunning) return false;
+  const isDhwCur = isDhwChargingSampleJs(s);
 
   const lwt = s.pdc_supply_temp_c != null ? Number(s.pdc_supply_temp_c) : null;
   const ewt = s.pdc_return_temp_c != null ? Number(s.pdc_return_temp_c) : null;
@@ -76,7 +77,8 @@ function _isDefrostSampleAnalytics(items, idx, blackoutFlags) {
   const buf = s.buffer_temp_c != null ? Number(s.buffer_temp_c) : null;
   const phg = s.hot_gas_pressure_bar != null ? Number(s.hot_gas_pressure_bar) : null;
 
-  if (mod > 0 && lwt != null && ewt != null && lwt < 45.0 && (lwt - ewt) <= 0.5) return true;
+  if (mod > 0 && !isDhwCur && lwt != null && ewt != null && lwt < 45.0 && (lwt - ewt) <= 0.5) return true;
+  if (mod > 0 && isDhwCur && lwt != null && ewt != null && lwt < 45.0 && (lwt - ewt) <= 0.0) return true;
   if (tsuc != null && oat != null && (tsuc - oat) >= 8.0) return true;
   if (phg != null && phg <= 12.0 && lwt != null && lwt >= 18.0) return true;
 
@@ -89,10 +91,21 @@ function _isDefrostSampleAnalytics(items, idx, blackoutFlags) {
     if (ageMs <= 0) continue;
     if (ageMs > 10.5 * 60 * 1000) break;
     if (String(ps.compressor_phase || "").toLowerCase() === "heating") {
-      if (isDhwChargingSampleJs(ps)) break;
+      const isDhwPrev = isDhwChargingSampleJs(ps);
       const pLwt = ps.pdc_supply_temp_c != null ? Number(ps.pdc_supply_temp_c) : null;
+      const pEwt = ps.pdc_return_temp_c != null ? Number(ps.pdc_return_temp_c) : null;
       const pBuf = ps.buffer_temp_c != null ? Number(ps.buffer_temp_c) : null;
       const pTsuc = ps.suction_gas_temp_c != null ? Number(ps.suction_gas_temp_c) : null;
+      if (isDhwCur && isDhwPrev && lwt != null && buf != null && (lwt - buf) >= 6.0) {
+        if (pLwt != null && pEwt != null && ewt != null && pTsuc != null && tsuc != null) {
+          const dlwt = pLwt - lwt;
+          const dewt = pEwt - ewt;
+          const dtsuc = tsuc - pTsuc;
+          if (dlwt >= 4.0 && dlwt <= 14.0 && dewt >= 3.0 && dtsuc >= 5.0) return true;
+        }
+        break;
+      }
+      if (isDhwCur || isDhwPrev) break;
       if (lwt != null && pLwt != null && (pLwt - lwt) >= 3.0) return true;
       if (buf != null && pBuf != null && tsuc != null && pTsuc != null) {
         const dbuf = pBuf - buf;

@@ -387,13 +387,15 @@ def main() -> int:
             continue
         mod_h = float(s.get("compressor_modulation_percent") or 0)
         is_run = (s.get("compressor_active") == 1) or (mod_h > 0)
-        if not is_run or _is_dhw_run(s):
+        if not is_run:
             continue
+        is_dhw_cur = _is_dhw_run(s)
         lwt_h, ewt_h = s.get("pdc_supply_temp_c"), s.get("pdc_return_temp_c")
         tsuc_h, oat_h = s.get("suction_gas_temp_c"), s.get("external_temp_c")
         buf_h, phg_h = s.get("buffer_temp_c"), s.get("hot_gas_pressure_bar")
         is_hid = (
-            (mod_h > 0 and lwt_h is not None and ewt_h is not None and float(lwt_h) < 45.0 and (float(lwt_h) - float(ewt_h)) <= 0.5)
+            (mod_h > 0 and not is_dhw_cur and lwt_h is not None and ewt_h is not None and float(lwt_h) < 45.0 and (float(lwt_h) - float(ewt_h)) <= 0.5)
+            or (mod_h > 0 and is_dhw_cur and lwt_h is not None and ewt_h is not None and float(lwt_h) < 45.0 and (float(lwt_h) - float(ewt_h)) <= 0.0)
             or (tsuc_h is not None and oat_h is not None and (float(tsuc_h) - float(oat_h)) >= 8.0)
             or (phg_h is not None and float(phg_h) <= 12.0 and lwt_h is not None and float(lwt_h) >= 18.0)
         )
@@ -408,11 +410,21 @@ def main() -> int:
                 if age_s > 630.0:
                     break
                 if str(p_s.get("compressor_phase") or "").lower() == "heating":
-                    if _is_dhw_run(p_s):
-                        break
+                    is_dhw_prev = _is_dhw_run(p_s)
                     p_lwt = p_s.get("pdc_supply_temp_c")
+                    p_ewt = p_s.get("pdc_return_temp_c")
                     p_buf = p_s.get("buffer_temp_c")
                     p_tsuc = p_s.get("suction_gas_temp_c")
+                    if is_dhw_cur and is_dhw_prev and lwt_h is not None and buf_h is not None and (float(lwt_h) - float(buf_h)) >= 6.0:
+                        if None not in (p_lwt, p_ewt, ewt_h, p_tsuc, tsuc_h):
+                            dlwt = float(p_lwt) - float(lwt_h)
+                            dewt = float(p_ewt) - float(ewt_h)
+                            dtsuc = float(tsuc_h) - float(p_tsuc)
+                            if 4.0 <= dlwt <= 14.0 and dewt >= 3.0 and dtsuc >= 5.0:
+                                is_hid = True
+                        break
+                    if is_dhw_cur or is_dhw_prev:
+                        break
                     if lwt_h is not None and p_lwt is not None and (float(p_lwt) - float(lwt_h)) >= 3.0:
                         is_hid = True
                     elif buf_h is not None and p_buf is not None and tsuc_h is not None and p_tsuc is not None:
