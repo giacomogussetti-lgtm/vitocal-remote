@@ -3443,6 +3443,82 @@ function renderHomeTab() {
     }
   }
 
+function computeNextAutoLegionellaNotice(cfg, st, modeContext, nowMsOverride) {
+  const allowedH = [23, 0, 1, 2, 3];
+  const rawNh = (cfg && cfg.legionella_night_hour != null) ? Number(cfg.legionella_night_hour) : 3;
+  const nightHNum = allowedH.includes(rawNh) ? rawNh : 3;
+  const nightH = String(nightHNum).padStart(2, "0");
+
+  if (cfg && cfg.legionella_enabled === false) {
+    return { text: "🦠 Antilegionella auto: disattivata", cls: "is-muted" };
+  }
+
+  const legSt = String((st && st.legionella_status) || "idle");
+  const legReason = String((st && st.legionella_trigger_reason) || "");
+  if (legSt === "running") {
+    return { text: "🦠 Antilegionella (60 °C) in corso ora · chiusura max 05:40", cls: "is-running" };
+  }
+
+  const fmtIsoDateShort = (yyyyMmDd) => {
+    const parts = String(yyyyMmDd || "").split("-");
+    if (parts.length !== 3) return "";
+    const dObj = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 12, 0, 0);
+    if (isNaN(dObj.getTime())) return `${parts[2]}/${parts[1]}`;
+    const raw = dObj.toLocaleDateString("it-IT", { weekday: "short", day: "2-digit", month: "2-digit" });
+    return raw.charAt(0).toUpperCase() + raw.slice(1);
+  };
+
+  if (legSt === "postponed_tonight") {
+    const pDate = (st && (st.legionella_postponed_until_night_date || st.legionella_scheduled_night_date)) || "";
+    const dTxt = fmtIsoDateShort(pDate) || "stanotte";
+    return { text: `🦠 Prossimo Antilegionella (60 °C): prenotato ${dTxt} alle ${nightH}:00 (Silent + L1)`, cls: "" };
+  }
+
+  if (legSt === "scheduled_night" && st && st.legionella_scheduled_night_date) {
+    const dTxt = fmtIsoDateShort(st.legionella_scheduled_night_date) || "stanotte";
+    if (legReason === "winter_second_night") {
+      return { text: `🦠 Prossimo Antilegionella auto (60 °C): ${dTxt} alle ${nightH}:00 (2ª notte post-riscaldo)`, cls: "" };
+    }
+    return { text: `🦠 Prossimo Antilegionella auto (60 °C): ${dTxt} alle ${nightH}:00 (Silent + L1)`, cls: "" };
+  }
+
+  const lastOkIso = st && st.dhw_last_legionella_ok_utc;
+  if (lastOkIso) {
+    const lastOkMs = Date.parse(lastOkIso);
+    if (!isNaN(lastOkMs)) {
+      const intervalDays = Math.max(1, Number((cfg && cfg.legionella_interval_days) || 7));
+      const startWinMin = Math.max(1, Number((cfg && cfg.legionella_start_window_minutes) || 45));
+      const dueMs = lastOkMs + intervalDays * 86400000;
+      const nowMs = (nowMsOverride != null) ? Number(nowMsOverride) : Date.now();
+      const nowDate = new Date(nowMs);
+      let chosen = null;
+      for (let offset = 0; offset <= 35; offset++) {
+        const slotStart = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() + offset, nightHNum, 0, 0, 0);
+        const slotEndMs = slotStart.getTime() + (startWinMin - 1) * 60000;
+        if (slotStart.getTime() >= dueMs && slotEndMs >= nowMs) {
+          chosen = slotStart;
+          break;
+        }
+      }
+      if (chosen) {
+        const dayStrRaw = chosen.toLocaleDateString("it-IT", { weekday: "short", day: "2-digit", month: "2-digit" });
+        const dayStr = dayStrRaw.charAt(0).toUpperCase() + dayStrRaw.slice(1);
+        const lastOkStr = new Date(lastOkMs).toLocaleDateString("it-IT", { day: "2-digit", month: "2-digit" });
+        return {
+          text: `🦠 Prossimo Antilegionella auto (60 °C): ${dayStr} alle ${nightH}:00 (ultimo OK ${lastOkStr})`,
+          cls: "",
+        };
+      }
+    }
+  }
+
+  if (modeContext === "summer_dhw") {
+    return { text: `🦠 Prossimo Antilegionella auto (60 °C): 1ª notte utile alle ${nightH}:00 (Silent + L1)`, cls: "" };
+  }
+  return { text: `🦠 Prossimo Antilegionella auto (60 °C): alle ${nightH}:00 (1ª notte a casa calda / 2ª notte in pre-riscaldo)`, cls: "" };
+}
+window.computeNextAutoLegionellaNotice = computeNextAutoLegionellaNotice;
+
   // Parent-friendly live operating phase pill + conditional Anti-Legionella banner (isolated in try/catch)
   try {
     const phaseCard = document.getElementById("homeLivePhaseCard");
@@ -3498,6 +3574,30 @@ function renderHomeTab() {
     }
   } catch (homePhaseErr) {
     console.error("Errore renderHomeTab fase live:", homePhaseErr);
+  }
+
+  const comfortLegNextEl = document.getElementById("homeComfortLegionellaNext");
+  if (comfortLegNextEl) {
+    if (isComfort && (cfgDhwEnabled || homeTabState.dhwEnabled)) {
+      const nComf = computeNextAutoLegionellaNotice(cfg, st, "comfort_home");
+      comfortLegNextEl.textContent = nComf.text;
+      comfortLegNextEl.className = `home-dhw-legionella-next${nComf.cls ? " " + nComf.cls : ""}`;
+      comfortLegNextEl.style.display = "flex";
+    } else {
+      comfortLegNextEl.style.display = "none";
+    }
+  }
+
+  const summerLegNextEl = document.getElementById("homeSummerLegionellaNext");
+  if (summerLegNextEl) {
+    if (isSummer) {
+      const nSum = computeNextAutoLegionellaNotice(cfg, st, "summer_dhw");
+      summerLegNextEl.textContent = nSum.text;
+      summerLegNextEl.className = `home-dhw-legionella-next${nSum.cls ? " " + nSum.cls : ""}`;
+      summerLegNextEl.style.display = "flex";
+    } else {
+      summerLegNextEl.style.display = "none";
+    }
   }
 
   // Explicit dirty / confirm state for Comfort (when active)

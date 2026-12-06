@@ -3448,7 +3448,7 @@ def test_65_v47_synoptic_syntax_and_energia_ux(_cfg: str, _st: str, _wx: str):
     assert 'id="analyticsFilterButtons"' in html_src and 'data-hours="24"' in html_src and 'data-hours="48"' in html_src
     assert 'id="familyChartTimeframeButtons"' in html_src and "Acceso (riscalda)" in html_src
     assert "Resa Termica Totale" in html_src and "Energia elettrica inserita" in html_src
-    assert "setAnalyticsTimeframe" in app_src and "vitocal-remote-v48" in sw_src
+    assert "setAnalyticsTimeframe" in app_src and "vitocal-remote-v49" in sw_src
 
 
 def test_66_v48_night_only_legionella_all_edge_cases(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
@@ -3621,8 +3621,24 @@ def test_66_v48_night_only_legionella_all_edge_cases(cfg_file: Path, st_file: Pa
     m_js = re.search(r"const R410A_P_ABS\s*=\s*\[([^\]]+)\]", ch_src)
     assert m_js is not None and "21.44" in m_js.group(1) and "24.28" in m_js.group(1)
     html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
-    assert "?v=48" in html_src and 'id="apLegionellaNightHour"' in html_src and '<option value="23">' in html_src
-    assert "?v=47" not in html_src
+    assert "?v=49" in html_src and 'id="apLegionellaNightHour"' in html_src and '<option value="23">' in html_src
+    assert "?v=48" not in html_src and "?v=47" not in html_src
+
+
+def test_67_v49_acs_box_next_legionella_notice(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
+    css_src = (BASE_DIR / "web" / "css" / "styles.css").read_text(encoding="utf-8")
+    cmd_src = (BASE_DIR / "web" / "js" / "commands.js").read_text(encoding="utf-8")
+    sw_src = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
+
+    assert 'id="homeComfortLegionellaNext"' in html_src
+    assert 'id="homeSummerLegionellaNext"' in html_src
+    assert ".home-dhw-legionella-next" in css_src
+    assert "function computeNextAutoLegionellaNotice(" in cmd_src
+    assert "window.computeNextAutoLegionellaNotice = computeNextAutoLegionellaNotice" in cmd_src
+    assert "homeComfortLegionellaNext" in cmd_src and "homeSummerLegionellaNext" in cmd_src
+    assert "vitocal-remote-v49" in sw_src and "?v=49" in sw_src
+    assert "?v=48" not in sw_src and "?v=48" not in html_src
 
 
 def main() -> int:
@@ -3696,6 +3712,7 @@ def main() -> int:
         ("64. Formula ufficiale WO1C 7209+7204 (p.51) & testi Energia famiglia (v46)", test_64_v46_wo1c_7209_7204_cutoff_formula_and_energia_copy),
         ("65. Fix duplicate satFrac, hardening check_web_js & UX Energia v47", test_65_v47_synoptic_syntax_and_energia_ux),
         ("66. Antilegionella v48 solo notte Silent+L1 (22:20-05:50), 2a notte inverno, cutoff 05:40 & NIST", test_66_v48_night_only_legionella_all_edge_cases),
+        ("67. Avviso prossimo Antilegionella auto nei box ACS Casa & Estate (v49)", test_67_v49_acs_box_next_legionella_notice),
     ]
     for title, fn in cases:
         _run_case(title, fn)
