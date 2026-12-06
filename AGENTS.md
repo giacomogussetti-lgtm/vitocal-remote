@@ -14,6 +14,20 @@ L'impianto è idraulicamente disaccoppiato in due sottosistemi tramite un **Puff
 1. **Circuito Primario (PdC <-> Puffer)**:
    * **Pompa di Calore**: Viessmann Vitocal 111-S split (AWBT-E-AC 111.A16, 11 kW nominali, refrigerante R410A) con bollitore ACS integrato e resistenza elettrica di backup integrata (`L1` cablato singolo stadio da `~3 kW` dal `04/12`, `L2/L3` liberi senza ponticelli, `STB` riarmato, controllo carichi Gewiss `GW96916`/`GWD6916` tarato a **`6.0 kW`**).
    * **Centralina**: Vitotronic 200 tipo WO1C collegata a Vitoconnect Optolink ViCare. **Parametri reali `Cod.1` verificati il `04/12` e aggiornati il `05/12`**: `7900=3, 7902=0, 7905=3, 7907=1, 790A=0, 790B=500, 6000=470, 6015=1, 6006=600, 6007=40, 6008=50` *(5.0 K)*`, 600C=600, 600D=8..10` *(K/h interi, p. 228)*`, 601E=0, 6040=0` *(reheating parallelo `AND(6008, 600D)` p. 49)*`, 7200=1, 7203=50, 7204=430, 7209=0`.
+
+### Registro Cronologico Parametri Hardware Vitocal (`Cod.1` & Programmi Orari)
+| Data | Modifiche Applicate in Box (WO1C) | Motivo Fisico | Esito Verificato sui Log Reali |
+| :--- | :--- | :--- | :--- |
+| **`04/12/2026`** | Resistenza spostata su **`L1`** (~3 kW, `L2/L3` liberi), `STB` riarmato, Gewiss **`6.0 kW`**, `Cod.1`: `7900=3, 7902=0, 7905=3, 7907=1, 790A=0, 790B=500, 6000=470, 6015=1, 6006=600, 6007=40, 6008=100, 600C=600, 600D=30, 601E=0, 6040=1, 7200=1, 7203=50, 7204=430, 7209=0` | Eliminare stacchi buffer `40 °C`, escludere resistenza dal riscaldamento, restare sotto `6.0 kW` | Stacco `7204=40 °C` risolto (`43 °C`); **ma** con `6040=1`, `6008/600D` sono inattivi e l'antilegionella `05/12 04:01–06:01` stalla a `55.3 °C` (`30%` a `57 °C` LWT senza toccare `60 °C` stacco) |
+| **`05/12/2026`** | `6040: 1 → 0`, `6008: 100 → 50` (`5.0 K`), `600D: 30 → 8..10` (`K/h` interi) | Abilitare reheating parallelo `AND(6008, 600D)` (p. 49) per chiudere `55→60 °C` | **Antilegionella `06/12 04:01–05:12` COMPLETATA a `59.8 °C`** (stacco comp. a `59.8 °C LWT` alle `04:39`, poi sola `L1`); però su doccia + defrost alle `20:01` (`42.2 °C`) `L1` è entrata `10.8 min` (`+0.54 kWhₑ`) |
+| **`06/12/2026`** *(Proposta)* | **`6008: 50 → 70`** (`7.0 K`), **`600D: 8..10 → 4`** (`4 K/h`) + **`Time prog elec heater = 03:30–05:30`** | Bloccare `L1` su tutte le docce normali (soglia `40.0 °C` + `Time prog` solo notturno, mantenendo antigelo H24 p. 46/49 e antilegionella `04:00`) | *Da applicare in box e verificare sui prossimi log* |
+
+### Coefficienti Termodinamici Reali Calibrati per Regime (`06/12/2026`)
+| Regime Impianto | `H_tot` Edificio | `k_rad` Pavimento | Rapporto `H_tot/k_rad` | Equilibrio `BUF_eq` / `LWT_eq` (`20.5 °C` casa) |
+| :--- | :--- | :--- | :--- | :--- |
+| **Casa Vuota (`away_antifrost`, `8 °C`)** | `~210 W/K` (`UA=0.191`) | `~0.41 kW/K` (freddo) | `~0.51` | Cicli unici `11–17` a `Target LWT 24.5–26.5 °C` (floor `38.9%`) |
+| **Casa Abitata SENZA Vicini (`20.5 °C`, sotto ~8–10 °C)** | **`~225 W/K`** (`215–235 W/K` mis. `05→06/12`) | **`~0.33 kW/K`** (`0.32–0.34`) | **`~0.68 K/°C`** | `+8°→29.0/30.0`, `+5°→31.1/32.1`, `+2°→33.1/34.1`, `0°→34.5/35.5`, `-5°→37.9/38.9`, `-10°→41.3/42.3 °C` |
+| **Casa Abitata CON Vicini (`20.5 °C`, sotto ~19–20 °C)** | **`~185 W/K`** (`-35..-45 W/K` vs solaio inf.) | **`~0.33 kW/K`** | **`~0.56 K/°C`** | `+5°→29.2/30.2`, `+2°→30.9/31.9`, `0°→32.0/33.0`, `-5°→34.8/35.8`, `-10°→37.6/38.6 °C` |
    * **Dispositivo reale nel cloud Viessmann**: `CU401B_S_64` (Device tipo `heating`, 193 features hardware).
    * **Regolazione**: Curva climatica con Inclinazione (Slope) = 0.6, Livello (Shift) = 0, mandata max 40 °C (`200E`), puffer max `43 °C` (`7204=430`). Setpoint Normale/Ridotta = 12 °C (o 10 °C baseline).
 2. **Circuito Secondario (Puffer <-> Pavimento)**:
