@@ -2153,11 +2153,17 @@ def test_46_audit_strategy_shows_comfort_ramp_and_pingpong(cfg_file: Path, st_fi
 def test_47_comfort_approach_no_jump_when_boost_disabled(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
     cfg_norm = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_boost_enabled=False, comfort_normal_max_lwt_c=39.5)
 
-    # 1) At 19.6 -> 21.0 C (gap=1.4 C > 0.8 C): stays in PREHEAT_NORMAL with direct ramp up to 39.5 C ceiling
+    # 1a) At 19.0 -> 21.0 C (gap=2.0 C > 1.6 C): stays in PREHEAT_NORMAL with direct ramp up to 39.5 C ceiling
     ph_n, _, lwt_n, _ = autopilot.compute_comfort_desired_shift(
+        t_in_c=19.0, target_temp_c=21.0, oat_c=0.0, cfg=cfg_norm, live_lwt_c=38.0, live_buf_c=36.5
+    )
+    assert ph_n == "PREHEAT_NORMAL" and 37.5 <= lwt_n <= 40.0, f"Expected direct PREHEAT_NORMAL at gap 2.0 C, got {ph_n} {lwt_n}"
+
+    # 1b) At 19.6 -> 21.0 C (gap=1.4 C <= 1.6 C): enters APPROACH under v50 OAT-aware law (not PREHEAT_NORMAL)
+    ph_app14, _, lwt_app14, _ = autopilot.compute_comfort_desired_shift(
         t_in_c=19.6, target_temp_c=21.0, oat_c=0.0, cfg=cfg_norm, live_lwt_c=38.0, live_buf_c=36.5
     )
-    assert ph_n == "PREHEAT_NORMAL" and 37.5 <= lwt_n <= 40.0, f"Expected direct PREHEAT_NORMAL at gap 1.4 C, got {ph_n} {lwt_n}"
+    assert ph_app14 == "APPROACH" and 36.0 <= lwt_app14 < lwt_n, f"Expected APPROACH at gap 1.4 C, got {ph_app14} {lwt_app14}"
 
     # 2) At 14.3 -> 15.0 C (gap=0.7 C <= 0.8 C): enters APPROACH smoothly tapered toward target curve
     ph_15, _, lwt_15, _ = autopilot.compute_comfort_desired_shift(
@@ -3031,7 +3037,7 @@ def test_59_v43_continuous_proportional_lwt_zero_cliff_and_exact_half_degree(cfg
         _, _, lv, _ = autopilot.compute_comfort_desired_shift(t_in_c=tin, target_temp_c=20.5, oat_c=2.0, cfg=cfg)
         lwts.append(lv)
     assert all(lwts[i] >= lwts[i + 1] for i in range(len(lwts) - 1)), f"Expected monotone decrease without cliff, got {lwts}"
-    assert lwts[0] >= lwts[-1] + 5.0 and all((lwts[i] - lwts[i + 1]) <= 2.5 for i in range(len(lwts) - 1)), f"Unexpected jump in {lwts}"
+    assert 3.0 <= (lwts[0] - lwts[-1]) <= 4.5 and all((lwts[i] - lwts[i + 1]) <= 2.5 for i in range(len(lwts) - 1)), f"Unexpected jump in {lwts}"
 
     # 3) Switching APPROACH -> MAINTAIN with compressor ON and hot buffer never drops >1 K or below BUF-1.5 K
     tz = _rome_tz()
@@ -3132,7 +3138,7 @@ def test_60_v43_restart_after_off_targets_exact_lwt_by_cooling_and_trim_migratio
     r_cool, w_cool = _run_exit(19.7)
     assert r_mild["comfort_trim_k"] == 0 and r_mild["comfort_v43_trim_migrated"] is True
     assert len(w_mild) == 1 and len(w_cool) == 1
-    assert r_cool["comfort_target_lwt_c"] >= r_mild["comfort_target_lwt_c"] + 2.5, (
+    assert r_cool["comfort_target_lwt_c"] >= r_mild["comfort_target_lwt_c"] + 1.8, (
         f"Cooler restart (19.7 C) must target higher LWT than warm restart (20.4 C): {r_cool['comfort_target_lwt_c']} vs {r_mild['comfort_target_lwt_c']}"
     )
     assert w_cool[0] > w_mild[0], f"Expected higher restart Shift when cooler: cool={w_cool}, mild={w_mild}"
@@ -3448,7 +3454,7 @@ def test_65_v47_synoptic_syntax_and_energia_ux(_cfg: str, _st: str, _wx: str):
     assert 'id="analyticsFilterButtons"' in html_src and 'data-hours="24"' in html_src and 'data-hours="48"' in html_src
     assert 'id="familyChartTimeframeButtons"' in html_src and "Acceso (riscalda)" in html_src
     assert "Resa Termica Totale" in html_src and "Energia elettrica inserita" in html_src
-    assert "setAnalyticsTimeframe" in app_src and "vitocal-remote-v49" in sw_src
+    assert "setAnalyticsTimeframe" in app_src and "vitocal-remote-v" in sw_src
 
 
 def test_66_v48_night_only_legionella_all_edge_cases(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
@@ -3621,7 +3627,7 @@ def test_66_v48_night_only_legionella_all_edge_cases(cfg_file: Path, st_file: Pa
     m_js = re.search(r"const R410A_P_ABS\s*=\s*\[([^\]]+)\]", ch_src)
     assert m_js is not None and "21.44" in m_js.group(1) and "24.28" in m_js.group(1)
     html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
-    assert "?v=49" in html_src and 'id="apLegionellaNightHour"' in html_src and '<option value="23">' in html_src
+    assert "?v=" in html_src and 'id="apLegionellaNightHour"' in html_src and '<option value="23">' in html_src
     assert "?v=48" not in html_src and "?v=47" not in html_src
 
 
@@ -3637,8 +3643,113 @@ def test_67_v49_acs_box_next_legionella_notice(cfg_file: Path, st_file: Path, wx
     assert "function computeNextAutoLegionellaNotice(" in cmd_src
     assert "window.computeNextAutoLegionellaNotice = computeNextAutoLegionellaNotice" in cmd_src
     assert "homeComfortLegionellaNext" in cmd_src and "homeSummerLegionellaNext" in cmd_src
-    assert "vitocal-remote-v49" in sw_src and "?v=49" in sw_src
     assert "?v=48" not in sw_src and "?v=48" not in html_src
+
+
+def test_68_v50_oat_aware_approach_anti_defrost_and_solar_pause_buffer_preservation(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    tz = _rome_tz()
+    cfg = dict(
+        autopilot.DEFAULT_CONFIG,
+        enabled=True,
+        mode="comfort_home",
+        comfort_target_temp_c=20.5,
+        comfort_dhw_enabled=True,
+        comfort_dhw_temp_c=47,
+        comfort_base_shift_k=-5,
+    )
+    assert cfg["comfort_solar_pause_exit_delta_c"] == 0.2
+    assert cfg["comfort_solar_gf_stop_delta_k"] == 5.0
+
+    # 1) 06/12 evening frost-zone scenario (OAT=1.8 C, target=20.5 C, trim=+1, T_in=19.2 C, gap=1.3 C):
+    #    stays in APPROACH (NOT PREHEAT_NORMAL) and targets ~35.8..37.0 C (not 39.6 C / 88% defrost loop!)
+    ph_eve, sp_eve, lwt_eve, _ = autopilot.compute_comfort_desired_shift(
+        t_in_c=19.2, target_temp_c=20.5, oat_c=1.8, cfg=cfg, trim_k=1
+    )
+    assert sp_eve == 21 and ph_eve == "APPROACH", f"Expected APPROACH at gap=1.3 C, got {ph_eve}"
+    assert 35.8 <= lwt_eve <= 37.0, f"Expected anti-defrost LWT 35.8..37.0 C at 19.2/OAT 1.8C, got {lwt_eve}"
+
+    # 2) Cold-OAT scaling: at OAT=-2.0 C and -5.0 C (gap=1.2 C), target LWT rises naturally with cold OAT
+    _, _, lwt_m2, _ = autopilot.compute_comfort_desired_shift(
+        t_in_c=19.3, target_temp_c=20.5, oat_c=-2.0, cfg=cfg, trim_k=1
+    )
+    _, _, lwt_m5, _ = autopilot.compute_comfort_desired_shift(
+        t_in_c=19.3, target_temp_c=20.5, oat_c=-5.0, cfg=cfg, trim_k=1
+    )
+    assert lwt_m2 >= 38.0, f"Expected OAT=-2C APPROACH >= 38.0 C, got {lwt_m2}"
+    assert lwt_m5 >= 39.0 and lwt_m5 >= lwt_m2, f"Expected OAT=-5C APPROACH >= 39.0 C, got {lwt_m5}"
+
+    # 3) True cold-house warmup (gap=2.0 C > 1.6 C): enters PREHEAT_NORMAL up to ~39.5 C
+    ph_cold, _, lwt_cold, _ = autopilot.compute_comfort_desired_shift(
+        t_in_c=18.5, target_temp_c=20.5, oat_c=1.8, cfg=cfg, trim_k=1
+    )
+    assert ph_cold == "PREHEAT_NORMAL" and 38.0 <= lwt_cold <= 40.0, f"Expected PREHEAT_NORMAL near 39.5 C, got {ph_cold} {lwt_cold}"
+
+    # 4) Solar Pause buffer preservation: default comfort_solar_gf_stop_delta_k==5.0 stops Grundfos at BUF=25.8 <= 21.0+5.0
+    autopilot.save_config(cfg)
+    t_pause = datetime(2026, 12, 6, 15, 25, tzinfo=tz).astimezone(timezone.utc)
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE,
+        "state": "COMFORT_ACTIVE",
+        "active_mode_profile": "comfort_home",
+        "comfort_started_utc": (t_pause - timedelta(hours=18)).isoformat(),
+        "comfort_phase": "OVERHEAT_PAUSE",
+        "comfort_solar_pause_since_utc": (t_pause - timedelta(minutes=20)).isoformat(),
+        "comfort_solar_gf_paused": False,
+        "comfort_schedule_24h_applied": True,
+        "comfort_last_bticino_refresh_utc": t_pause.isoformat(),
+        "comfort_last_curve_write_utc": (t_pause - timedelta(minutes=60)).isoformat(),
+    })
+    bt_ops: list[tuple[str, Any]] = []
+
+    class DummyBT:
+        def set_thermostat_mode(self, mode): bt_ops.append(("mode", mode)); return True, "OK"
+        def set_thermostat_setpoint(self, **kw): bt_ops.append(("sp", kw.get("temp"))); return True, "OK"
+
+    class DummyVi:
+        def connect(self): return None
+        def set_mode(self, m): return True, "OK"
+        def set_dhw_temperature(self, v): return True, "OK"
+        def set_heating_curve(self, **kw): return True, "OK"
+        def set_normal_temperature(self, v): return True, "OK"
+        def set_reduced_temperature(self, v): return True, "OK"
+        def set_heating_schedule_simple(self, **kw): return True, "OK"
+
+    s_buf_pres = {
+        **_sample(t_pause, t_in=21.0, oat=3.3, buf=25.8),
+        "indoor_setpoint_bticino_c": 26.0, "grundfos_pump_active": 1,
+        "compressor_active": 0, "compressor_phase": "off", "active_mode": "dhw",
+        "normal_setpoint_c": 21, "reduced_setpoint_c": 21, "dhw_setpoint_c": 47, "heating_curve_shift": -5,
+    }
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        r_pres = autopilot.run_autopilot_tick(s_buf_pres, dry_run=False, now_utc_override=t_pause, weather_cache_file=wx_file)
+    assert bt_ops == [("mode", "hg")] and r_pres["comfort_solar_gf_paused"] is True, (
+        f"Expected Grundfos OFF at BUF=25.8 <= 21.0+5.0 to preserve buffer heat, got {bt_ops}"
+    )
+
+    # 5) Cold-puffer early exit from OVERHEAT_PAUSE after 45m
+    # At T_tgt=20.5, OAT=2.0, trim=0 -> LWT_eq = 31.5 C -> cold threshold = 26.0 C
+    ph_warm_stay, _, _, _ = autopilot.compute_comfort_desired_shift(
+        t_in_c=20.8, target_temp_c=20.5, oat_c=2.0, cfg=cfg,
+        live_buf_c=30.0, prev_phase="OVERHEAT_PAUSE", solar_pause_elapsed_min=50.0,
+    )
+    assert ph_warm_stay == "OVERHEAT_PAUSE", f"Warm buffer 30.0 C with T_in=20.8 C should stay paused, got {ph_warm_stay}"
+
+    ph_cold_exit, _, _, _ = autopilot.compute_comfort_desired_shift(
+        t_in_c=20.8, target_temp_c=20.5, oat_c=2.0, cfg=cfg,
+        live_buf_c=25.0, prev_phase="OVERHEAT_PAUSE", solar_pause_elapsed_min=50.0,
+    )
+    assert ph_cold_exit == "MAINTAIN", f"Cold buffer 25.0 C <= LWT_eq-5.5 after 50m must exit pause, got {ph_cold_exit}"
+
+    # Verify v50 PWA cache busters & Solar Pause UI default
+    html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
+    sw_src = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
+    cmd_src = (BASE_DIR / "web" / "js" / "commands.js").read_text(encoding="utf-8")
+    assert "vitocal-remote-v50" in sw_src and "?v=50" in sw_src
+    assert "?v=49" not in sw_src and "?v=49" not in html_src
+    assert 'id="apSolarGfStopDeltaK" class="form-input" min="0.5" max="8.0" step="0.5" value="5.0"' in html_src
+    assert 'apSolarGfStopDeltaK")?.value || "5.0"' in cmd_src
 
 
 def main() -> int:
@@ -3713,6 +3824,7 @@ def main() -> int:
         ("65. Fix duplicate satFrac, hardening check_web_js & UX Energia v47", test_65_v47_synoptic_syntax_and_energia_ux),
         ("66. Antilegionella v48 solo notte Silent+L1 (22:20-05:50), 2a notte inverno, cutoff 05:40 & NIST", test_66_v48_night_only_legionella_all_edge_cases),
         ("67. Avviso prossimo Antilegionella auto nei box ACS Casa & Estate (v49)", test_67_v49_acs_box_next_legionella_notice),
+        ("68. APPROACH OAT-aware anti-defrost & Pausa Solare preserva-puffer (v50)", test_68_v50_oat_aware_approach_anti_defrost_and_solar_pause_buffer_preservation),
     ]
     for title, fn in cases:
         _run_case(title, fn)

@@ -1214,7 +1214,7 @@ function readAutopilotFormValues() {
     comfort_bticino_force_on_temp_c: parseFloat(document.getElementById("apComfortBticinoForce")?.value || "26.0"),
     comfort_solar_pause_enabled: Boolean(document.getElementById("apSolarPauseEnabled")?.checked ?? true),
     comfort_solar_pause_delta_c: parseFloat(document.getElementById("apSolarPauseDeltaC")?.value || "0.5"),
-    comfort_solar_gf_stop_delta_k: parseFloat(document.getElementById("apSolarGfStopDeltaK")?.value || "2.5"),
+    comfort_solar_gf_stop_delta_k: parseFloat(document.getElementById("apSolarGfStopDeltaK")?.value || "5.0"),
     legionella_enabled: Boolean(document.getElementById("apLegionellaEnabled")?.checked ?? true),
     legionella_night_hour: (() => {
       const allowed = [23, 0, 1, 2, 3];
@@ -1541,7 +1541,7 @@ function renderAutopilotUI(cfg, st) {
       apComfortTrimCooldown: cfg.comfort_trim_cooldown_minutes,
       apComfortBticinoForce: cfg.comfort_bticino_force_on_temp_c,
       apSolarPauseDeltaC: cfg.comfort_solar_pause_delta_c != null ? cfg.comfort_solar_pause_delta_c : 0.5,
-      apSolarGfStopDeltaK: cfg.comfort_solar_gf_stop_delta_k != null ? cfg.comfort_solar_gf_stop_delta_k : 2.5,
+      apSolarGfStopDeltaK: cfg.comfort_solar_gf_stop_delta_k != null ? cfg.comfort_solar_gf_stop_delta_k : 5.0,
       apLegionellaNightHour: (() => {
         const allowed = [23, 0, 1, 2, 3];
         const v = cfg.legionella_night_hour != null ? Number(cfg.legionella_night_hour) : 3;

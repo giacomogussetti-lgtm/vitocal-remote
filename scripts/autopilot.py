@@ -101,9 +101,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "comfort_bticino_force_on_temp_c": 26.0,
     "comfort_solar_pause_enabled": True,
     "comfort_solar_pause_delta_c": 0.5,
-    "comfort_solar_pause_exit_delta_c": 0.0,
+    "comfort_solar_pause_exit_delta_c": 0.2,
     "comfort_solar_pause_min_minutes": 45,
-    "comfort_solar_gf_stop_delta_k": 2.5,
+    "comfort_solar_gf_stop_delta_k": 5.0,
     "cron_comfort_startup_minutes": 3,
     "comfort_startup_hours": 5,
     "cron_comfort_steady_minutes": 5,
@@ -830,17 +830,20 @@ def compute_comfort_desired_shift(
     solar_pause_elapsed_min: Optional[float] = None,
 ) -> tuple[str, int, float, int]:
     """
-    Computes the continuous physics-based Comfort H24 curve target (v43):
+    Computes the continuous physics-based Comfort H24 curve target (v50):
       - Equilibrium law (zero manual neighbors toggle):
           LWT_eq(T_tgt, OAT) = T_tgt + 0.62 * max(0, T_tgt - OAT) - 0.45 + trim_k
         using exact decimal T_tgt (0.62 K/C neutral midpoint between with/without neighbors,
         -0.45 K for WO1C BUF_top steady offset, plus solar-immune self-learning trim_k).
-      - PREHEAT_NORMAL (gap > 1.2 C, hysteresis 1.3 C from APPROACH): ramps up to comfort_normal_max_lwt_c (<= 40.0 C).
-      - APPROACH & MAINTAIN (gap <= 1.2 C): single continuous proportional law with zero cliff:
-          LWT_des = min(normal_max, LWT_eq + 5.0 * max(0.0, gap))
-        providing exact LWT scaled to cooling on restart and clean +/-0.85..1.1 K Shift deadband.
-      - OVERHEAT_PAUSE (Solar Pause, default enter +0.5 C, exit <= target after 45m):
-        pauses floor heating (dhw if DHW ON, else standby) to avoid daytime solar cycling.
+      - PREHEAT_NORMAL (gap > 1.6 C, hysteresis 1.8 C from APPROACH): ramps up to comfort_normal_max_lwt_c (<= 40.0 C).
+      - APPROACH & MAINTAIN (gap <= 1.6 C): OAT-aware continuous proportional law:
+          gain = clamp(3.0 + 0.08 * max(0, 4.0 - OAT), 2.8, 3.4) K/C
+          max_extra = +3.8 K in wet frost zone (-2.0..+3.5 C, avoids 88% / t0=-8C defrost loop),
+                      tapering smoothly up to +4.8 K outside frost zone
+          LWT_des = min(normal_max, LWT_eq + min(max_extra, gain * max(0.0, gap)))
+      - OVERHEAT_PAUSE (Solar Pause, enter +0.5 C, exit +0.2 C or cold puffer BUF <= LWT_eq - 5.5 K after 45m):
+        pauses floor heating (dhw if DHW ON, else standby) and stops Grundfos at BUF <= T_in + 5.0 K
+        so puffer stays warm for evening restart without thermal deficit.
     Returns (phase, sp_int, actual_lwt_c, shift_int).
     """
     t_tgt = float(target_temp_c)
@@ -881,7 +884,7 @@ def compute_comfort_desired_shift(
         if solar_en else 1.8
     )
     pause_exit_delta = (
-        float(cfg.get("comfort_solar_pause_exit_delta_c") if cfg.get("comfort_solar_pause_exit_delta_c") is not None else 0.0)
+        float(cfg.get("comfort_solar_pause_exit_delta_c") if cfg.get("comfort_solar_pause_exit_delta_c") is not None else 0.2)
         if solar_en else 0.8
     )
     pause_min_min = float(cfg.get("comfort_solar_pause_min_minutes") if cfg.get("comfort_solar_pause_min_minutes") is not None else 45.0)
@@ -891,20 +894,37 @@ def compute_comfort_desired_shift(
         return "OVERHEAT_PAUSE", sp_int, round(lwt_maint, 1), maint_shift
     if prev_phase == "OVERHEAT_PAUSE":
         min_hold_ok = (solar_pause_elapsed_min is None) or (float(solar_pause_elapsed_min) >= pause_min_min)
-        exit_pause = (t_in <= t_tgt - 0.2) or (
-            t_in <= t_tgt + pause_exit_delta and min_hold_ok
+        cold_puffer_exit = (
+            min_hold_ok
+            and live_buf_c is not None
+            and float(live_buf_c) <= lwt_maint_des - 5.5
+            and t_in <= t_tgt + max(pause_exit_delta, 0.3)
+        )
+        exit_pause = (
+            (t_in <= t_tgt - 0.2)
+            or (t_in <= t_tgt + pause_exit_delta and min_hold_ok)
+            or cold_puffer_exit
         )
         if not exit_pause:
             return "OVERHEAT_PAUSE", sp_int, round(lwt_maint, 1), maint_shift
 
-    approach_enter_gap = 1.3 if prev_phase == "APPROACH" else 1.2
+    approach_enter_gap = 1.8 if prev_phase == "APPROACH" else 1.6
     if gap > approach_enter_gap:
         phase = "PREHEAT_NORMAL"
         desired_lwt = max(min_floor, normal_ceiling_lwt)
     else:
         maintain_exit_gap = 0.45 if prev_phase == "MAINTAIN" else 0.30
         phase = "MAINTAIN" if gap <= maintain_exit_gap else "APPROACH"
-        desired_lwt = min(normal_max, lwt_maint_des + 5.0 * max(0.0, gap))
+        oat_f = float(oat_c)
+        approach_gain = min(3.4, max(2.8, 3.0 + 0.08 * max(0.0, 4.0 - oat_f)))
+        if -2.0 <= oat_f <= 3.5:
+            approach_max_extra = 3.8
+        elif oat_f > 3.5:
+            approach_max_extra = min(4.8, 3.8 + 0.4 * (oat_f - 3.5))
+        else:
+            approach_max_extra = min(4.8, 3.8 + 0.4 * (-2.0 - oat_f))
+        extra_lwt = min(approach_max_extra, approach_gain * max(0.0, gap))
+        desired_lwt = min(normal_max, lwt_maint_des + extra_lwt)
 
     best_shift, best_lwt = _solve_shift(desired_lwt, prefer_up=(phase == "PREHEAT_NORMAL"))
 
@@ -1598,7 +1618,7 @@ def _run_comfort_home_tick(
                     v_ops.append(f"[DRY] pausa solare ({desired_pause_mode})")
                     pdc_confirmed_paused = True
 
-        gf_stop_delta = float(cfg.get("comfort_solar_gf_stop_delta_k") if cfg.get("comfort_solar_gf_stop_delta_k") is not None else 2.5)
+        gf_stop_delta = float(cfg.get("comfort_solar_gf_stop_delta_k") if cfg.get("comfort_solar_gf_stop_delta_k") is not None else 5.0)
         puffer_drained = (buf_live is None) or (float(buf_live) <= t_in_f + gf_stop_delta)
         puffer_hot_again = (buf_live is not None) and (float(buf_live) >= t_in_f + gf_stop_delta + 2.5)
         if pdc_confirmed_paused and puffer_drained:

@@ -26,8 +26,8 @@ const HELP_CATALOG = {
   ap_solar_pause: {
     title: "☀️ Pausa Solare Automatica (Zero ON/OFF & Stop Grundfos)",
     what: "Quando il sole o altri apporti portano la casa sopra il target (default +0.5 °C), mette i pavimenti in pausa passando la PdC in modalità Solo ACS (o Standby se l'acqua calda è spenta).",
-    impact: "Una volta che il puffer nel box freddo si è scaricato (BUF ≤ T_casa + 2.5 °C), spegne anche il circolatore Grundfos per risparmiare i 25 W elettrici ed evitare di disperdere calore verso il garage. Quando la casa ridiscende al target (dopo almeno 45 min), riapre la Grundfos 1 ciclo prima e riavvia la PdC alla mandata esatta proporzionale al raffreddamento.",
-    tip: "Evita i cicli brevi ON/OFF nelle ore soleggiate e l'Auto-Trim resta immune al sole (non abbassa mai la curva quando il compressore è fermo)."
+    impact: "Una volta che il puffer è sceso a BUF ≤ T_casa + 5.0 °C, spegne anche il circolatore Grundfos per conservare il calore residuo nel puffer ed evitare perdite verso il box freddo. Quando la casa rientra (T_casa ≤ target + 0.2 °C dopo almeno 45 min, o prima se il puffer si è raffreddato sotto LWT_eq − 5.5 K), riapre la Grundfos 1 ciclo prima e riavvia la PdC con mandata dolce anti-defrost.",
+    tip: "Preserva l'inerzia termica evitando lo svuotamento completo del puffer e i picchi serali all'88% di modulazione."
   },
   home_comfort_dhw: {
     title: "🚿 Acqua Calda (Docce & Sanitari)",
