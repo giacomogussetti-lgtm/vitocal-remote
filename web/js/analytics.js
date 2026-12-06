@@ -536,6 +536,37 @@ function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25,
     isDefrost: Boolean(livePwr.isDefrost),
   };
 
+  // Full-resolution activity runs (heating / hot water ON bands, never lost by downsampling)
+  const activityRuns = [];
+  const lastSampleTs = lastDate.getTime();
+  const isCorruptedItem = (it) => !it || (it.pdc_supply_temp_c == null && it.active_program == null && it.compressor_modulation_percent == null);
+  for (let i = 0; i < windowItems.length; i++) {
+    if (blackoutFlags[i]) continue;
+    const item = windowItems[i];
+    if (isCorruptedItem(item) || !item.timestamp_utc) continue;
+    const compOn = (item.compressor_active === 1) || ((Number(item.compressor_modulation_percent) || 0) > 0);
+    if (!compOn) continue;
+    const ts = new Date(item.timestamp_utc).getTime();
+    if (isNaN(ts)) continue;
+    const isDhw = isDhwChargingSampleJs(item);
+    let endTs = ts + 5 * 60 * 1000;
+    for (let j = i + 1; j < windowItems.length; j++) {
+      if (blackoutFlags[j] || isCorruptedItem(windowItems[j]) || !windowItems[j].timestamp_utc) continue;
+      const nextTs = new Date(windowItems[j].timestamp_utc).getTime();
+      if (!isNaN(nextTs) && nextTs > ts && (nextTs - ts) <= 15 * 60 * 1000) {
+        endTs = Math.max(ts + 60 * 1000, Math.min(nextTs, ts + 10 * 60 * 1000));
+      }
+      break;
+    }
+    if (ts < lastSampleTs) endTs = Math.min(endTs, lastSampleTs);
+    const prevRun = activityRuns.length ? activityRuns[activityRuns.length - 1] : null;
+    if (prevRun && prevRun.isDhw === isDhw && (ts - prevRun.endTs) <= 6 * 60 * 1000) {
+      prevRun.endTs = Math.max(prevRun.endTs, endTs);
+    } else {
+      activityRuns.push({ startTs: ts, endTs, isDhw });
+    }
+  }
+
   // Simplified 3-line series (downsample smoothly to <= 240 points for long windows)
   const rawSeries = [];
   for (let i = 0; i < windowItems.length; i++) {
@@ -631,6 +662,7 @@ function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25,
     dhwElecKwh: parseFloat(dhwElecKwh.toFixed(2)),
     heatingElecKwh: parseFloat(heatingElecKwh.toFixed(2)),
     livePower,
+    activityRuns,
     windowSeries,
     dailyBreakdown,
     avgPowerKw,
@@ -672,6 +704,7 @@ function getEmptyAnalytics(hours) {
     totalElecKwh: 0, totalThermalNetKwh: 0, realNetCop: 0, defrostEpisodes: 0, defrostMinutes: 0, oilRecoveries: 0,
     rodElecKwh: 0, elecHeatPumpKwh: 0, freeAirKwh: 0, freeAirPct: 0, dhwElecKwh: 0, heatingElecKwh: 0,
     livePower: { pElecKw: 0, pThermalKw: 0, liveCop: 0, isRunning: false, gfOn: false, isDhw: false, isDefrost: false },
+    activityRuns: [],
     windowSeries: [], dailyBreakdown: [],
     avgPowerKw: 0, estimatedCostEur: 0, projectedDailyCost: 0,
     minIndoor: "--", minBuffer: "--", minOutdoor: "--", safetyMargin: 0,

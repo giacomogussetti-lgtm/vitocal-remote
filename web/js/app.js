@@ -218,23 +218,43 @@ function initActionButtons() {
   }
 }
 
-// Analytics Listeners (Today / 2gg / 7gg / 30gg / Tutto / Custom Hours)
+// Analytics Listeners (Oggi / 24h / 48h / 7gg / 30gg / Tutto / Custom Hours)
+function setAnalyticsTimeframe(hours) {
+  state.analyticsHours = hours;
+  const containers = [
+    document.getElementById("analyticsFilterButtons"),
+    document.getElementById("familyChartTimeframeButtons"),
+  ];
+  const rawMatch = (hours === "today" || hours === "all") ? String(hours) : String(hours);
+  containers.forEach(c => {
+    if (!c) return;
+    c.querySelectorAll(".btn-filter").forEach(btn => {
+      const r = btn.dataset.hours;
+      const match = (r === rawMatch) || (typeof hours === "number" && !isNaN(parseFloat(r)) && parseFloat(r) === hours);
+      btn.classList.toggle("active", Boolean(match));
+    });
+  });
+  const customInput = document.getElementById("customAnalyticsHours");
+  if (customInput && typeof hours === "number" && hours > 0) customInput.value = hours;
+  updateAnalyticsUI(hours);
+}
+
 function initAnalyticsListeners() {
-  const container = document.getElementById("analyticsFilterButtons");
-  if (container) {
+  [
+    document.getElementById("analyticsFilterButtons"),
+    document.getElementById("familyChartTimeframeButtons"),
+  ].forEach(container => {
+    if (!container) return;
     container.querySelectorAll(".btn-filter").forEach(btn => {
+      if (btn.dataset.bound === "1") return;
+      btn.dataset.bound = "1";
       btn.addEventListener("click", () => {
-        container.querySelectorAll(".btn-filter").forEach(b => b.classList.remove("active"));
-        btn.classList.add("active");
         const raw = btn.dataset.hours;
         const hours = (raw === "today" || raw === "all") ? raw : parseFloat(raw);
-        state.analyticsHours = hours;
-        const customInput = document.getElementById("customAnalyticsHours");
-        if (customInput && typeof hours === "number" && hours > 0) customInput.value = hours;
-        updateAnalyticsUI(hours);
+        setAnalyticsTimeframe(hours);
       });
     });
-  }
+  });
 
   const btnApplyCustom = document.getElementById("btnApplyCustomHours");
   if (btnApplyCustom) {
@@ -243,14 +263,7 @@ function initAnalyticsListeners() {
       if (customInput) {
         const val = parseFloat(customInput.value);
         if (!isNaN(val) && val > 0) {
-          state.analyticsHours = val;
-          if (container) {
-            container.querySelectorAll(".btn-filter").forEach(b => {
-              const bNum = parseFloat(b.dataset.hours);
-              b.classList.toggle("active", !isNaN(bNum) && bNum === val);
-            });
-          }
-          updateAnalyticsUI(val);
+          setAnalyticsTimeframe(val);
           showToast(`Statistiche calcolate per le ultime ${val} ore.`);
         }
       }
@@ -463,6 +476,9 @@ function updateAnalyticsUI(hours) {
   const elPeriodLbl = document.getElementById("energyPeriodSpanBadge");
   if (elPeriodLbl) elPeriodLbl.textContent = periodLbl;
 
+  const hasEnergyData = res.totalThermalNetKwh > 0.05 || res.totalElecKwh > 0.05;
+  const paidPct = hasEnergyData ? Math.max(0, 100 - (res.freeAirPct || 0)) : 0;
+
   const setTxt = (id, t) => {
     const el = document.getElementById(id);
     if (el) el.textContent = t;
@@ -472,13 +488,12 @@ function updateAnalyticsUI(hours) {
   setTxt("energyPeriodElec", `${res.totalElecKwh.toFixed(1)} kWh`);
   setTxt("energyPeriodElecSub", `Media ${res.avgPowerKw.toFixed(2)} kW`);
   setTxt("energyPeriodFreeAir", `${res.totalThermalNetKwh.toFixed(1)} kWh`);
-  setTxt("energyPeriodFreeAirSub", `${res.freeAirPct || 0}% risparmiato vs stufa`);
+  setTxt("energyPeriodFreeAirSub", hasEnergyData ? `di cui ${res.totalElecKwh.toFixed(1)} kWh elettrici (${paidPct}%)` : "Impianto a riposo");
   setTxt("energyPeriodCop", res.realNetCop > 0 ? `${res.realNetCop.toFixed(2)}×` : "--");
   setTxt("energyPeriodCopSub", res.realNetCop > 0 ? `1 kWh luce → ${res.realNetCop.toFixed(1)} kWh calore` : "Nessun ciclo nel periodo");
 
-  // C. SVG Donut (Energia risparmiata vs Elettricità pagata vs Resistenza)
+  // C. SVG Donut (100% = Resa Termica Totale; fettina gialla = Energia Elettrica Inserita)
   const thTot = Math.max(0.01, (res.freeAirKwh || 0) + (res.elecHeatPumpKwh || 0) + (res.rodElecKwh || 0));
-  const hasEnergyData = res.totalThermalNetKwh > 0.05 || res.totalElecKwh > 0.05;
   const pctFree = hasEnergyData ? ((res.freeAirKwh || 0) / thTot) * 100 : 0;
   const pctElec = hasEnergyData ? ((res.elecHeatPumpKwh || 0) / thTot) * 100 : 0;
   const pctRod = hasEnergyData ? ((res.rodElecKwh || 0) / thTot) * 100 : 0;
@@ -498,16 +513,18 @@ function updateAnalyticsUI(hours) {
     arcRod.style.strokeDasharray = `${pctRod.toFixed(2)} 100`;
     arcRod.style.strokeDashoffset = `${(-(pctFree + pctElec)).toFixed(2)}`;
   }
-  setTxt("donutCenterPct", hasEnergyData ? `${res.freeAirPct || 0}%` : "--%");
+  const centerYieldTxt = !hasEnergyData
+    ? "--"
+    : (res.totalThermalNetKwh >= 100 ? String(Math.round(res.totalThermalNetKwh)) : res.totalThermalNetKwh.toFixed(1));
+  setTxt("donutCenterPct", centerYieldTxt);
   setTxt("donutLegFreeVal", `${(res.freeAirKwh || 0).toFixed(1)} kWh (${Math.round(pctFree)}%)`);
   setTxt("donutLegElecVal", `${(res.elecHeatPumpKwh || 0).toFixed(1)} kWh (${Math.round(pctElec)}%)`);
   const rodRow = document.getElementById("donutLegRodRow");
   if (rodRow) rodRow.style.display = (res.rodElecKwh || 0) > 0.05 ? "flex" : "none";
   setTxt("donutLegRodVal", `${(res.rodElecKwh || 0).toFixed(1)} kWh (${Math.round(pctRod)}%)`);
 
-  const paidPct = Math.max(0, 100 - (res.freeAirPct || 0));
   const explainTxt = (hasEnergyData && res.realNetCop > 0)
-    ? `💡 Paghi solo il ${paidPct}% del calore che entra in casa: con 1 kWh di luce produce ${res.realNetCop.toFixed(1)} kWh di calore (${res.freeAirPct || 0}% gratis rispetto a una stufa elettrica).`
+    ? `💡 Su ${res.totalThermalNetKwh.toFixed(1)} kWh di resa termica totale ceduta a casa, solo la fettina gialla (${res.totalElecKwh.toFixed(1)} kWh, ${paidPct}%) è energia elettrica inserita: il resto (${res.freeAirPct || 0}%) è calore guadagnato grazie alla pompa di calore.`
     : "💡 In questo periodo l'impianto è rimasto quasi sempre a riposo (consumo minimo).";
   setTxt("energySavingsExplain", explainTxt);
 
@@ -522,9 +539,18 @@ function updateAnalyticsUI(hours) {
   setTxt("splitHeatLabel", `🏠 Riscaldamento Casa: ${(res.heatingElecKwh || 0).toFixed(1)} kWh (${heatSharePct}%)`);
   setTxt("splitDhwLabel", `🚿 Acqua Calda: ${(res.dhwElecKwh || 0).toFixed(1)} kWh (${dhwSharePct}%)`);
 
-  // E. Simplified 3-Line Family Chart
+  // E. Simplified 3-Line Family Chart with ON Activity Bands
+  const runs = Array.isArray(res.activityRuns) ? res.activityRuns : [];
+  const dhwPill = document.getElementById("famLegDhwPill");
+  if (dhwPill) dhwPill.style.display = runs.some(r => r.isDhw) ? "inline-flex" : "none";
+  const famHintTxt = hours === "today"
+    ? "Oggi (da 00:00)"
+    : (hours === 0 || hours === "0" || hours === "all"
+      ? `Tutto (${res.effectiveHours}h)`
+      : (hours === 168 ? "Ultimi 7 giorni" : (hours === 720 ? "Ultimi 30 giorni" : `Ultime ${hours}h`)));
+  setTxt("familyChartSpanHint", famHintTxt);
   if (typeof renderFamilySimpleChart === "function") {
-    renderFamilySimpleChart(res.windowSeries || [], hours);
+    renderFamilySimpleChart(res.windowSeries || [], hours, runs);
   }
 }
 

@@ -108,18 +108,22 @@ def _strip_js_noncode(src: str) -> str:
                 if found_end:
                     continue
 
-            out.append(ch)
             if ch in pairs:
+                out.append(ch)
                 st.append(ch)
                 prev_sig = ch
             elif ch in closing:
                 if in_tmpl and ch == "}" and not st:
+                    out.append(" ")
                     return pos + 1
+                out.append(ch)
                 if st:
                     st.pop()
                 prev_sig = ch
-            elif not ch.isspace():
-                prev_sig = ch
+            else:
+                out.append(ch)
+                if not ch.isspace():
+                    prev_sig = ch
             pos += 1
         return pos
 
@@ -260,6 +264,161 @@ def _count_call_args(code: str, paren_open_idx: int) -> int:
     return 0 if (not has_token and commas == 0) else commas + 1
 
 
+def _check_duplicate_lexical_decls(path_str: str, cleaned_src: str) -> list[str]:
+    """Detects duplicate `let`/`const` declarations within the same `{...}` lexical block scope."""
+    errors: list[str] = []
+    tokens: list[tuple[str, str, int]] = []
+    n = len(cleaned_src)
+    i = 0
+    line = 1
+    while i < n:
+        ch = cleaned_src[i]
+        if ch == "\n":
+            line += 1
+            i += 1
+            continue
+        if ch.isspace():
+            i += 1
+            continue
+        if ch.isalpha() or ch in ("_", "$"):
+            j = i + 1
+            while j < n and (cleaned_src[j].isalnum() or cleaned_src[j] in ("_", "$")):
+                j += 1
+            tokens.append(("ID", cleaned_src[i:j], line))
+            i = j
+            continue
+        if ch.isdigit():
+            j = i + 1
+            while j < n and (cleaned_src[j].isalnum() or cleaned_src[j] in (".", "_")):
+                j += 1
+            tokens.append(("NUM", cleaned_src[i:j], line))
+            i = j
+            continue
+        tokens.append(("SYM", ch, line))
+        i += 1
+
+    scopes: list[dict[str, int]] = [{}]
+    paren_depth = 0
+    bracket_depth = 0
+    ntok = len(tokens)
+    t_idx = 0
+
+    def register(ident: str, decl_line: int) -> None:
+        cur = scopes[-1]
+        if ident in cur:
+            errors.append(
+                f"{path_str}:{decl_line} duplicate lexical declaration '{ident}' (already declared at line {cur[ident]})"
+            )
+        else:
+            cur[ident] = decl_line
+
+    while t_idx < ntok:
+        kind, val, tline = tokens[t_idx]
+        if val == "{":
+            scopes.append({})
+            t_idx += 1
+            continue
+        if val == "}":
+            if len(scopes) > 1:
+                scopes.pop()
+            t_idx += 1
+            continue
+        if val == "(":
+            paren_depth += 1
+            t_idx += 1
+            continue
+        if val == ")":
+            paren_depth = max(0, paren_depth - 1)
+            t_idx += 1
+            continue
+        if val == "[":
+            bracket_depth += 1
+            t_idx += 1
+            continue
+        if val == "]":
+            bracket_depth = max(0, bracket_depth - 1)
+            t_idx += 1
+            continue
+
+        if kind == "ID" and val in ("let", "const") and paren_depth == 0 and bracket_depth == 0:
+            prev_val = tokens[t_idx - 1][1] if t_idx > 0 else ""
+            next_tok = tokens[t_idx + 1] if t_idx + 1 < ntok else None
+            if prev_val != "." and next_tok is not None and next_tok[1] != ":":
+                base_scope_depth = len(scopes)
+                # Walk declarator(s) at the current declaration level; stops at ';' or ASI newline.
+                t_idx += 1
+                expect_ident = True
+                init_p = 0
+                init_b = 0
+                init_k = 0
+                last_line = tline
+                while t_idx < ntok:
+                    tk, tv, tl = tokens[t_idx]
+                    at_decl_top = (len(scopes) == base_scope_depth and init_p == 0 and init_b == 0 and init_k == 0)
+                    # ASI: newline while in initializer and not expecting another declarator after ','
+                    if at_decl_top and not expect_ident and tl > last_line:
+                        prev_sym = tokens[t_idx - 1][1] if t_idx > 0 else ""
+                        if prev_sym not in ("=", ",", "+", "-", "*", "/", "%", "&", "|", "?", ":", "(", "[", "{", "."):
+                            if tv in ("let", "const", "var", "function", "if", "else", "for", "while", "return", "switch", "try", "catch", "throw", "}") or tk == "ID":
+                                break
+                    last_line = tl
+
+                    if at_decl_top and tv == ";":
+                        t_idx += 1
+                        break
+
+                    if at_decl_top and expect_ident:
+                        if tk == "ID":
+                            register(tv, tl)
+                            expect_ident = False
+                            t_idx += 1
+                            continue
+                        elif tv in ("{", "["):
+                            # Destructuring declarator: don't push a new scope, skip balanced brackets
+                            d_stack = 1
+                            t_idx += 1
+                            open_ch, close_ch = tv, ("}" if tv == "{" else "]")
+                            while t_idx < ntok and d_stack > 0:
+                                _, dv, _ = tokens[t_idx]
+                                if dv == open_ch:
+                                    d_stack += 1
+                                elif dv == close_ch:
+                                    d_stack -= 1
+                                t_idx += 1
+                            expect_ident = False
+                            continue
+                        else:
+                            break
+
+                    if tv == "{":
+                        scopes.append({})
+                        init_b += 1
+                    elif tv == "}":
+                        if len(scopes) == base_scope_depth and init_b == 0:
+                            # Outer block closed before ';'
+                            break
+                        if len(scopes) > 1:
+                            scopes.pop()
+                        init_b = max(0, init_b - 1)
+                    elif tv == "(":
+                        init_p += 1
+                    elif tv == ")":
+                        init_p = max(0, init_p - 1)
+                    elif tv == "[":
+                        init_k += 1
+                    elif tv == "]":
+                        init_k = max(0, init_k - 1)
+                    elif tv == "," and len(scopes) == base_scope_depth and init_p == 0 and init_b == 0 and init_k == 0:
+                        expect_ident = True
+
+                    t_idx += 1
+                continue
+
+        t_idx += 1
+
+    return errors
+
+
 def run_web_checks(web_dir: Path | None = None) -> list[str]:
     web_root = web_dir or (BASE_DIR / "web")
     errors: list[str] = []
@@ -277,12 +436,15 @@ def run_web_checks(web_dir: Path | None = None) -> list[str]:
         if not any(p.name.startswith(pref) for pref in VENDOR_PREFIXES)
     )
 
-    # 1. Syntax / delimiter check on all custom JS + sw.js
+    # 1. Syntax / delimiter + duplicate lexical declaration check on all custom JS + sw.js
     stripped_map: dict[Path, str] = {}
     for jf in js_files + [sw_path]:
         raw = jf.read_text(encoding="utf-8")
-        errors.extend(_check_balanced_js(str(jf.relative_to(BASE_DIR if BASE_DIR in jf.parents else web_root.parent)), raw))
-        stripped_map[jf] = _strip_js_noncode(raw)
+        rel_path = str(jf.relative_to(BASE_DIR if BASE_DIR in jf.parents else web_root.parent))
+        errors.extend(_check_balanced_js(rel_path, raw))
+        cleaned = _strip_js_noncode(raw)
+        stripped_map[jf] = cleaned
+        errors.extend(_check_duplicate_lexical_decls(rel_path, cleaned))
 
     # 2. Collect top-level global JS function signatures and validate cross-file call arity
     # Strictly checks window.<fn>(...) calls across all files and guarded signatures like classifyDefrostSample.

@@ -4955,10 +4955,11 @@ nav.bottom-nav {
   text-align: center;
 }
 .energy-donut-center strong {
-  font-size: 1.05rem;
+  font-size: 0.96rem;
   font-weight: 900;
   color: #34d399;
   line-height: 1.05;
+  font-variant-numeric: tabular-nums;
 }
 .energy-donut-center span {
   font-size: 0.58rem;
@@ -5036,6 +5037,9 @@ nav.bottom-nav {
 .energy-split-fill.is-heat { background: #f97316; transition: width 0.35s ease; }
 .energy-split-fill.is-dhw { background: #06b6d4; transition: width 0.35s ease; }
 
+.family-chart-filters {
+  margin-bottom: 8px;
+}
 .family-chart-legend {
   display: flex;
   flex-wrap: wrap;
@@ -5059,9 +5063,31 @@ nav.bottom-nav {
   height: 8px;
   border-radius: 50%;
 }
+.fam-band-swatch {
+  width: 11px;
+  height: 9px;
+  border-radius: 3px;
+  display: inline-block;
+}
 .fam-leg-pill.is-in .fam-dot { background: #10b981; }
 .fam-leg-pill.is-floor .fam-dot { background: #f59e0b; }
 .fam-leg-pill.is-out .fam-dot { background: #38bdf8; }
+.fam-leg-pill.is-on-band {
+  border-color: rgba(249, 115, 22, 0.45);
+  color: #fed7aa;
+}
+.fam-leg-pill.is-on-band .fam-band-swatch {
+  background: rgba(249, 115, 22, 0.35);
+  border-top: 2px solid #f97316;
+}
+.fam-leg-pill.is-dhw-band {
+  border-color: rgba(6, 182, 212, 0.45);
+  color: #a5f3fc;
+}
+.fam-leg-pill.is-dhw-band .fam-band-swatch {
+  background: rgba(6, 182, 212, 0.35);
+  border-top: 2px solid #06b6d4;
+}
 .family-chart-box {
   position: relative;
   width: 100%;

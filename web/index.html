@@ -10,13 +10,13 @@
   <title>Vitocal Remote - SCADA Mobile</title>
   
   <!-- PWA Manifest & Icons -->
-  <link rel="manifest" href="manifest.json?v=46">
-  <link rel="icon" type="image/png" sizes="192x192" href="icons/logo-app-192.png?v=46">
-  <link rel="apple-touch-icon" sizes="180x180" href="icons/logo-app-180.png?v=46">
-  <link rel="apple-touch-icon" sizes="192x192" href="icons/logo-app-192.png?v=46">
+  <link rel="manifest" href="manifest.json?v=47">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/logo-app-192.png?v=47">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/logo-app-180.png?v=47">
+  <link rel="apple-touch-icon" sizes="192x192" href="icons/logo-app-192.png?v=47">
 
   <!-- CSS Stylesheet -->
-  <link rel="stylesheet" href="css/styles.css?v=46">
+  <link rel="stylesheet" href="css/styles.css?v=47">
 
   <!-- Chart.js & Continuous Time Date Adapter (Offline First & PWA Ready) -->
   <script src="js/chart.min.js"></script>
@@ -26,11 +26,11 @@
 
   <!-- Full-Screen Boot Splash Screen -->
   <div id="appBootSplash" class="app-boot-splash" role="presentation" aria-hidden="true">
-    <img src="icons/splash-boot.jpg?v=46" alt="" class="app-boot-bg">
+    <img src="icons/splash-boot.jpg?v=47" alt="" class="app-boot-bg">
     <div class="app-boot-vignette"></div>
     <div class="app-boot-overlay">
       <div class="app-boot-brand-row">
-        <img src="icons/logo-app-192.png?v=46" alt="Vitocal" class="app-boot-avatar">
+        <img src="icons/logo-app-192.png?v=47" alt="Vitocal" class="app-boot-avatar">
         <div>
           <div class="app-boot-title">VITOCAL REMOTE</div>
           <div class="app-boot-sub">Casa in Montagna</div>
@@ -43,7 +43,7 @@
   <!-- Top Navigation Header -->
   <header>
     <div class="brand">
-      <img src="icons/logo-app-192.png?v=46" alt="Logo" class="brand-icon">
+      <img src="icons/logo-app-192.png?v=47" alt="Logo" class="brand-icon">
       <div>
         <div class="brand-title">VITOCAL REMOTE</div>
       </div>
@@ -1133,7 +1133,8 @@
         </div>
         <div class="chart-filters energy-period-pills" id="analyticsFilterButtons">
           <button type="button" class="btn-filter active" data-hours="today">Oggi</button>
-          <button type="button" class="btn-filter" data-hours="48">2gg</button>
+          <button type="button" class="btn-filter" data-hours="24">24h</button>
+          <button type="button" class="btn-filter" data-hours="48">48h</button>
           <button type="button" class="btn-filter" data-hours="168">7gg</button>
           <button type="button" class="btn-filter" data-hours="720">30gg</button>
           <button type="button" class="btn-filter" data-hours="0">Tutto</button>
@@ -1151,9 +1152,9 @@
             <span class="energy-kpi-sub" id="energyPeriodElecSub">Media -- kW</span>
           </div>
           <div class="energy-kpi-box is-free">
-            <span class="energy-kpi-lbl">🔥 Calore Consegnato</span>
+            <span class="energy-kpi-lbl">🔥 Resa Termica Totale</span>
             <strong class="energy-kpi-val" id="energyPeriodFreeAir">-- kWh</strong>
-            <span class="energy-kpi-sub" id="energyPeriodFreeAirSub">--% risparmiato vs stufa</span>
+            <span class="energy-kpi-sub" id="energyPeriodFreeAirSub">di cui -- kWh elettrici (--%)</span>
           </div>
           <div class="energy-kpi-box is-cop">
             <span class="energy-kpi-lbl">⭐ Rendimento Medio</span>
@@ -1162,7 +1163,7 @@
           </div>
         </div>
 
-        <!-- SVG Donut: Saved Energy vs Paid Electricity -->
+        <!-- SVG Donut: Total Thermal Yield (100%) with Electric Slice Inside -->
         <div class="energy-donut-row">
           <div class="energy-donut-wrap">
             <svg viewBox="0 0 42 42" class="energy-donut-svg" id="energyDonutSvg" aria-hidden="true">
@@ -1172,19 +1173,19 @@
               <circle cx="21" cy="21" r="15.9155" pathLength="100" id="donutArcRod" class="donut-seg is-rod"/>
             </svg>
             <div class="energy-donut-center">
-              <strong id="donutCenterPct">--%</strong>
-              <span>Risparmiato</span>
+              <strong id="donutCenterPct">--</strong>
+              <span id="donutCenterSub">kWh resa tot.</span>
             </div>
           </div>
           <div class="energy-donut-legend">
             <div class="donut-leg-item">
               <span class="donut-dot is-free"></span>
-              <span class="donut-leg-name">Energia risparmiata</span>
+              <span class="donut-leg-name">Calore extra (pompa)</span>
               <strong id="donutLegFreeVal">-- kWh</strong>
             </div>
             <div class="donut-leg-item">
               <span class="donut-dot is-elec"></span>
-              <span class="donut-leg-name">Elettricità pagata</span>
+              <span class="donut-leg-name">Energia elettrica inserita</span>
               <strong id="donutLegElecVal">-- kWh</strong>
             </div>
             <div class="donut-leg-item" id="donutLegRodRow" style="display: none;">
@@ -1209,16 +1210,26 @@
         </div>
       </div>
 
-      <!-- C. GRAFICO SEMPLIFICATO ANDAMENTO CASA (3 LINEE PULITE) -->
+      <!-- C. GRAFICO SEMPLIFICATO ANDAMENTO CASA (3 LINEE PULITE + BANDE ACCENSIONE) -->
       <div class="sync-card family-simple-chart-card" id="familySimpleChartCard">
         <div class="energy-section-head">
           <h4>📈 Andamento Casa</h4>
-          <span class="energy-head-hint">3 temperature chiare</span>
+          <span class="energy-head-hint" id="familyChartSpanHint">Oggi</span>
+        </div>
+        <div class="chart-filters family-chart-filters" id="familyChartTimeframeButtons">
+          <button type="button" class="btn-filter active" data-hours="today">Oggi</button>
+          <button type="button" class="btn-filter" data-hours="24">24h</button>
+          <button type="button" class="btn-filter" data-hours="48">48h</button>
+          <button type="button" class="btn-filter" data-hours="168">7gg</button>
+          <button type="button" class="btn-filter" data-hours="720">30gg</button>
+          <button type="button" class="btn-filter" data-hours="0">Tutto</button>
         </div>
         <div class="family-chart-legend">
           <span class="fam-leg-pill is-in"><i class="fam-dot"></i>Casa <strong id="famLegIndoor">--°</strong></span>
           <span class="fam-leg-pill is-floor"><i class="fam-dot"></i>Acqua Pavimenti <strong id="famLegFloor">--°</strong></span>
           <span class="fam-leg-pill is-out"><i class="fam-dot"></i>Esterno <strong id="famLegOutdoor">--°</strong></span>
+          <span class="fam-leg-pill is-on-band"><i class="fam-band-swatch"></i>Acceso (riscalda)</span>
+          <span class="fam-leg-pill is-dhw-band" id="famLegDhwPill" style="display: none;"><i class="fam-band-swatch"></i>Acqua docce</span>
         </div>
         <div class="family-chart-box">
           <canvas id="familySimpleChartCanvas"></canvas>
@@ -1704,12 +1715,12 @@
   <div id="toast"></div>
 
   <!-- Scripts -->
-  <script src="js/synoptic.js?v=46"></script>
-  <script src="js/charts.js?v=46"></script>
-  <script src="js/analytics.js?v=46"></script>
-  <script src="js/commands.js?v=46"></script>
-  <script src="js/help.js?v=46"></script>
-  <script src="js/invite.js?v=46"></script>
-  <script src="js/app.js?v=46"></script>
+  <script src="js/synoptic.js?v=47"></script>
+  <script src="js/charts.js?v=47"></script>
+  <script src="js/analytics.js?v=47"></script>
+  <script src="js/commands.js?v=47"></script>
+  <script src="js/help.js?v=47"></script>
+  <script src="js/invite.js?v=47"></script>
+  <script src="js/app.js?v=47"></script>
 </body>
 </html>

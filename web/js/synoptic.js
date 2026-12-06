@@ -1286,7 +1286,6 @@ function computeWo1cCutoffMargin(d, samplesList) {
 
   const sat7209 = clamp((4.5 - margin7209) / 4.5, 0.05, 1.0);
   const sat7204 = clamp((4.5 - margin7204) / 4.5, 0.05, 1.0);
-  let satFrac = Math.max(sat7209, sat7204);
 
   const govRate = limitingBy7204 ? dBufPerMin : (dEwtPerMin != null ? dEwtPerMin : dBufPerMin);
   let etaMin = null;

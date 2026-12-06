@@ -3543,11 +3543,46 @@ function renderChannelSearchResults() {
 
 let familySimpleChart = null;
 
-function renderFamilySimpleChart(series, periodHours) {
+const familyActivityBandsPlugin = {
+  id: "familyActivityBands",
+  beforeDatasetsDraw(chart) {
+    const pluginOpts = (chart.options && chart.options.plugins && chart.options.plugins.familyActivityBands) || {};
+    const runs = Array.isArray(pluginOpts.runs) ? pluginOpts.runs : (chart._activityRuns || []);
+    const area = chart.chartArea;
+    const xScale = chart.scales && chart.scales.x;
+    if (!area || !xScale || !runs.length) return;
+    const ctx = chart.ctx;
+    const viewMin = xScale.min;
+    const viewMax = xScale.max;
+    const h = area.bottom - area.top;
+    ctx.save();
+    for (let i = 0; i < runs.length; i++) {
+      const r = runs[i];
+      if (!r || r.endTs < viewMin || r.startTs > viewMax) continue;
+      let x1 = Math.max(area.left, xScale.getPixelForValue(r.startTs));
+      let x2 = Math.min(area.right, xScale.getPixelForValue(r.endTs));
+      if (x2 < x1) continue;
+      if (x2 - x1 < 2) {
+        const mid = (x1 + x2) / 2;
+        x1 = Math.max(area.left, mid - 1);
+        x2 = Math.min(area.right, mid + 1);
+      }
+      const w = Math.max(2, x2 - x1);
+      ctx.fillStyle = r.isDhw ? "rgba(6, 182, 212, 0.18)" : "rgba(249, 115, 22, 0.16)";
+      ctx.fillRect(x1, area.top, w, h);
+      ctx.fillStyle = r.isDhw ? "rgba(6, 182, 212, 0.78)" : "rgba(249, 115, 22, 0.75)";
+      ctx.fillRect(x1, area.top, w, 3);
+    }
+    ctx.restore();
+  },
+};
+
+function renderFamilySimpleChart(series, periodHours, activityRuns = []) {
   const canvas = document.getElementById("familySimpleChartCanvas");
   if (!canvas || typeof Chart === "undefined") return;
 
   const list = Array.isArray(series) ? series : [];
+  const runs = Array.isArray(activityRuns) ? activityRuns : [];
   const indoorPts = [];
   const floorPts = [];
   const outdoorPts = [];
@@ -3607,9 +3642,15 @@ function renderFamilySimpleChart(series, periodHours) {
   ];
 
   if (familySimpleChart) {
+    familySimpleChart._activityRuns = runs;
+    if (!familySimpleChart.options.plugins.familyActivityBands) {
+      familySimpleChart.options.plugins.familyActivityBands = {};
+    }
+    familySimpleChart.options.plugins.familyActivityBands.runs = runs;
     familySimpleChart.data.datasets = datasets;
     familySimpleChart.options.scales.x.time.unit = timeUnit;
     familySimpleChart.options.scales.x.time.displayFormats = { hour: "HH:mm", day: "dd/MM" };
+    familySimpleChart.options.scales.x.ticks.maxTicksLimit = isLong ? 6 : 7;
     familySimpleChart.update("none");
     return;
   }
@@ -3617,6 +3658,7 @@ function renderFamilySimpleChart(series, periodHours) {
   familySimpleChart = new Chart(canvas.getContext("2d"), {
     type: "line",
     data: { datasets },
+    plugins: [familyActivityBandsPlugin],
     options: {
       responsive: true,
       maintainAspectRatio: false,
@@ -3624,6 +3666,7 @@ function renderFamilySimpleChart(series, periodHours) {
       interaction: { mode: "index", intersect: false },
       plugins: {
         legend: { display: false },
+        familyActivityBands: { runs },
         tooltip: {
           backgroundColor: "rgba(15, 23, 42, 0.96)",
           borderColor: "rgba(56, 189, 248, 0.4)",
@@ -3640,6 +3683,16 @@ function renderFamilySimpleChart(series, periodHours) {
             label: (ctx) => {
               const v = ctx.parsed && ctx.parsed.y != null ? ctx.parsed.y.toFixed(1) : "--";
               return ` ${ctx.dataset.label}: ${v} °C`;
+            },
+            afterBody: (items) => {
+              if (!items || !items.length) return "";
+              const ts = items[0].parsed.x;
+              const curRuns = (familySimpleChart && familySimpleChart._activityRuns) || runs;
+              const hit = curRuns.find(r => ts >= r.startTs - 180000 && ts <= r.endTs + 180000);
+              if (hit) {
+                return hit.isDhw ? "🚿 Impianto: Scalda acqua docce" : "🔥 Impianto: Riscaldamento acceso";
+              }
+              return "⚪ Impianto in pausa";
             },
           },
         },
@@ -3670,6 +3723,7 @@ function renderFamilySimpleChart(series, periodHours) {
       },
     },
   });
+  familySimpleChart._activityRuns = runs;
 }
 
 function resizeFamilySimpleChart() {

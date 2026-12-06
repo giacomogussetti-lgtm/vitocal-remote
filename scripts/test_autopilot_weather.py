@@ -3407,8 +3407,40 @@ def test_64_v46_wo1c_7209_7204_cutoff_formula_and_energia_copy(cfg_file: Path, s
     app_src = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
     assert "WO1C_7209_2K_MS" in syn_src and "WO1C_7204_43C_MS" in syn_src and "level" in syn_src and "headline" in syn_src
     assert 'if (info.mode === "pause")' in charts_src
-    assert "Calore Consegnato" in html_src and "Energia risparmiata" in html_src and "energySavingsExplain" in html_src
-    assert "energySavingsExplain" in app_src and "risparmiato vs stufa" in app_src
+    assert "Resa Termica Totale" in html_src and "Energia elettrica inserita" in html_src and "energySavingsExplain" in html_src
+    assert "energySavingsExplain" in app_src and "energia elettrica inserita" in app_src
+
+
+def test_65_v47_synoptic_syntax_and_energia_ux(_cfg: str, _st: str, _wx: str):
+    import check_web_js
+
+    bad_clean = check_web_js._strip_js_noncode(
+        "function demo() {\n  let satFrac = 0.5;\n  let satFrac = 0.8;\n  return satFrac;\n}\n"
+    )
+    bad_errs = check_web_js._check_duplicate_lexical_decls("demo.js", bad_clean)
+    assert len(bad_errs) == 1 and "satFrac" in bad_errs[0], f"Expected duplicate satFrac error, got {bad_errs}"
+
+    ok_clean = check_web_js._strip_js_noncode(
+        "function ok() {\n  for (let i = 0; i < 2; i++) {}\n  for (let i = 0; i < 2; i++) {}\n"
+        "  if (true) { const x = 1; }\n  if (false) { const x = 2; }\n}\n"
+    )
+    ok_errs = check_web_js._check_duplicate_lexical_decls("ok.js", ok_clean)
+    assert ok_errs == [], f"Expected 0 errors on valid JS block scopes, got {ok_errs}"
+
+    full_errs = check_web_js.run_web_checks()
+    assert full_errs == [], f"Expected clean run_web_checks(), got {full_errs}"
+
+    an_src = (BASE_DIR / "web" / "js" / "analytics.js").read_text(encoding="utf-8")
+    ch_src = (BASE_DIR / "web" / "js" / "charts.js").read_text(encoding="utf-8")
+    html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
+    sw_src = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
+    app_src = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    assert "activityRuns," in an_src and "activityRuns: []" in an_src
+    assert "familyActivityBandsPlugin" in ch_src and "activityRuns = []" in ch_src
+    assert 'id="analyticsFilterButtons"' in html_src and 'data-hours="24"' in html_src and 'data-hours="48"' in html_src
+    assert 'id="familyChartTimeframeButtons"' in html_src and "Acceso (riscalda)" in html_src
+    assert "Resa Termica Totale" in html_src and "Energia elettrica inserita" in html_src
+    assert "setAnalyticsTimeframe" in app_src and "vitocal-remote-v47" in sw_src
 
 
 def main() -> int:
@@ -3480,6 +3512,7 @@ def main() -> int:
         ("62. Defrost durante carica ACS (05/12 19:55), banda Res. continua & SW update v44", test_62_v44_dhw_internal_defrost_and_rod_band_continuity),
         ("63. Hold mod<=48% sotto 20.5C & anticipo riaccensione OFF su raffreddamento (v45)", test_63_v45_low_mod_hold_until_target_and_off_restart_anticipation),
         ("64. Formula ufficiale WO1C 7209+7204 (p.51) & testi Energia famiglia (v46)", test_64_v46_wo1c_7209_7204_cutoff_formula_and_energia_copy),
+        ("65. Fix duplicate satFrac, hardening check_web_js & UX Energia v47", test_65_v47_synoptic_syntax_and_energia_ux),
     ]
     for title, fn in cases:
         _run_case(title, fn)
