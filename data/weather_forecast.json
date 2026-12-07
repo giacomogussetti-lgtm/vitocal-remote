@@ -1860,9 +1860,9 @@
     "oat_max_abs_err_c": 2.29,
     "frost_active_hours_matched": 88,
     "frost_penalty_scale": 0.84,
-    "tin_proj_samples_matched": 24,
+    "tin_proj_samples_matched": 23,
     "tin_projection_mae_c": 0.09,
-    "calibrated_utc": "2026-12-07T19:50:22.703318+00:00"
+    "calibrated_utc": "2026-12-07T19:50:48.871854+00:00"
   },
   "calibration_history": [
     {
