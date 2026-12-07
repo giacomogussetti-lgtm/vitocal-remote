@@ -6,18 +6,18 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-12-07T07:55:40.420934+00:00",
+  "last_eval_utc": "2026-12-07T08:01:31.269153+00:00",
   "last_action_utc": "2026-12-07T07:50:50.412357+00:00",
-  "last_action_reason": "🔥 Comfort Casa H24 (19.7°C → 20.5°C, ACS ON 47°C): Avvicinamento Dolce (LWT 39.0°C, Trim +4K)",
-  "indoor_slope_c_per_h": -0.025,
-  "calculated_target_lwt_c": 39.0,
+  "last_action_reason": "🔥 Comfort Casa H24 (19.8°C → 20.5°C, ACS ON 47°C): Avvicinamento Dolce (LWT 38.8°C, Trim +4K)",
+  "indoor_slope_c_per_h": -0.018,
+  "calculated_target_lwt_c": 38.8,
   "calculated_pdc_setpoint_c": 21,
   "target_pdc_setpoint_c": 21,
   "calculated_curve_shift": 3,
   "base_window_end_local": null,
   "soft_start_last_step_utc": null,
   "current_cron_interval_min": 5,
-  "defrost_detected_today": 6,
+  "defrost_detected_today": 7,
   "cycle_defrost_episodes": 0,
   "prev_phase_was_defrost": false,
   "last_defrost_ended_utc": null,
@@ -27,7 +27,7 @@
   "heating_rod_delta_s": 0,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-12-07T07:55:40.420934+00:00",
+  "last_grundfos_run_utc": "2026-12-07T08:01:31.269153+00:00",
   "last_anti_seize_utc": null,
   "bticino_allow_on_until_utc": null,
   "error_counter_d6": 0,
@@ -77,7 +77,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "07/12 08:55",
+    "evaluated_local": "07/12 09:01",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -128,10 +128,10 @@
       "is_dynamic_shifted": false
     },
     "projection_to_tomorrow": {
-      "start_tin_c": 19.7,
-      "min_tin_c": 15.83,
-      "end_tin_c": 15.83,
-      "hours_simulated": 26.1,
+      "start_tin_c": 19.8,
+      "min_tin_c": 15.95,
+      "end_tin_c": 15.95,
+      "hours_simulated": 26.0,
       "target_local": "08/12 11:00",
       "first_below_tmin_local": null,
       "first_below_safe_local": null
@@ -146,7 +146,7 @@
     "decision_trace": [
       "Finestra Oggi: 11:00–16:00 (COP netto stimato 4.69, OAT +3.1°C, RH 64%, Brina BASSO, allineata a statica).",
       "Finestra Domani: 11:00–16:00 (COP netto 4.94, OAT +4.5°C, RH 59%, Brina BASSO).",
-      "Proiezione prudenziale sicurezza fino a domani 11:00 (26.1h, UA×1.15=0.220): 19.7°C → 15.8°C (min 15.8°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
+      "Proiezione prudenziale sicurezza fino a domani 11:00 (26.0h, UA×1.15=0.220): 19.8°C → 15.9°C (min 15.9°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
     ],
     "assumptions": {
       "ua_raw_c_24h_k": 0.191,
@@ -159,11 +159,11 @@
       "min_cycle_minutes": 120,
       "arbitrage_cop_delta": 0.25,
       "oat_bias_c": -0.99,
-      "oat_raw_mae_c": 1.16,
+      "oat_raw_mae_c": 1.15,
       "oat_mae_c": 0.64,
       "oat_max_abs_err_c": 2.21,
-      "oat_samples_matched": 105,
-      "frost_penalty_scale": 0.96,
+      "oat_samples_matched": 106,
+      "frost_penalty_scale": 0.99,
       "tin_projection_mae_c": 0.09
     }
   },
@@ -174,10 +174,10 @@
   "comfort_last_trim_utc": "2026-12-07T07:20:48.653552+00:00",
   "comfort_last_curve_write_utc": "2026-12-07T07:50:50.412357+00:00",
   "comfort_last_bticino_refresh_utc": "2026-12-06T22:35:45.501042+00:00",
-  "comfort_target_lwt_c": 39.0,
+  "comfort_target_lwt_c": 38.8,
   "comfort_applied_sp_c": 21,
   "comfort_applied_shift_k": 3,
-  "comfort_last_defrost_utc": "2026-12-07T07:10:56.341535+00:00",
+  "comfort_last_defrost_utc": "2026-12-07T08:01:31.269153+00:00",
   "comfort_last_off_utc": "2026-12-06T17:50:50.108381+00:00",
   "comfort_last_shift_dir": 1,
   "comfort_solar_pause_since_utc": null,
@@ -186,17 +186,17 @@
   "comfort_v43_trim_migrated": true,
   "comfort_eta": {
     "at_target": false,
-    "hours_min": 12.2,
-    "hours_max": 15.2,
-    "progress_pct": 55,
-    "ready_min_local": "07/12 21:07",
-    "ready_max_local": "08/12 00:07",
-    "summary": "Circa 12–15 ore (07/12 21:07 – 08/12 00:07)",
+    "hours_min": 11.2,
+    "hours_max": 14.0,
+    "progress_pct": 64,
+    "ready_min_local": "07/12 20:13",
+    "ready_max_local": "07/12 23:01",
+    "summary": "Circa 11–14 ore (07/12 20:13 – 07/12 23:01)",
     "weather_used": true,
     "forecast_days_count": 7,
-    "oat_min_c": 0.6,
+    "oat_min_c": 0.9,
     "oat_max_c": 3.4,
-    "oat_avg_c": 1.8,
+    "oat_avg_c": 1.9,
     "frost_hours": 0.0,
     "daily_outlook": [
       {
@@ -221,7 +221,7 @@
         "icon": "☁️",
         "t_min_c": -2.0,
         "t_max_c": 1.9,
-        "frost_hours": 2
+        "frost_hours": 3
       },
       {
         "date": "2026-12-10",
@@ -271,27 +271,13 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-12-07",
-    "viessmann_reads": 200,
+    "viessmann_reads": 202,
     "viessmann_writes": 3,
-    "bticino_reads": 194,
+    "bticino_reads": 196,
     "bticino_writes": 0,
     "cronjob_patches": 0,
-    "github_runs": 97,
+    "github_runs": 98,
     "recent_events": [
-      {
-        "ts": "2026-12-06T07:55:41.273409+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-12-06T08:01:16.444601+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-12-06T08:05:45.564785+00:00",
         "lbl": "telemetry_poll",
@@ -2528,6 +2514,13 @@
         "vr": 2,
         "br": 2,
         "gh": 1
+      },
+      {
+        "ts": "2026-12-07T08:01:31.237208+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
       }
     ]
   },
@@ -2539,7 +2532,7 @@
     "defrost_lwt_drop_p90_k": 9.3,
     "ua_building_c_24h_per_k": 0.191,
     "recommended_target_lwt_c": 26.5,
-    "pred_autonomy_hours": 8.6,
+    "pred_autonomy_hours": 8.8,
     "updated_utc": "2026-12-01T23:09:48.798689+00:00"
   },
   "comm_status": "online",
