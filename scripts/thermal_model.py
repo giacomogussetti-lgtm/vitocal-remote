@@ -95,7 +95,7 @@ def _estimate_sample_thermal_kw(sample: dict[str, Any]) -> float:
     p_cond = float(p_raw) if p_raw is not None else 17.0
     p_factor = max(0.72, min(1.25, 0.82 + 0.18 * ((p_cond - 14.0) / 6.0)))
     fan_kw = 0.045 * (float(sample.get("primary_pump_rotation_percent") or 0) / 100.0)
-    p_el = 0.10 + 3.10 * (m / 100.0) * p_factor + fan_kw
+    p_el = max(0.25, -0.15 + 4.42 * (m / 100.0) * p_factor) + fan_kw
 
     lwt = float(sample.get("pdc_supply_temp_c") if sample.get("pdc_supply_temp_c") is not None else 25.0)
     oat = float(sample.get("external_temp_c") if sample.get("external_temp_c") is not None else 5.0)
@@ -104,7 +104,7 @@ def _estimate_sample_thermal_kw(sample: dict[str, Any]) -> float:
     t_evap = min(oat - 3.5, float(t_suc_raw) + 1.5) if t_suc_raw is not None else (oat - 6.5)
 
     carnot = (t_cond + 273.15) / max(12.0, t_cond - t_evap)
-    eta = 0.42 if m <= 55.0 else (0.41 if m <= 75.0 else 0.39)
+    eta = 0.36 if m <= 55.0 else (0.355 if m <= 75.0 else 0.35)
     cop_dyn = max(1.7, min(5.0, carnot * eta))
     return round(p_el * cop_dyn, 3)
 

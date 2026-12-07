@@ -1215,6 +1215,10 @@ function readAutopilotFormValues() {
     comfort_solar_pause_enabled: Boolean(document.getElementById("apSolarPauseEnabled")?.checked ?? true),
     comfort_solar_pause_delta_c: parseFloat(document.getElementById("apSolarPauseDeltaC")?.value || "0.5"),
     comfort_solar_gf_stop_delta_k: parseFloat(document.getElementById("apSolarGfStopDeltaK")?.value || "5.0"),
+    comfort_night_eco_enabled: Boolean(document.getElementById("apNightEcoEnabled")?.checked ?? true),
+    comfort_night_eco_delta_c: parseFloat(document.getElementById("apNightEcoDeltaC")?.value || "0.8"),
+    comfort_day_preheat_enabled: Boolean(document.getElementById("apDayPreheatEnabled")?.checked ?? true),
+    comfort_dhw_pre_evening_enabled: Boolean(document.getElementById("apDhwPreEveningEnabled")?.checked ?? true),
     legionella_enabled: Boolean(document.getElementById("apLegionellaEnabled")?.checked ?? true),
     legionella_night_hour: (() => {
       const allowed = [23, 0, 1, 2, 3];
@@ -1542,6 +1546,7 @@ function renderAutopilotUI(cfg, st) {
       apComfortBticinoForce: cfg.comfort_bticino_force_on_temp_c,
       apSolarPauseDeltaC: cfg.comfort_solar_pause_delta_c != null ? cfg.comfort_solar_pause_delta_c : 0.5,
       apSolarGfStopDeltaK: cfg.comfort_solar_gf_stop_delta_k != null ? cfg.comfort_solar_gf_stop_delta_k : 5.0,
+      apNightEcoDeltaC: cfg.comfort_night_eco_delta_c != null ? cfg.comfort_night_eco_delta_c : 0.8,
       apLegionellaNightHour: (() => {
         const allowed = [23, 0, 1, 2, 3];
         const v = cfg.legionella_night_hour != null ? Number(cfg.legionella_night_hour) : 3;
@@ -1593,6 +1598,12 @@ function renderAutopilotUI(cfg, st) {
     if (chkCf && cfg.defrost_clean_finish_enabled != null) chkCf.checked = Boolean(cfg.defrost_clean_finish_enabled);
     const chkSolarPause = document.getElementById("apSolarPauseEnabled");
     if (chkSolarPause) chkSolarPause.checked = cfg.comfort_solar_pause_enabled !== false;
+    const chkNightEco = document.getElementById("apNightEcoEnabled");
+    if (chkNightEco) chkNightEco.checked = cfg.comfort_night_eco_enabled !== false;
+    const chkDayPre = document.getElementById("apDayPreheatEnabled");
+    if (chkDayPre) chkDayPre.checked = cfg.comfort_day_preheat_enabled !== false;
+    const chkDhwPre = document.getElementById("apDhwPreEveningEnabled");
+    if (chkDhwPre) chkDhwPre.checked = cfg.comfort_dhw_pre_evening_enabled !== false;
     const chkLeg = document.getElementById("apLegionellaEnabled");
     if (chkLeg) chkLeg.checked = cfg.legionella_enabled !== false;
     updateCronQuotaPreview();
@@ -3036,6 +3047,99 @@ function buildParentLiveStats(s, compOn, gfOn) {
   ];
 }
 
+function buildLivePhaseTechDetailHtml(cfg, st, s) {
+  const esc = (v) => String(v == null ? "--" : v)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+  const num = (v, dec = 1, unit = "") => (v != null && Number.isFinite(Number(v)))
+    ? `${Number(v).toFixed(dec)}${unit}`
+    : "--";
+
+  const sp = (st && st.comfort_smart_plan) || {};
+  const enabled = Boolean(cfg && cfg.enabled);
+  const mode = enabled ? String((cfg && cfg.mode) || (st && st.active_mode_profile) || "away_antifrost") : "manual";
+  const cPh = String((st && st.comfort_phase) || "MAINTAIN");
+  const cPhMap = {
+    PREHEAT_NORMAL: "Rampa Piena (>1.6°C)",
+    APPROACH: "Avvicinamento OAT-aware",
+    MAINTAIN: "Mantenimento Continuo",
+    OVERHEAT_PAUSE: "Pausa Solare (Preserva Puffer)",
+  };
+  const regMap = {
+    night_eco: "🌙 Eco Notte pieno",
+    night_eco_mild: "🌙 Eco Notte dolce (nuvoloso)",
+    night_cold_bypass: "❄️ Bypass Gelo (target pieno)",
+    day_preheat: "☀️ Pre-carica diurna (Thermal Shift)",
+    normal: "⚖️ Standard",
+  };
+  const regKey = String(sp.regime || "normal");
+  const regLabel = regMap[regKey] || regKey;
+
+  const baseTgt = sp.base_target_c != null ? Number(sp.base_target_c) : (cfg && cfg.comfort_target_temp_c != null ? Number(cfg.comfort_target_temp_c) : null);
+  const effTgt = sp.effective_target_c != null ? Number(sp.effective_target_c) : baseTgt;
+  const offC = sp.offset_c != null ? Number(sp.offset_c) : 0;
+  const offTxt = offC !== 0 ? ` (${offC > 0 ? "+" : ""}${offC.toFixed(1)} °C)` : "";
+  const tgtCompare = (mode === "comfort_home" && baseTgt != null)
+    ? `${baseTgt.toFixed(1)} °C → ${effTgt != null ? effTgt.toFixed(1) : baseTgt.toFixed(1)} °C${offTxt}`
+    : (mode === "away_antifrost" ? `${cfg && cfg.t_min_c != null ? cfg.t_min_c : 7.5}–${cfg && cfg.t_max_c != null ? cfg.t_max_c : 8.8} °C` : "--");
+
+  const tIn = s && s.indoor_temp_bticino_c != null ? num(s.indoor_temp_bticino_c, 1, " °C") : "--";
+  const slopeH = st && st.indoor_slope_c_per_h != null
+    ? `${Number(st.indoor_slope_c_per_h) >= 0 ? "+" : ""}${Number(st.indoor_slope_c_per_h).toFixed(2)} °C/h`
+    : "--";
+
+  const tgtLwt = (st && st.comfort_target_lwt_c != null) ? st.comfort_target_lwt_c : (s && s.target_supply_temp_c);
+  const shiftVal = (s && s.heating_curve_shift != null) ? Number(s.heating_curve_shift) : (st && st.calculated_curve_shift != null ? Number(st.calculated_curve_shift) : null);
+  const trimVal = (st && st.comfort_trim_k != null) ? Number(st.comfort_trim_k) : null;
+  const silentGuard = sp.silent_trim_guard ? " · 🛡️ Silent Guard" : "";
+  const curveTxt = `${num(tgtLwt, 1, " °C")} · Shift ${shiftVal != null ? (shiftVal >= 0 ? `+${shiftVal}` : shiftVal) : "--"} · Trim ${trimVal != null ? (trimVal >= 0 ? `+${trimVal}K` : `${trimVal}K`) : "--"}${silentGuard}`;
+
+  const lwt = s && s.pdc_supply_temp_c != null ? num(s.pdc_supply_temp_c, 1, "°") : "--";
+  const ewt = s && s.pdc_return_temp_c != null ? num(s.pdc_return_temp_c, 1, "°") : "--";
+  const buf = s && s.buffer_temp_c != null ? num(s.buffer_temp_c, 1, " °C") : "--";
+  const mod = s && s.compressor_modulation_percent != null ? `${Math.round(Number(s.compressor_modulation_percent))}%` : "--";
+
+  let pwrTxt = "--";
+  if (s && typeof window.estimateSamplePower === "function") {
+    const pwr = window.estimateSamplePower(s);
+    if (pwr && Number.isFinite(pwr.pElecKw)) {
+      const copTxt = (!pwr.isDefrost && pwr.cop > 0) ? ` · COP ${pwr.cop.toFixed(2)}` : (pwr.isDefrost ? " · Defrost" : "");
+      pwrTxt = `${pwr.pElecKw.toFixed(2)} kWₑ${copTxt}`;
+    }
+  }
+
+  const oatNow = s && s.external_temp_c != null ? num(s.external_temp_c, 1, " °C") : "--";
+  const nextMaxOat = sp.next_day_max_oat_c != null ? `${Number(sp.next_day_max_oat_c).toFixed(1)} °C` : "--";
+  const nextMaxSol = sp.next_day_max_solar_wm2 != null ? `${Math.round(Number(sp.next_day_max_solar_wm2))} W/m²` : "--";
+  const nightMinOat = sp.upcoming_night_min_oat_c != null ? `${Number(sp.upcoming_night_min_oat_c).toFixed(1)} °C` : "--";
+  const wxTxt = `Ora ${oatNow} · Notte ${nightMinOat} · Domani max ${nextMaxOat} / ${nextMaxSol}`;
+
+  const dhwPre = sp.dhw_pre_evening_active || (st && st.comfort_dhw_pre_evening_active);
+  const dhwStatTxt = dhwPre
+    ? "🔥 Pre-carica pre-sera attiva (49 °C)"
+    : (cfg && cfg.comfort_dhw_enabled ? `ON ${cfg.comfort_dhw_temp_c != null ? cfg.comfort_dhw_temp_c : 47} °C (auto pre-sera ${cfg.comfort_dhw_pre_evening_enabled !== false ? "ON" : "OFF"})` : "Spenta");
+
+  const reasonStr = sp.reason || (st && st.last_action_reason) || "Nessuna nota operativa.";
+
+  return `
+    <div class="help-tech-detail-box">
+      <div class="help-tech-head">🔍 Logica Autopilota in Tempo Reale</div>
+      <div class="help-tech-grid">
+        ${mode === "comfort_home" ? `<div class="help-tech-row"><span>Fase / Strategia</span><strong>${esc(cPhMap[cPh] || cPh)} · ${esc(regLabel)}</strong></div>` : ""}
+        <div class="help-tech-row"><span>Obiettivo Casa</span><strong>${esc(tgtCompare)} (ora ${esc(tIn)}, ${esc(slopeH)})</strong></div>
+        <div class="help-tech-row"><span>Curva &amp; Trim</span><strong>${esc(curveTxt)}</strong></div>
+        <div class="help-tech-row"><span>Acqua &amp; Puffer</span><strong>Mandata ${esc(lwt)} / Rit. ${esc(ewt)} · Puffer ${esc(buf)} · Mod ${esc(mod)}</strong></div>
+        <div class="help-tech-row"><span>Assorb. Reale (Gewiss)</span><strong>${esc(pwrTxt)}</strong></div>
+        <div class="help-tech-row"><span>Meteo Predittivo</span><strong>${esc(wxTxt)}</strong></div>
+        ${mode === "comfort_home" ? `<div class="help-tech-row"><span>Acqua Calda</span><strong>${esc(dhwStatTxt)}</strong></div>` : ""}
+      </div>
+      <div class="help-tech-reason">💬 ${esc(reasonStr)}</div>
+    </div>
+  `;
+}
+
 function computeParentFriendlyLivePhase(cfg, st, s) {
   const enabled = Boolean(cfg && cfg.enabled);
   const mode = enabled ? String(cfg.mode || (st && st.active_mode_profile) || "away_antifrost") : "manual";
@@ -3058,6 +3162,9 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
     : ((st && st.comfort_target_lwt_c != null) ? Number(st.comfort_target_lwt_c) : null);
   const restartWaterTxt = tgtWater != null ? `${Math.max(20.0, tgtWater - 5.0).toFixed(1)} °C` : "~25.5 °C";
   const liveStats = buildParentLiveStats(s, compOn, gfOn);
+  const detailHtml = buildLivePhaseTechDetailHtml(cfg, st, s);
+  const smartPlan = (st && st.comfort_smart_plan) || {};
+  const dhwPreEv = Boolean(smartPlan.dhw_pre_evening_active || (st && st.comfort_dhw_pre_evening_active));
 
   if (!s || s.viessmann_ok === false || (st && st.comm_status === "offline")) {
     return {
@@ -3069,6 +3176,7 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
         impact: "La pompa di calore continua comunque a lavorare in sicurezza con l'ultimo comando salvato.",
         tip: "Controlla i grafici tra qualche minuto o usa il pulsante 🔄 in alto a destra.",
         liveStats,
+        detailHtml,
       },
     };
   }
@@ -3086,6 +3194,7 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
         impact: "Durante questo ciclo (~45–90 min) il riscaldamento dei pavimenti attende un attimo, poi riprende da solo.",
         tip: `Se preferisci scaldare subito i pavimenti e spostare la pulizia al prossimo slot notturno, premi «Rimanda a stanotte (${nightH}:00)».`,
         liveStats,
+        detailHtml,
       },
     };
   }
@@ -3100,6 +3209,7 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
         impact: "È un'operazione automatica e brevissima (5–8 minuti), dopodiché torna subito a scaldare casa.",
         tip: "Non serve fare nulla.",
         liveStats,
+        detailHtml,
       },
     };
   }
@@ -3107,54 +3217,81 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
   if (dhwCharging) {
     return {
       cls: "is-dhw",
-      shortText: `🚿 Sta scaldando l'acqua delle docce (ora ${dhwTempTxt})`,
+      shortText: dhwPreEv
+        ? `🚿 Pre-carica acqua calda pre-sera (ora ${dhwTempTxt})`
+        : `🚿 Sta scaldando l'acqua delle docce (ora ${dhwTempTxt})`,
       helpEntry: {
-        title: "🚿 Acqua Calda in preparazione",
-        what: `Il sistema sta scaldando l'acqua per le docce (attualmente a ${dhwTempTxt}).`,
-        impact: "Finché scalda l'acqua sanitaria, i pavimenti aspettano qualche minuto; appena è pronta riprende subito.",
+        title: dhwPreEv ? "🚿 Pre-carica Acqua Calda pre-sera" : "🚿 Acqua Calda in preparazione",
+        what: dhwPreEv
+          ? `Approfittiamo dell'aria ancora mite del pomeriggio per riempire il serbatoio (${dhwTempTxt} → 49 °C) prima delle docce e cucina della sera.`
+          : `Il sistema sta scaldando l'acqua per le docce (attualmente a ${dhwTempTxt}).`,
+        impact: dhwPreEv
+          ? "La sera così il motore si concentra sui consumi bassi senza sovraccaricare il contatore con forno e induzione."
+          : "Finché scalda l'acqua sanitaria, i pavimenti aspettano qualche minuto; appena è pronta riprende subito.",
         tip: "Se avete bisogno d'acqua calda subito, conviene lasciar finire il ciclo.",
         liveStats,
+        detailHtml,
       },
     };
   }
 
   if (mode === "comfort_home") {
-    const cT = cfg.comfort_target_temp_c != null ? Number(cfg.comfort_target_temp_c) : 21.0;
+    const baseCT = cfg.comfort_target_temp_c != null ? Number(cfg.comfort_target_temp_c) : 21.0;
+    const cT = smartPlan.effective_target_c != null ? Number(smartPlan.effective_target_c) : baseCT;
+    const reg = String(smartPlan.regime || "normal");
     const cPh = String((st && st.comfort_phase) || "MAINTAIN");
     if (cPh === "OVERHEAT_PAUSE") {
       const dhwTag = cfg.comfort_dhw_enabled ? "acqua calda attiva" : "riscaldamento in pausa";
       const txt = gfOn
-        ? `☀️ Pausa solare: usa calore nei pavimenti (${tInTxt} / ${cT.toFixed(1)} °C)`
-        : `☀️ Pausa solare attiva (${tInTxt} / ${cT.toFixed(1)} °C · ${dhwTag})`;
+        ? `☀️ Pausa solare: usa calore nei pavimenti (${tInTxt} / ${baseCT.toFixed(1)} °C)`
+        : `☀️ Pausa solare attiva (${tInTxt} / ${baseCT.toFixed(1)} °C · ${dhwTag})`;
       return {
         cls: "is-pause-circ",
         shortText: txt,
         helpEntry: {
           title: "☀️ Pausa Solare Attiva",
-          what: `Il sole o il tepore in casa hanno già portato la stanza a ${tInTxt} (sopra l'obiettivo ${cT.toFixed(1)} °C). Il riscaldamento si è messo in pausa.`,
+          what: `Il sole o il tepore in casa hanno già portato la stanza a ${tInTxt} (sopra l'obiettivo ${baseCT.toFixed(1)} °C). Il riscaldamento si è messo in pausa.`,
           impact: gfOn
-            ? `La pompa dei pavimenti sta distribuendo gli ultimi gradi di acqua tiepida (${waterTxt}) e poi si fermerà per risparmiare anche la corrente della pompa.`
+            ? `La pompa dei pavimenti sta distribuendo gli ultimi gradi di acqua tiepida (${waterTxt}) e si fermerà presto per conservare calore nel puffer.`
             : "Motore principale e pompa dei pavimenti sono fermi (zero sprechi). L'acqua per le docce resta attiva se spuntata.",
-          tip: "Appena la stanza scende vicino alla temperatura richiesta, ripartirà tutto in automatico.",
+          tip: "Appena la stanza o il puffer scendono sotto soglia, ripartirà tutto in automatico.",
           liveStats,
+          detailHtml,
         },
       };
     }
     if (compOn) {
       const atOrNearTarget = tInNum != null && tInNum >= cT - 0.15;
       const powerHint = modPct != null ? ` (${modPct}%)` : "";
-      const lbl = atOrNearTarget
+      let lbl = atOrNearTarget
         ? `🔥 Riscaldamento acceso${powerHint} · Mantiene ${cT.toFixed(1)} °C`
         : `🔥 Riscaldamento acceso${powerHint} · Scalda verso ${cT.toFixed(1)} °C`;
+      let whatTxt = `Casa ora è a ${tInTxt} e la pompa di calore sta lavorando con acqua ai pavimenti a ${waterTxt} per portarla e mantenerla a ${cT.toFixed(1)} °C.`;
+      let impactTxt = "La resistenza elettrica resta spenta: il motore regola la potenza dolcemente al minimo necessario per consumare poco.";
+      if (reg === "night_eco" || reg === "night_eco_mild") {
+        lbl = `🌙 Eco Notte${powerHint} · Riposo dolce ${cT.toFixed(1)} °C`;
+        whatTxt = `È notte (casa ora a ${tInTxt}): invece di spingere forte al freddo per i ${baseCT.toFixed(1)} °C, manteniamo un tepore dolce da riposo a ${cT.toFixed(1)} °C.`;
+        impactTxt = "Consumi elettrici e sbrinamenti notturni calano molto, e al mattino torna da solo a regime.";
+      } else if (reg === "day_preheat") {
+        lbl = `☀️ Pre-carica diurna${powerHint} · Accumula (${cT.toFixed(1)} °C)`;
+        whatTxt = `Con il sole e l'aria mite del pomeriggio accumuliamo dolcemente un piccolo anticipo di calore nei pavimenti (${cT.toFixed(1)} °C anziché ${baseCT.toFixed(1)} °C).`;
+        impactTxt = "La sera così la pompa lavorerà al minimo lasciando tutta la potenza libera per cucina, forno e docce.";
+      } else if (reg === "night_cold_bypass") {
+        lbl = `❄️ Notte molto fredda${powerHint} · Mantiene ${baseCT.toFixed(1)} °C`;
+        whatTxt = `Le previsioni indicano freddo intenso: il risparmio notturno si disattiva da solo per tenere casa al pieno (${baseCT.toFixed(1)} °C) senza buchi al mattino.`;
+      }
       return {
         cls: "is-heating",
         shortText: lbl,
         helpEntry: {
-          title: "🔥 Riscaldamento Casa acceso",
-          what: `Casa ora è a ${tInTxt} e la pompa di calore sta lavorando con acqua ai pavimenti a ${waterTxt} per portarla e mantenerla a ${cT.toFixed(1)} °C.`,
-          impact: "La resistenza elettrica resta spenta: il motore regola la potenza dolcemente al minimo necessario per consumare poco.",
-          tip: "I pavimenti radianti si scaldano piano ma poi conservano e rilasciano il calore per molte ore.",
+          title: (reg === "night_eco" || reg === "night_eco_mild")
+            ? "🌙 Eco Notte Attivo"
+            : (reg === "day_preheat" ? "☀️ Pre-carica Diurna nei Pavimenti" : "🔥 Riscaldamento Casa acceso"),
+          what: whatTxt,
+          impact: impactTxt,
+          tip: "I pavimenti radianti conservano il calore per molte ore: sotto trovi i dati tecnici completi in tempo reale.",
           liveStats,
+          detailHtml,
         },
       };
     }
@@ -3168,6 +3305,7 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
           impact: `Consumo elettrico quasi a zero. Ripartirà da solo quando l'acqua nei pavimenti scenderà sotto circa ${restartWaterTxt} (oppure prima se la stanza si raffredda).`,
           tip: "Queste pause durante il giorno sono volute e sane: sfruttano il calore già prodotto evitando sprechi e accensioni frequenti.",
           liveStats,
+          detailHtml,
         },
       };
     }
@@ -3180,6 +3318,7 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
         impact: "Consumo elettrico fermo al minimo mentre i pavimenti rilasciano il calore già accumulato.",
         tip: "Appena la stanza o i pavimenti si raffredderanno leggermente, ripartirà tutto in automatico.",
         liveStats,
+        detailHtml,
       },
     };
   }
@@ -3196,6 +3335,7 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
           impact: "Evita consumi costosi di notte e tiene al sicuro tubazioni e pavimento dal gelo.",
           tip: "A fine ciclo recupererà il calore residuo e tornerà a riposo.",
           liveStats,
+          detailHtml,
         },
       };
     }
@@ -3207,8 +3347,9 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
           title: "💧 Recupero calore nei pavimenti",
           what: "Il motore principale si è spento e l'acqua tiepida rimasta viene spinta nei pavimenti prima della sosta.",
           impact: "Recupera calore già prodotto senza consumare corrente.",
-          tip: "Durerà circa 20 minuti.",
+          tip: "Durerà circa 35 minuti.",
           liveStats,
+          detailHtml,
         },
       };
     }
@@ -3221,6 +3362,7 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
         impact: "Massimo risparmio mentre nessuno è in casa.",
         tip: "Quando vuoi partire per la montagna, premi «Accendi Riscaldamento» prima del viaggio.",
         liveStats,
+        detailHtml,
       },
     };
   }
@@ -3235,6 +3377,7 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
         impact: "Consumo minimo per le sole docce e rubinetti.",
         tip: "Tocca i pulsanti sotto se vuoi cambiare la temperatura dell'acqua.",
         liveStats,
+        detailHtml,
       },
     };
   }
@@ -3250,6 +3393,7 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
       impact: "Nessuna variazione automatica finché non scegli uno dei pulsanti qui sotto.",
       tip: "Usa «Accendi Riscaldamento» quando sei in casa oppure «Casa Vuota» quando vai via.",
       liveStats,
+      detailHtml,
     },
   };
 }

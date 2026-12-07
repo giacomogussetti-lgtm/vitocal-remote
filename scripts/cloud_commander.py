@@ -391,6 +391,8 @@ def _validate_autopilot_params(params: dict[str, Any], force_enable: bool = Fals
         "comfort_solar_pause_exit_delta_c": (-0.3, 1.5, float),
         "comfort_solar_pause_min_minutes": (10, 180, int),
         "comfort_solar_gf_stop_delta_k": (0.5, 8.0, float),
+        "comfort_night_eco_delta_c": (0.0, 2.0, float),
+        "comfort_day_preheat_delta_c": (0.0, 1.0, float),
         "cron_comfort_startup_minutes": (1, 15, int),
         "comfort_startup_hours": (1, 12, int),
         "cron_comfort_steady_minutes": (2, 30, int),
@@ -427,6 +429,9 @@ def _validate_autopilot_params(params: dict[str, Any], force_enable: bool = Fals
         "weather_defer_enabled",
         "comfort_dhw_enabled",
         "comfort_solar_pause_enabled",
+        "comfort_night_eco_enabled",
+        "comfort_day_preheat_enabled",
+        "comfort_dhw_pre_evening_enabled",
         "legionella_enabled",
         "defrost_clean_finish_enabled",
     ):
@@ -448,6 +453,8 @@ def _validate_autopilot_params(params: dict[str, Any], force_enable: bool = Fals
         "weather_search_end",
         "legionella_window_start_hhmm",
         "legionella_window_end_hhmm",
+        "comfort_night_eco_start",
+        "comfort_night_eco_end",
     ):
         if params.get(tkey) is not None:
             clean[tkey] = _validate_hhmm(str(params[tkey]), tkey)
@@ -1078,7 +1085,11 @@ def execute_command(
                 lwt_now = v_tel.get("pdc_supply_temp_c") if v_tel.get("pdc_supply_temp_c") is not None else last_rec.get("pdc_supply_temp_c")
                 buf_now = v_tel.get("buffer_temp_c") if v_tel.get("buffer_temp_c") is not None else last_rec.get("buffer_temp_c")
 
-                trim_k = 0 if abs(new_t - old_t) >= 0.25 else int(st.get("comfort_trim_k") or 0)
+                if abs(new_t - old_t) >= 1.5:
+                    trim_k = int(round(int(st.get("comfort_trim_k") or 0) * 0.5))
+                    st["comfort_last_trim_utc"] = None
+                else:
+                    trim_k = int(st.get("comfort_trim_k") or 0)
                 phase, sp_int, desired_lwt, desired_shift = compute_comfort_desired_shift(
                     t_in_c=t_in_f,
                     target_temp_c=new_t,

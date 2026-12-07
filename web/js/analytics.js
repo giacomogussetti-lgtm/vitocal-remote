@@ -375,8 +375,8 @@ function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25,
     const pCond = s.hot_gas_pressure_bar != null ? Number(s.hot_gas_pressure_bar) : 17.0;
     const pFac = Math.max(0.72, Math.min(1.25, 0.82 + 0.18 * ((pCond - 14.0) / 6.0)));
     const fanKw = 0.045 * ((Number(s.primary_pump_rotation_percent) || 0) / 100.0);
-    const pEl = 0.10 + 3.10 * (mod / 100.0) * pFac + fanKw + gfKw;
-    const eta = mod <= 55 ? 0.42 : (mod <= 75 ? 0.41 : 0.39);
+    const pEl = Math.max(0.25, -0.15 + 4.42 * (mod / 100.0) * pFac) + fanKw + gfKw;
+    const eta = mod <= 55 ? 0.36 : (mod <= 75 ? 0.355 : 0.35);
     const lwt = s.pdc_supply_temp_c != null ? Number(s.pdc_supply_temp_c) : 25.0;
     const tCond = (typeof window !== "undefined" && typeof window.computeR410aCondTempC === "function" && s.hot_gas_pressure_bar != null)
       ? (window.computeR410aCondTempC(pCond) ?? (lwt + 3.0))

@@ -3742,14 +3742,240 @@ def test_68_v50_oat_aware_approach_anti_defrost_and_solar_pause_buffer_preservat
     )
     assert ph_cold_exit == "MAINTAIN", f"Cold buffer 25.0 C <= LWT_eq-5.5 after 50m must exit pause, got {ph_cold_exit}"
 
-    # Verify v50 PWA cache busters & Solar Pause UI default
+    # Verify Solar Pause UI default
     html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
     sw_src = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
     cmd_src = (BASE_DIR / "web" / "js" / "commands.js").read_text(encoding="utf-8")
-    assert "vitocal-remote-v50" in sw_src and "?v=50" in sw_src
+    assert "vitocal-remote-v" in sw_src and "?v=" in sw_src
     assert "?v=49" not in sw_src and "?v=49" not in html_src
     assert 'id="apSolarGfStopDeltaK" class="form-input" min="0.5" max="8.0" step="0.5" value="5.0"' in html_src
     assert 'apSolarGfStopDeltaK")?.value || "5.0"' in cmd_src
+
+
+def test_69_v51_m1_gewiss_calibration_smart_night_day_and_live_banner(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    from storage.analytics import analyze_telemetry_period
+    from scripts import thermal_model, cloud_commander
+
+    # 1) M1 3-point Gewiss calibration check across Python & JS files
+    t_base = datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc)
+    s_pt1 = {
+        "timestamp_utc": t_base.isoformat(),
+        "viessmann_ok": True, "bticino_ok": True,
+        "compressor_active": 1, "compressor_phase": "heating",
+        "compressor_modulation_percent": 86.0, "hot_gas_pressure_bar": 22.5,
+        "primary_pump_rotation_percent": 98.0, "grundfos_pump_active": 1,
+        "pdc_supply_temp_c": 37.1, "external_temp_c": 2.3, "suction_gas_temp_c": -6.0,
+        "heating_rod_level1_s": 0, "heating_rod_level2_s": 0,
+    }
+    s_pt2 = {
+        **s_pt1,
+        "timestamp_utc": t_base.isoformat(),
+        "compressor_modulation_percent": 41.0, "hot_gas_pressure_bar": 21.7,
+        "pdc_supply_temp_c": 36.2, "external_temp_c": 4.3, "suction_gas_temp_c": 3.0,
+    }
+    a1 = analyze_telemetry_period([s_pt1, {**s_pt1, "timestamp_utc": (t_base + timedelta(hours=1)).isoformat()}], hours_requested=1.0)["consumption"]
+    a2 = analyze_telemetry_period([s_pt2, {**s_pt2, "timestamp_utc": (t_base + timedelta(hours=1)).isoformat()}], hours_requested=1.0)["consumption"]
+    assert 3.85 <= a1["avg_power_kw"] <= 4.15, f"Pt1 (86%/22.5bar) M1 mismatch: {a1['avg_power_kw']}"
+    assert 1.72 <= a2["avg_power_kw"] <= 1.98, f"Pt2 (41%/21.7bar) M1 mismatch: {a2['avg_power_kw']}"
+    assert 3.10 <= a2["avg_cop"] <= 3.70, f"Pt2 COP mismatch: {a2['avg_cop']}"
+
+    th2 = thermal_model._estimate_sample_thermal_kw(s_pt2)
+    assert 5.5 <= th2 <= 6.8, f"Pt2 thermal_model P_th mismatch (expected ~6.0-6.4 kW): {th2}"
+
+    ch_src = (BASE_DIR / "web" / "js" / "charts.js").read_text(encoding="utf-8")
+    an_src = (BASE_DIR / "web" / "js" / "analytics.js").read_text(encoding="utf-8")
+    assert "4.42" in ch_src and "0.36" in ch_src
+    assert "4.42" in an_src and "0.36" in an_src
+
+    # 2) compute_comfort_smart_target across weather regimes & any target setpoint
+    tz = _rome_tz()
+    cfg = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_target_temp_c=20.5)
+
+    def _wx_day(base_dt: datetime, day_max_c: float, day_solar: float, night_min_c: float) -> list[dict[str, Any]]:
+        out = []
+        for h_off in range(-2, 26):
+            dt_i = (base_dt + timedelta(hours=h_off)).replace(minute=0, second=0, microsecond=0)
+            is_day = 10 <= dt_i.hour <= 16
+            out.append({
+                "time_local": dt_i.strftime("%Y-%m-%dT%H:00"),
+                "temp_c": day_max_c if is_day else night_min_c,
+                "solar_wm2": day_solar if is_day else 0.0,
+            })
+        return out
+
+    t_night = datetime(2026, 12, 7, 23, 30, tzinfo=tz)
+    wx_sunny = _wx_day(t_night, day_max_c=5.5, day_solar=256.0, night_min_c=2.2)
+    sp_sun = autopilot.compute_comfort_smart_target(20.5, 2.2, t_night, cfg, wx_sunny)
+    assert sp_sun["regime"] == "night_eco" and sp_sun["effective_target_c"] == 19.7
+
+    # Parents lower target (18.5 C) -> 17.7 C; ultra-low 16.2 C clamps at 16.0 C floor
+    sp_par = autopilot.compute_comfort_smart_target(18.5, 2.2, t_night, cfg, wx_sunny)
+    assert sp_par["regime"] == "night_eco" and sp_par["effective_target_c"] == 17.7
+    sp_floor = autopilot.compute_comfort_smart_target(16.2, 2.2, t_night, cfg, wx_sunny)
+    assert sp_floor["effective_target_c"] == 16.0
+
+    # Cloudy/flat mild tomorrow (+2.0 C, 40 W/m2) -> mild -0.4 C eco
+    wx_cloud = _wx_day(t_night, day_max_c=2.0, day_solar=40.0, night_min_c=1.2)
+    sp_cld = autopilot.compute_comfort_smart_target(20.5, 1.8, t_night, cfg, wx_cloud)
+    assert sp_cld["regime"] == "night_eco_mild" and sp_cld["effective_target_c"] == 20.1
+
+    # Severe cold bypass (OAT=-3.5 C OR tomorrow max=+0.5 C) -> keeps full target 20.5 C!
+    sp_cold_now = autopilot.compute_comfort_smart_target(20.5, -3.5, t_night, cfg, wx_sunny)
+    assert sp_cold_now["regime"] == "night_cold_bypass" and sp_cold_now["effective_target_c"] == 20.5
+    wx_cold_day = _wx_day(t_night, day_max_c=0.5, day_solar=200.0, night_min_c=-2.0)
+    sp_cold_tmr = autopilot.compute_comfort_smart_target(20.5, 0.5, t_night, cfg, wx_cold_day)
+    assert sp_cold_tmr["regime"] == "night_cold_bypass" and sp_cold_tmr["effective_target_c"] == 20.5
+
+    # Missing weather -> keeps full target 20.5 C
+    sp_nowx = autopilot.compute_comfort_smart_target(20.5, 2.0, t_night, cfg, [])
+    assert sp_nowx["regime"] == "normal" and sp_nowx["effective_target_c"] == 20.5
+
+    # Sunny afternoon Day Preheat (+0.3 C thermal shift before colder night)
+    t_aft = datetime(2026, 12, 8, 14, 0, tzinfo=tz)
+    wx_aft = _wx_day(t_aft, day_max_c=4.5, day_solar=250.0, night_min_c=0.5)
+    sp_aft = autopilot.compute_comfort_smart_target(20.5, 4.5, t_aft, cfg, wx_aft)
+    assert sp_aft["regime"] == "day_preheat" and sp_aft["effective_target_c"] == 20.8
+
+    # 3) OVERHEAT_PAUSE never falsely triggers at 22:35 on Night Eco entry (20.5 -> 19.7 while room 20.4)
+    ph_eco, _, _, _ = autopilot.compute_comfort_desired_shift(
+        t_in_c=20.4, target_temp_c=19.7, oat_c=2.2, cfg=cfg, overheat_ref_target_c=20.5
+    )
+    assert ph_eco != "OVERHEAT_PAUSE", f"Night Eco entry must NEVER trigger false OVERHEAT_PAUSE, got {ph_eco}"
+
+    # 4) Silent Auto-Trim Guard: blocked at 02:30 when Mod=62% >= 58%, allowed when Mod=45% < 58%
+    t_sil_utc = datetime(2026, 12, 8, 2, 30, tzinfo=tz).astimezone(timezone.utc)
+    autopilot.save_config(cfg)
+    base_st_trim = {
+        **autopilot.DEFAULT_STATE,
+        "state": "COMFORT_ACTIVE", "active_mode_profile": "comfort_home",
+        "comfort_started_utc": (t_sil_utc - timedelta(hours=10)).isoformat(),
+        "comfort_phase": "APPROACH", "comfort_trim_k": 1,
+        "comfort_last_trim_utc": (t_sil_utc - timedelta(hours=4)).isoformat(),
+        "comfort_last_bticino_refresh_utc": t_sil_utc.isoformat(),
+        "comfort_schedule_24h_applied": True, "comfort_v43_trim_migrated": True,
+        "comfort_target_lwt_c": 36.0,
+    }
+    hist_cool = [
+        {**_sample(t_sil_utc - timedelta(minutes=60), t_in=19.4, oat=1.0, buf=35.0), "compressor_active": 1},
+        {**_sample(t_sil_utc - timedelta(minutes=15), t_in=19.3, oat=1.0, buf=35.0), "compressor_active": 1},
+    ]
+    s_sil_cap = {
+        **_sample(t_sil_utc, t_in=19.3, oat=1.0, buf=35.0),
+        "compressor_active": 1, "compressor_modulation_percent": 62.0, "compressor_phase": "heating",
+        "active_mode": "dhwAndHeating", "indoor_setpoint_bticino_c": 26.0, "grundfos_pump_active": 1,
+        "normal_setpoint_c": 20, "reduced_setpoint_c": 20, "dhw_setpoint_c": 47, "heating_curve_shift": 0,
+    }
+    autopilot.save_state(dict(base_st_trim))
+    with patch.object(autopilot, "_load_recent_samples", return_value=hist_cool):
+        r_cap = autopilot.run_autopilot_tick(
+            s_sil_cap, dry_run=True, now_utc_override=t_sil_utc, weather_cache_file=wx_file
+        )
+    # With no weather cache in isolated test, eff_target=20.5 -> 19.3 <= 20.2, blocked strictly by mod=62% >= 58%!
+    assert r_cap["comfort_trim_k"] == 1 and r_cap["comfort_smart_plan"]["silent_trim_guard"] is True
+
+    autopilot.save_state(dict(base_st_trim))
+    with patch.object(autopilot, "_load_recent_samples", return_value=hist_cool):
+        r_uncap = autopilot.run_autopilot_tick(
+            {**s_sil_cap, "compressor_modulation_percent": 45.0},
+            dry_run=True, now_utc_override=t_sil_utc, weather_cache_file=wx_file,
+        )
+    assert r_uncap["comfort_trim_k"] == 2 and r_uncap["comfort_smart_plan"]["silent_trim_guard"] is False
+
+    # 5) Pre-Evening DHW top-up (15:30, OAT=3.5 C, DHW=44.0 <= 44.5): raises dhw_setpoint to 49 C (NO oneTimeCharge!), resets at 47.6 C
+    t_dhw1 = datetime(2026, 12, 8, 15, 30, tzinfo=tz).astimezone(timezone.utc)
+    dhw_writes: list[int] = []
+    otc_calls_v51: list[bool] = []
+
+    class DummyBT:
+        def set_thermostat_setpoint(self, **kw): return True, "OK"
+
+    class DummyVi:
+        def connect(self): return None
+        def set_dhw_temperature(self, v): dhw_writes.append(int(v)); return True, "OK"
+        def set_dhw_onetime_charge(self, b): otc_calls_v51.append(bool(b)); return True, "OK"
+        def set_heating_curve(self, **kw): return True, "OK"
+        def set_normal_temperature(self, v): return True, "OK"
+        def set_reduced_temperature(self, v): return True, "OK"
+        def set_mode(self, m): return True, "OK"
+        def set_heating_schedule_simple(self, **kw): return True, "OK"
+
+    cfg_dhw = dict(cfg, comfort_dhw_enabled=True, comfort_dhw_temp_c=47, comfort_dhw_pre_evening_enabled=True)
+    autopilot.save_config(cfg_dhw)
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE, "state": "COMFORT_ACTIVE", "active_mode_profile": "comfort_home",
+        "comfort_started_utc": (t_dhw1 - timedelta(hours=12)).isoformat(),
+        "comfort_phase": "MAINTAIN", "comfort_schedule_24h_applied": True,
+        "comfort_last_bticino_refresh_utc": t_dhw1.isoformat(),
+        "comfort_last_curve_write_utc": (t_dhw1 - timedelta(hours=1)).isoformat(),
+    })
+    s_dhw_pre = {
+        **_sample(t_dhw1, t_in=20.4, oat=3.5, buf=34.0),
+        "dhw_storage_temp_c": 44.0, "dhw_setpoint_c": 47,
+        "compressor_active": 1, "compressor_phase": "heating", "active_mode": "dhwAndHeating",
+        "indoor_setpoint_bticino_c": 26.0, "grundfos_pump_active": 1,
+        "normal_setpoint_c": 21, "reduced_setpoint_c": 21, "heating_curve_shift": 0,
+    }
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        r_dhw1 = autopilot.run_autopilot_tick(s_dhw_pre, dry_run=False, now_utc_override=t_dhw1, weather_cache_file=wx_file)
+    assert dhw_writes == [49] and otc_calls_v51 == [], f"Expected DHW pre-evening 49C without oneTimeCharge, got {dhw_writes} {otc_calls_v51}"
+    assert r_dhw1["comfort_dhw_pre_evening_active"] is True
+
+    dhw_writes.clear()
+    t_dhw2 = t_dhw1 + timedelta(minutes=25)
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        r_dhw2 = autopilot.run_autopilot_tick(
+            {**s_dhw_pre, "timestamp_utc": t_dhw2.isoformat(), "dhw_storage_temp_c": 47.6, "dhw_setpoint_c": 49},
+            dry_run=False, now_utc_override=t_dhw2, weather_cache_file=wx_file,
+        )
+    assert dhw_writes == [47] and r_dhw2["comfort_dhw_pre_evening_active"] is False
+
+    # 6) cloud_commander validates v51 keys & halves trim_k when target changes >= 1.5 C
+    clean = cloud_commander._validate_autopilot_params({
+        "comfort_night_eco_enabled": True,
+        "comfort_night_eco_delta_c": 0.9,
+        "comfort_day_preheat_enabled": True,
+        "comfort_day_preheat_delta_c": 0.4,
+        "comfort_dhw_pre_evening_enabled": True,
+        "comfort_night_eco_start": "22:30",
+        "comfort_night_eco_end": "06:30",
+    })
+    assert clean["comfort_night_eco_delta_c"] == 0.9 and clean["comfort_day_preheat_delta_c"] == 0.4
+
+    autopilot.save_config(dict(cfg_dhw, comfort_target_temp_c=20.5))
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE, "state": "COMFORT_ACTIVE", "active_mode_profile": "comfort_home",
+        "comfort_trim_k": 4,
+    })
+    class DummyBTCmd(DummyBT):
+        def get_status(self): return {"indoor_temp_c": 19.5}
+
+    class DummyViCmd(DummyVi):
+        def get_telemetry(self): return {"outside_temp_c": 3.0, "pdc_supply_temp_c": 34.0, "buffer_temp_c": 33.0}
+
+    with patch.object(cloud_commander, "ViessmannConnector", return_value=DummyViCmd()), \
+         patch.object(cloud_commander, "BTicinoConnector", return_value=DummyBTCmd()), \
+         patch.object(cloud_commander, "log_sample", return_value=True), \
+         patch.object(cloud_commander.time, "sleep", return_value=None):
+        res_upd = cloud_commander.execute_command(
+            "autopilot_update_comfort_targets", {"comfort_target_temp_c": 18.5}, write_receipt_file=False
+        )
+    assert res_upd["success"] is True and autopilot.load_state()["comfort_trim_k"] == 2
+
+    # 7) PWA v51 live phase detail modal + controls + cache busters
+    html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
+    sw_src = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
+    cmd_src = (BASE_DIR / "web" / "js" / "commands.js").read_text(encoding="utf-8")
+    help_src = (BASE_DIR / "web" / "js" / "help.js").read_text(encoding="utf-8")
+    css_src = (BASE_DIR / "web" / "css" / "styles.css").read_text(encoding="utf-8")
+    assert "function buildLivePhaseTechDetailHtml(" in cmd_src and "detailHtml" in cmd_src
+    assert "entry.detailHtml" in help_src and ".help-tech-detail-box" in css_src
+    assert 'id="apNightEcoDeltaC"' in html_src and 'id="apDayPreheatEnabled"' in html_src and 'id="apDhwPreEveningEnabled"' in html_src
+    assert "vitocal-remote-v51" in sw_src and "?v=51" in sw_src
+    assert "?v=50" not in sw_src and "?v=50" not in html_src
 
 
 def main() -> int:
@@ -3825,6 +4051,7 @@ def main() -> int:
         ("66. Antilegionella v48 solo notte Silent+L1 (22:20-05:50), 2a notte inverno, cutoff 05:40 & NIST", test_66_v48_night_only_legionella_all_edge_cases),
         ("67. Avviso prossimo Antilegionella auto nei box ACS Casa & Estate (v49)", test_67_v49_acs_box_next_legionella_notice),
         ("68. APPROACH OAT-aware anti-defrost & Pausa Solare preserva-puffer (v50)", test_68_v50_oat_aware_approach_anti_defrost_and_solar_pause_buffer_preservation),
+        ("69. Calibrazione M1 3-pt Gewiss, Eco Notte, Pre-carica & Modale Live (v51)", test_69_v51_m1_gewiss_calibration_smart_night_day_and_live_banner),
     ]
     for title, fn in cases:
         _run_case(title, fn)

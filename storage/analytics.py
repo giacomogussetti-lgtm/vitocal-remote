@@ -311,7 +311,7 @@ def analyze_telemetry_period(
         p_cond = float(ref.get("hot_gas_pressure_bar") or 17.0)
         p_factor = max(0.72, min(1.25, 0.82 + 0.18 * ((p_cond - 14.0) / 6.0)))
         fan_kw = 0.045 * (float(ref.get("primary_pump_rotation_percent") or 0) / 100.0)
-        p_el = 0.10 + 3.10 * (mod / 100.0) * p_factor + fan_kw + gf_kw
+        p_el = max(0.25, -0.15 + 4.42 * (mod / 100.0) * p_factor) + fan_kw + gf_kw
         lwt = float(ref.get("pdc_supply_temp_c") or 25.0)
         oat = float(ref.get("external_temp_c") if ref.get("external_temp_c") is not None else 5.0)
         t_suc_raw = ref.get("suction_gas_temp_c")
@@ -319,7 +319,7 @@ def analyze_telemetry_period(
         t_cond = (r410a_cond_temp_c(float(p_raw)) if p_raw is not None else None) or (lwt + 3.0)
         t_evap = min(oat - 3.5, float(t_suc_raw) + 1.5) if t_suc_raw is not None else (oat - 6.5)
         carnot = (t_cond + 273.15) / max(12.0, t_cond - t_evap)
-        eta = 0.42 if mod <= 55 else (0.41 if mod <= 75 else 0.39)
+        eta = 0.36 if mod <= 55 else (0.355 if mod <= 75 else 0.35)
         dyn_cop = max(1.7, min(5.0, carnot * eta))
         integ_elec_kwh += p_el * dt_h
         integ_thermal_kwh += ((p_el - gf_kw) * dyn_cop) * dt_h

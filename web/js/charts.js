@@ -155,7 +155,7 @@ function estimateSamplePower(sample, prevSample = null) {
   const pCond = sample.hot_gas_pressure_bar != null ? Number(sample.hot_gas_pressure_bar) : 17.0;
   const pressFactor = clamp(0.82 + 0.18 * ((pCond - 14.0) / 6.0), 0.72, 1.25);
   const fanKw = 0.045 * ((Number(sample.primary_pump_rotation_percent) || 0) / 100.0);
-  const hpElecKw = 0.10 + 3.10 * (mod / 100.0) * pressFactor + fanKw + gfKw;
+  const hpElecKw = Math.max(0.25, -0.15 + 4.42 * (mod / 100.0) * pressFactor) + fanKw + gfKw;
 
   // Dynamic EN 14511 / R410A Carnot-calibrated COP from real condensing/evaporating temperatures
   const lwt = sample.pdc_supply_temp_c != null ? Number(sample.pdc_supply_temp_c) : 25.0;
@@ -168,8 +168,8 @@ function estimateSamplePower(sample, prevSample = null) {
     : (oat - 6.5);
   const liftK = Math.max(12.0, tCondC - tEvapC);
   const carnotCop = (tCondC + 273.15) / liftK;
-  // Calibrated Second-Law efficiency consistent with constant-flow hydraulic dT across 38..88% load
-  const partLoadEff = mod <= 55 ? 0.42 : (mod <= 75 ? 0.41 : 0.39);
+  // Calibrated Second-Law efficiency consistent with 3-point Gewiss GWD6916 readings (41%..86%)
+  const partLoadEff = mod <= 55 ? 0.36 : (mod <= 75 ? 0.355 : 0.35);
   const dynCop = clamp(carnotCop * partLoadEff, 1.7, 5.0);
   const hpThermalKw = (hpElecKw - gfKw) * dynCop;
   const pElecKw = hpElecKw + rodKw;

@@ -347,8 +347,13 @@ function showCustomHelpModal(entry) {
   if (impactEl) impactEl.textContent = entry.impact || "";
   if (tipEl) tipEl.textContent = entry.tip || "";
   if (dynEl) {
-    dynEl.style.display = "none";
-    dynEl.innerHTML = "";
+    if (entry.detailHtml) {
+      dynEl.innerHTML = String(entry.detailHtml);
+      dynEl.style.display = "block";
+    } else {
+      dynEl.style.display = "none";
+      dynEl.innerHTML = "";
+    }
   }
   modal.classList.add("open");
   modal.setAttribute("aria-hidden", "false");
