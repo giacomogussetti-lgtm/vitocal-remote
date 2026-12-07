@@ -3974,8 +3974,29 @@ def test_69_v51_m1_gewiss_calibration_smart_night_day_and_live_banner(cfg_file: 
     assert "function buildLivePhaseTechDetailHtml(" in cmd_src and "detailHtml" in cmd_src
     assert "entry.detailHtml" in help_src and ".help-tech-detail-box" in css_src
     assert 'id="apNightEcoDeltaC"' in html_src and 'id="apDayPreheatEnabled"' in html_src and 'id="apDhwPreEveningEnabled"' in html_src
-    assert "vitocal-remote-v51" in sw_src and "?v=51" in sw_src
-    assert "?v=50" not in sw_src and "?v=50" not in html_src
+    assert "CACHE_NAME = 'vitocal-remote-v" in sw_src and "js/app.js?v=" in sw_src
+
+
+def test_70_v52_version_badge_force_reload_and_single_glitch_banner(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    app_src = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
+    sw_src = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
+    css_src = (BASE_DIR / "web" / "css" / "styles.css").read_text(encoding="utf-8")
+
+    assert 'const APP_VERSION = "v52"' in app_src
+    assert "function forcePwaHardRefresh(" in app_src
+    assert "singleViessGlitch" in app_src
+    assert "is-soft-warn" in app_src
+
+    assert 'id="appVersionBadge"' in html_src
+    assert 'id="settingsAppVersionBadge"' in html_src
+    assert 'id="btnForcePwaReload"' in html_src
+    assert ".brand-version-pill" in css_src
+    assert ".settings-version-row" in css_src
+    assert ".comm-offline-banner.is-soft-warn" in css_src
+
+    assert "vitocal-remote-v52" in sw_src and "?v=52" in sw_src and "?v=52" in html_src
+    assert "?v=51" not in sw_src and "?v=51" not in html_src
 
 
 def main() -> int:
@@ -4052,6 +4073,7 @@ def main() -> int:
         ("67. Avviso prossimo Antilegionella auto nei box ACS Casa & Estate (v49)", test_67_v49_acs_box_next_legionella_notice),
         ("68. APPROACH OAT-aware anti-defrost & Pausa Solare preserva-puffer (v50)", test_68_v50_oat_aware_approach_anti_defrost_and_solar_pause_buffer_preservation),
         ("69. Calibrazione M1 3-pt Gewiss, Eco Notte, Pre-carica & Modale Live (v51)", test_69_v51_m1_gewiss_calibration_smart_night_day_and_live_banner),
+        ("70. Badge versione app, forza aggiornamento PWA & soft-warn glitch ViCare (v52)", test_70_v52_version_badge_force_reload_and_single_glitch_banner),
     ]
     for title, fn in cases:
         _run_case(title, fn)

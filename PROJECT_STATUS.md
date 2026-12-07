@@ -1,6 +1,6 @@
 # REGISTRO STATO DI PROGETTO E CHANGELOG
 **Progetto**: Gestionale Unificato Viessmann Vitocal 111-S + BTicino Smarther (Abitazione Climatica Montana - Zona E)  
-**Ultimo aggiornamento**: 06 Dicembre 2026  
+**Ultimo aggiornamento**: 07 Dicembre 2026  
 **Autore / Assistente**: Antigravity AI & Giacomo  
 
 ---
@@ -515,3 +515,8 @@
   * **`Silent Auto-Trim Guard`**: in `22:00–06:00` se `Mod ≥ 58%` blocca l'aumento `trim_k +1`, permettendolo comunque se il compressore ha margine (`< 58%`) e rispettando `max(base, eff)` per `OVERHEAT_PAUSE` e `trim_k -1`.
   * **`Pre-carica Diurna` (`12:30–16:30`) & `ACS Pre-Sera` (`15:00–16:30`)**: `+0.3 °C` nel massetto quando il pomeriggio è mite/soleggiato prima di una notte più fredda (`≥ 2 K`), e rabbocco ACS solo compressore (`+2 °C` ≤ `50 °C` se `DHW ≤ target − 2.5 °C` e `OAT ≥ 2 °C`) prima di cena/docce per lasciare libero il contatore `6.5 kW`.
 - **PWA `vitocal-remote-v51` & Test (`69/69` PASS)**: tap su `#homeLivePhaseCard` apre descrizione genitori + pannello tecnico live (`buildLivePhaseTechDetailHtml` in `web/js/commands.js`, `detailHtml` in `web/js/help.js`), nuovi controlli in `Comandi` (`web/index.html`, `web/css/styles.css`, `web/sw.js`), `test_69` in `scripts/test_autopilot_weather.py`, `check_web_js.py` + `security_check.py` 100% PASS.
+
+### T. Completato (`07/12/2026` sera, `vitocal-remote-v52`) — Badge Versione App, Forza Aggiornamento PWA & Soft-Warning Micro-Glitch ViCare
+- **Badge Versione & Forza Aggiornamento (`web/index.html`, `web/js/app.js`, `web/css/styles.css`, `web/sw.js`)**: introdotta costante `APP_VERSION = "v52"`, pillola sempre visibile in header (`#appVersionBadge`, mantenuta visibile anche sotto `420 px`) e riga dedicata in `⚙️ Sync, Token & Quote API` (`#settingsAppVersionBadge` + bottone `#btnForcePwaReload` → `forcePwaHardRefresh()` che aggiorna il SW, svuota le cache e ricarica saltando lo splash); Service Worker aggiornato a **`vitocal-remote-v52`**.
+- **Anti-Falso-Allarme Singolo Micro-Glitch ViCare (`updateConnectionHealthUI`)**: se un singolo campione isolato ha `viessmann_ok = false` mentre il campione precedente era sano (`bticino_ok = true`, nessuna latenza stale né `comm_status = "offline"`), il dot resta verde e appare l'avviso ambra `⚠️ Micro-ritardo Cloud ViCare` (`.comm-offline-banner.is-soft-warn`) anziché il banner rosso offline (confermato sul caso reale `18:21:23 CET`, ripristinato automaticamente al poll delle `18:25:55`).
+- **Verifiche (`70/70` PASS)**: aggiunto `test_70` in `scripts/test_autopilot_weather.py`; `check_web_js.py`, `test_autopilot_weather.py` (`70/70`) e `security_check.py` (`0` finding) superati al 100%.

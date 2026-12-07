@@ -3,6 +3,9 @@
  * Manages GitHub Sync, Direct API requests, PWA lifecycle, and UI navigation.
  */
 
+const APP_VERSION = "v52";
+window.APP_VERSION = APP_VERSION;
+
 const APP_CONFIG = {
   defaultRepo: "giacomogussetti-lgtm/vitocal-remote",
   pollIntervalSec: 120, // Check for new GitHub data every 2 minutes
@@ -25,6 +28,7 @@ const state = {
 document.addEventListener("DOMContentLoaded", () => {
   initBootSplash();
   initPWA();
+  initAppVersionUI();
   initNavigation();
   initSettingsForm();
   initActionButtons();
@@ -112,6 +116,44 @@ function checkPwaSwUpdate() {
       .catch(() => {});
   }
 }
+
+function initAppVersionUI() {
+  const headerBadge = document.getElementById("appVersionBadge");
+  if (headerBadge) {
+    headerBadge.textContent = APP_VERSION;
+    headerBadge.title = `Versione app installata (${APP_VERSION})`;
+  }
+  const settingsBadge = document.getElementById("settingsAppVersionBadge");
+  if (settingsBadge) {
+    settingsBadge.textContent = APP_VERSION;
+  }
+  const forceBtn = document.getElementById("btnForcePwaReload");
+  if (forceBtn && forceBtn.dataset.bound !== "1") {
+    forceBtn.dataset.bound = "1";
+    forceBtn.addEventListener("click", () => {
+      forcePwaHardRefresh();
+    });
+  }
+}
+
+async function forcePwaHardRefresh() {
+  if (typeof showToast === "function") {
+    showToast("🔄 Controllo e ricarica versione app...", "info");
+  }
+  try {
+    if ("serviceWorker" in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map(reg => reg.update().catch(() => {})));
+    }
+    if (typeof caches !== "undefined" && caches && typeof caches.keys === "function") {
+      const keys = await caches.keys();
+      await Promise.all(keys.map(k => caches.delete(k).catch(() => {})));
+    }
+  } catch (e) {}
+  try { sessionStorage.setItem("vitocal_skip_boot", "1"); } catch (e) {}
+  window.location.reload();
+}
+window.forcePwaHardRefresh = forcePwaHardRefresh;
 
 // Navigation between tabs
 function initNavigation() {
@@ -899,19 +941,56 @@ function updateConnectionHealthUI(s) {
   const viessOff = s.viessmann_ok === false || String(s.compressor_phase || "").toLowerCase() === "unreachable" || (apSt && apSt.comm_status === "offline");
   const bticinoOff = s.bticino_ok === false;
   const isStaleAge = ageMin !== null && ageMin > staleThresholdMin;
+
+  let singleViessGlitch = false;
+  if (
+    viessOff &&
+    !bticinoOff &&
+    !isStaleAge &&
+    !latestFrozen &&
+    !(apSt && apSt.comm_status === "offline") &&
+    Array.isArray(state.samples) &&
+    state.samples.length >= 2
+  ) {
+    const prevSample = state.samples[state.samples.length - 2];
+    if (
+      prevSample &&
+      prevSample.viessmann_ok !== false &&
+      String(prevSample.compressor_phase || "").toLowerCase() !== "unreachable"
+    ) {
+      singleViessGlitch = true;
+    }
+  }
+
   const isOffline = viessOff || latestFrozen || isStaleAge || bticinoOff;
 
   if (dot && !state.isSyncing) {
-    dot.className = `status-dot ${isOffline ? "offline" : "active"}`;
+    dot.className = `status-dot ${(isOffline && !singleViessGlitch) ? "offline" : "active"}`;
   }
 
   if (!banner) return;
   if (!isOffline) {
+    banner.classList.remove("is-soft-warn");
     banner.style.display = "none";
     banner.textContent = "";
     return;
   }
 
+  if (singleViessGlitch) {
+    let hhmm = "--:--";
+    if (s.timestamp_utc) {
+      const d = new Date(s.timestamp_utc);
+      if (!isNaN(d.getTime())) {
+        hhmm = d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+      }
+    }
+    banner.classList.add("is-soft-warn");
+    banner.style.display = "flex";
+    banner.innerHTML = `<span>⚠️ <strong>Micro-ritardo Cloud ViCare:</strong> singolo prelievo saltato (${hhmm}) — impianto normalmente operativo, verifica automatica al prossimo ciclo (5 min).</span>`;
+    return;
+  }
+
+  banner.classList.remove("is-soft-warn");
   const reasons = [];
   if (viessOff) reasons.push("Viessmann ViCare non raggiungibile (possibile calo router/uplink)");
   if (bticinoOff) reasons.push("Termostato BTicino non raggiungibile");
