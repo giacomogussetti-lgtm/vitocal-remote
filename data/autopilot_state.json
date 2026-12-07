@@ -6,9 +6,9 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-12-07T17:15:52.815309+00:00",
+  "last_eval_utc": "2026-12-07T17:21:23.551214+00:00",
   "last_action_utc": "2026-12-07T16:55:44.495874+00:00",
-  "last_action_reason": "🔥 Comfort Casa H24 (20.1°C → 20.5°C, ACS ON 47°C): Avvicinamento Dolce (LWT 36.5°C, Trim +4K)",
+  "last_action_reason": "📡 Comunicazione impianto assente (offline/gateway fermo): mantengo stato hardware sicuro senza inviare comandi.",
   "indoor_slope_c_per_h": -0.123,
   "calculated_target_lwt_c": 36.5,
   "calculated_pdc_setpoint_c": 21,
@@ -184,6 +184,9 @@
   "comfort_solar_gf_paused": false,
   "comfort_solar_gf_reopened_utc": null,
   "comfort_v43_trim_migrated": true,
+  "comfort_smart_plan": null,
+  "comfort_dhw_pre_evening_active": false,
+  "comfort_dhw_pre_evening_date": null,
   "comfort_eta": {
     "at_target": false,
     "hours_min": 6.5,
@@ -271,27 +274,13 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-12-07",
-    "viessmann_reads": 442,
+    "viessmann_reads": 444,
     "viessmann_writes": 7,
-    "bticino_reads": 429,
+    "bticino_reads": 431,
     "bticino_writes": 1,
     "cronjob_patches": 0,
-    "github_runs": 214,
+    "github_runs": 215,
     "recent_events": [
-      {
-        "ts": "2026-12-06T17:15:56.153563+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-12-06T17:20:49.931759+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-12-06T17:25:40.765368+00:00",
         "lbl": "telemetry_poll",
@@ -2527,6 +2516,13 @@
         "vr": 2,
         "br": 2,
         "gh": 1
+      },
+      {
+        "ts": "2026-12-07T17:21:23.540117+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
       }
     ]
   },
@@ -2541,6 +2537,6 @@
     "pred_autonomy_hours": 9.2,
     "updated_utc": "2026-12-01T23:09:48.798689+00:00"
   },
-  "comm_status": "online",
+  "comm_status": "offline",
   "comfort_schedule_24h_applied": true
 }
