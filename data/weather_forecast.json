@@ -1860,9 +1860,9 @@
     "oat_max_abs_err_c": 2.29,
     "frost_active_hours_matched": 86,
     "frost_penalty_scale": 0.85,
-    "tin_proj_samples_matched": 22,
+    "tin_proj_samples_matched": 21,
     "tin_projection_mae_c": 0.09,
-    "calibrated_utc": "2026-12-07T17:51:57.732106+00:00"
+    "calibrated_utc": "2026-12-07T17:52:15.011766+00:00"
   },
   "calibration_history": [
     {
@@ -4420,7 +4420,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "07/12 18:51",
+    "evaluated_local": "07/12 18:52",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
