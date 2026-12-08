@@ -1214,7 +1214,7 @@ function readAutopilotFormValues() {
     comfort_bticino_force_on_temp_c: parseFloat(document.getElementById("apComfortBticinoForce")?.value || "26.0"),
     comfort_solar_pause_enabled: Boolean(document.getElementById("apSolarPauseEnabled")?.checked ?? true),
     comfort_solar_pause_delta_c: parseFloat(document.getElementById("apSolarPauseDeltaC")?.value || "0.5"),
-    comfort_solar_gf_stop_delta_k: parseFloat(document.getElementById("apSolarGfStopDeltaK")?.value || "5.0"),
+    comfort_solar_gf_stop_delta_k: parseFloat(document.getElementById("apSolarGfStopDeltaK")?.value || "8.5"),
     comfort_night_eco_enabled: Boolean(document.getElementById("apNightEcoEnabled")?.checked ?? true),
     comfort_night_eco_delta_c: parseFloat(document.getElementById("apNightEcoDeltaC")?.value || "0.8"),
     comfort_day_preheat_enabled: Boolean(document.getElementById("apDayPreheatEnabled")?.checked ?? true),
@@ -1545,7 +1545,7 @@ function renderAutopilotUI(cfg, st) {
       apComfortTrimCooldown: cfg.comfort_trim_cooldown_minutes,
       apComfortBticinoForce: cfg.comfort_bticino_force_on_temp_c,
       apSolarPauseDeltaC: cfg.comfort_solar_pause_delta_c != null ? cfg.comfort_solar_pause_delta_c : 0.5,
-      apSolarGfStopDeltaK: cfg.comfort_solar_gf_stop_delta_k != null ? cfg.comfort_solar_gf_stop_delta_k : 5.0,
+      apSolarGfStopDeltaK: cfg.comfort_solar_gf_stop_delta_k != null ? cfg.comfort_solar_gf_stop_delta_k : 8.5,
       apNightEcoDeltaC: cfg.comfort_night_eco_delta_c != null ? cfg.comfort_night_eco_delta_c : 0.8,
       apLegionellaNightHour: (() => {
         const allowed = [23, 0, 1, 2, 3];
@@ -3070,6 +3070,7 @@ function buildLivePhaseTechDetailHtml(cfg, st, s) {
   const regMap = {
     night_eco: "🌙 Eco Notte pieno",
     night_eco_mild: "🌙 Eco Notte dolce (nuvoloso)",
+    night_eco_wakeup: "🌅 Risveglio dolce (uscita Eco Notte)",
     night_cold_bypass: "❄️ Bypass Gelo (target pieno)",
     day_preheat: "☀️ Pre-carica diurna (Thermal Shift)",
     normal: "⚖️ Standard",
@@ -3086,8 +3087,9 @@ function buildLivePhaseTechDetailHtml(cfg, st, s) {
     : (mode === "away_antifrost" ? `${cfg && cfg.t_min_c != null ? cfg.t_min_c : 7.5}–${cfg && cfg.t_max_c != null ? cfg.t_max_c : 8.8} °C` : "--");
 
   const tIn = s && s.indoor_temp_bticino_c != null ? num(s.indoor_temp_bticino_c, 1, " °C") : "--";
-  const slopeH = st && st.indoor_slope_c_per_h != null
-    ? `${Number(st.indoor_slope_c_per_h) >= 0 ? "+" : ""}${Number(st.indoor_slope_c_per_h).toFixed(2)} °C/h`
+  const slopeFastVal = sp.slope_fast_c_per_h != null ? Number(sp.slope_fast_c_per_h) : (st && st.indoor_slope_c_per_h != null ? Number(st.indoor_slope_c_per_h) : null);
+  const slopeH = slopeFastVal != null
+    ? `${slopeFastVal >= 0 ? "+" : ""}${slopeFastVal.toFixed(2)} °C/h`
     : "--";
 
   const tgtLwt = (st && st.comfort_target_lwt_c != null) ? st.comfort_target_lwt_c : (s && s.target_supply_temp_c);
@@ -3111,10 +3113,15 @@ function buildLivePhaseTechDetailHtml(cfg, st, s) {
   }
 
   const oatNow = s && s.external_temp_c != null ? num(s.external_temp_c, 1, " °C") : "--";
+  const next2hOat = sp.next_2h_oat_c != null ? `${Number(sp.next_2h_oat_c).toFixed(1)} °C` : "--";
   const nextMaxOat = sp.next_day_max_oat_c != null ? `${Number(sp.next_day_max_oat_c).toFixed(1)} °C` : "--";
   const nextMaxSol = sp.next_day_max_solar_wm2 != null ? `${Math.round(Number(sp.next_day_max_solar_wm2))} W/m²` : "--";
   const nightMinOat = sp.upcoming_night_min_oat_c != null ? `${Number(sp.upcoming_night_min_oat_c).toFixed(1)} °C` : "--";
-  const wxTxt = `Ora ${oatNow} · Notte ${nightMinOat} · Domani max ${nextMaxOat} / ${nextMaxSol}`;
+  const wxTxt = `Ora ${oatNow} · +2h ${next2hOat} · Notte ${nightMinOat} · Domani max ${nextMaxOat} / ${nextMaxSol}`;
+  const showPausePred = (mode === "comfort_home" && cPh === "OVERHEAT_PAUSE" && sp.pause_t_proj_c != null);
+  const pausePredTxt = showPausePred
+    ? `T_proj ${Number(sp.pause_t_proj_c).toFixed(2)} °C (anticipo ${sp.pause_lead_h != null ? Number(sp.pause_lead_h).toFixed(2) : "--"} h)`
+    : "";
 
   const dhwPre = sp.dhw_pre_evening_active || (st && st.comfort_dhw_pre_evening_active);
   const dhwStatTxt = dhwPre
@@ -3133,6 +3140,7 @@ function buildLivePhaseTechDetailHtml(cfg, st, s) {
         <div class="help-tech-row"><span>Acqua &amp; Puffer</span><strong>Mandata ${esc(lwt)} / Rit. ${esc(ewt)} · Puffer ${esc(buf)} · Mod ${esc(mod)}</strong></div>
         <div class="help-tech-row"><span>Assorb. Reale (Gewiss)</span><strong>${esc(pwrTxt)}</strong></div>
         <div class="help-tech-row"><span>Meteo Predittivo</span><strong>${esc(wxTxt)}</strong></div>
+        ${showPausePred ? `<div class="help-tech-row"><span>Proiezione Riavvio</span><strong>${esc(pausePredTxt)}</strong></div>` : ""}
         ${mode === "comfort_home" ? `<div class="help-tech-row"><span>Acqua Calda</span><strong>${esc(dhwStatTxt)}</strong></div>` : ""}
       </div>
       <div class="help-tech-reason">💬 ${esc(reasonStr)}</div>

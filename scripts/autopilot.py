@@ -101,9 +101,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "comfort_bticino_force_on_temp_c": 26.0,
     "comfort_solar_pause_enabled": True,
     "comfort_solar_pause_delta_c": 0.5,
-    "comfort_solar_pause_exit_delta_c": 0.2,
+    "comfort_solar_pause_exit_delta_c": 0.1,
     "comfort_solar_pause_min_minutes": 45,
-    "comfort_solar_gf_stop_delta_k": 5.0,
+    "comfort_solar_gf_stop_delta_k": 8.5,
     "comfort_night_eco_enabled": True,
     "comfort_night_eco_delta_c": 0.8,
     "comfort_night_eco_start": "22:30",
@@ -834,12 +834,15 @@ def compute_comfort_smart_target(
     weather_hourly: Optional[list[dict[str, Any]]] = None,
     oat_bias_c: float = 0.0,
     t_in_c: Optional[float] = None,
+    slope_c_h: Optional[float] = None,
 ) -> dict[str, Any]:
     """
-    Computes dynamic weather-aware comfort target adjustments (v51):
+    Computes dynamic weather-aware comfort target adjustments (v51-v53):
       - Night Eco (22:30-06:30 default): lowers target gently (-0.8 C if mild/sunny tomorrow,
         -0.4 C if cloudy/flat) ONLY when OAT > -3.0 C and tomorrow daytime max >= 1.5 C;
         in severe cold or missing weather automatically keeps full base_target_c H24.
+      - Gentle Wakeup (first 60 min after comfort_night_eco_end): linearly ramps offset back
+        to 0 so 06:35 compressor exit never spikes to 76-88%; auto-bypasses if cold/dropping.
       - Day Preheat (12:30-16:30): adds +0.3 C thermal shift into floor slab when afternoon is
         mild/sunny ahead of a colder night (>= 2 C drop).
       - Universal safety floor >= 16.0 C for any user/parent setpoint.
@@ -858,6 +861,7 @@ def compute_comfort_smart_target(
     day_temps: list[float] = []
     day_solars: list[float] = []
     night_temps: list[float] = []
+    near_2h_temps: list[float] = []
     cur_solar = 0.0
     best_cur_diff = float("inf")
     valid_wx = 0
@@ -880,6 +884,8 @@ def compute_comfort_smart_target(
         if abs(diff_h) < best_cur_diff and abs(diff_h) <= 1.5:
             best_cur_diff = abs(diff_h)
             cur_solar = sol
+        if 0.5 <= diff_h <= 3.0:
+            near_2h_temps.append(t_corr)
         if -1.0 <= diff_h <= 24.0 and 9 <= dt_loc.hour <= 17:
             day_temps.append(t_corr)
             day_solars.append(sol)
@@ -890,6 +896,7 @@ def compute_comfort_smart_target(
     next_day_max_oat = round(max(day_temps), 1) if day_temps else None
     next_day_max_solar = round(max(day_solars), 0) if day_solars else None
     upcoming_night_min_oat = round(min(night_temps), 1) if night_temps else None
+    next_2h_oat = round(min(near_2h_temps), 1) if near_2h_temps else None
 
     start_min = _safe_hhmm_to_minutes(str(cfg.get("comfort_night_eco_start") or "22:30"), 22 * 60 + 30)
     end_min = _safe_hhmm_to_minutes(str(cfg.get("comfort_night_eco_end") or "06:30"), 6 * 60 + 30)
@@ -899,6 +906,7 @@ def compute_comfort_smart_target(
     else:
         in_night_win = (now_min >= start_min) or (now_min < end_min)
     in_day_preheat_win = (12 * 60 + 30 <= now_min < 16 * 60 + 30)
+    mins_since_end = (now_min - end_min) % 1440
 
     night_eco_en = bool(cfg.get("comfort_night_eco_enabled", True))
     day_pre_en = bool(cfg.get("comfort_day_preheat_enabled", True))
@@ -929,6 +937,21 @@ def compute_comfort_smart_target(
                 regime = "night_eco_mild"
                 offset = -round(delta_eco_cfg * 0.5, 1)
                 reason = f"🌙 Eco Notte dolce ({offset:+.1f}°C): domani nuvoloso/fresco ({next_day_max_oat:+.1f}°C)."
+    elif night_eco_en and (not in_night_win) and delta_eco_cfg > 0.0 and (0 <= mins_since_end < 60):
+        cold_or_steep_bypass = (
+            (t_in_c is not None and float(t_in_c) <= base_t - 1.2)
+            or (slope_c_h is not None and float(slope_c_h) <= -0.30)
+        )
+        if weather_ok and next_day_max_oat is not None and (oat_f > -3.0) and (next_day_max_oat >= 1.5) and not cold_or_steep_bypass:
+            delta_day_night = next_day_max_oat - oat_f
+            max_sol = float(next_day_max_solar or 0.0)
+            night_off = -delta_eco_cfg if (next_day_max_oat >= 2.5 and (delta_day_night >= 2.0 or max_sol >= 120.0)) else -round(delta_eco_cfg * 0.5, 1)
+            frac = max(0.0, 1.0 - (mins_since_end / 60.0))
+            ramp_off = round(night_off * frac, 1)
+            if ramp_off < 0.0:
+                regime = "night_eco_wakeup"
+                offset = ramp_off
+                reason = f"🌅 Risveglio dolce da Eco Notte ({offset:+.1f}°C): rientro graduale verso {base_t:.1f}°C senza picchi compressore."
     elif day_pre_en and in_day_preheat_win and delta_pre_cfg > 0.0:
         if (
             weather_ok
@@ -941,7 +964,7 @@ def compute_comfort_smart_target(
             reason = f"☀️ Pre-carica diurna ({offset:+.1f}°C): accumulo calore al sole prima della notte ({upcoming_night_min_oat:+.1f}°C)."
 
     eff_t = round(base_t + offset, 1)
-    if regime in ("night_eco", "night_eco_mild"):
+    if regime in ("night_eco", "night_eco_mild", "night_eco_wakeup"):
         eff_t = max(min(base_t, 16.0), eff_t)
     offset = round(eff_t - base_t, 1)
 
@@ -955,6 +978,7 @@ def compute_comfort_smart_target(
         "next_day_max_oat_c": next_day_max_oat,
         "next_day_max_solar_wm2": next_day_max_solar,
         "upcoming_night_min_oat_c": upcoming_night_min_oat,
+        "next_2h_oat_c": next_2h_oat,
         "cur_solar_wm2": round(cur_solar, 0),
         "in_night_window": in_night_win,
         "in_day_preheat_window": in_day_preheat_win,
@@ -974,6 +998,8 @@ def compute_comfort_desired_shift(
     prev_phase: Optional[str] = None,
     solar_pause_elapsed_min: Optional[float] = None,
     overheat_ref_target_c: Optional[float] = None,
+    slope_c_h: Optional[float] = None,
+    next_2h_oat_c: Optional[float] = None,
 ) -> tuple[str, int, float, int]:
     """
     Computes the continuous physics-based Comfort H24 curve target (v50):
@@ -1030,7 +1056,7 @@ def compute_comfort_desired_shift(
         if solar_en else 1.8
     )
     pause_exit_delta = (
-        float(cfg.get("comfort_solar_pause_exit_delta_c") if cfg.get("comfort_solar_pause_exit_delta_c") is not None else 0.2)
+        float(cfg.get("comfort_solar_pause_exit_delta_c") if cfg.get("comfort_solar_pause_exit_delta_c") is not None else 0.1)
         if solar_en else 0.8
     )
     pause_min_min = float(cfg.get("comfort_solar_pause_min_minutes") if cfg.get("comfort_solar_pause_min_minutes") is not None else 45.0)
@@ -1040,16 +1066,41 @@ def compute_comfort_desired_shift(
     if t_in >= ov_ref + pause_enter_delta:
         return "OVERHEAT_PAUSE", sp_int, round(lwt_maint, 1), maint_shift
     if prev_phase == "OVERHEAT_PAUSE":
+        exit_ref = t_tgt
         min_hold_ok = (solar_pause_elapsed_min is None) or (float(solar_pause_elapsed_min) >= pause_min_min)
-        cold_puffer_exit = (
+        slope_neg = min(0.0, float(slope_c_h)) if slope_c_h is not None else 0.0
+        buf_def = max(0.0, (lwt_maint_des - 2.0) - float(live_buf_c)) if live_buf_c is not None else 0.0
+        lead_h = 0.50 + min(0.50, 0.08 * buf_def)
+        wx_cooling = (next_2h_oat_c is not None and float(next_2h_oat_c) <= float(oat_c) - 1.5)
+        if wx_cooling or float(oat_c) <= 0.0:
+            lead_h = min(1.25, lead_h + 0.25)
+        t_proj = t_in + slope_neg * lead_h
+        predictive_exit = (
             min_hold_ok
-            and live_buf_c is not None
-            and float(live_buf_c) <= lwt_maint_des - 5.5
-            and t_in <= ov_ref + max(pause_exit_delta, 0.3)
+            and slope_c_h is not None
+            and slope_neg <= -0.15
+            and t_in <= exit_ref + 0.45
+            and t_proj <= exit_ref + 0.05
         )
+        if slope_c_h is None:
+            cold_puffer_exit = (
+                min_hold_ok
+                and live_buf_c is not None
+                and float(live_buf_c) <= lwt_maint_des - 5.5
+                and t_in <= exit_ref + max(pause_exit_delta, 0.3)
+            )
+        else:
+            cold_puffer_exit = (
+                min_hold_ok
+                and live_buf_c is not None
+                and float(live_buf_c) <= lwt_maint_des - 5.5
+                and t_in <= exit_ref + 0.25
+                and (slope_neg <= -0.10 or t_in <= exit_ref + 0.15)
+            )
         exit_pause = (
-            (t_in <= ov_ref - 0.2)
-            or (t_in <= ov_ref + pause_exit_delta and min_hold_ok)
+            (t_in <= exit_ref - 0.2)
+            or (t_in <= exit_ref + pause_exit_delta and min_hold_ok)
+            or predictive_exit
             or cold_puffer_exit
         )
         if not exit_pause:
@@ -1062,16 +1113,19 @@ def compute_comfort_desired_shift(
     else:
         maintain_exit_gap = 0.45 if prev_phase == "MAINTAIN" else 0.30
         phase = "MAINTAIN" if gap <= maintain_exit_gap else "APPROACH"
-        oat_f = float(oat_c)
-        approach_gain = min(3.4, max(2.8, 3.0 + 0.08 * max(0.0, 4.0 - oat_f)))
-        if -2.0 <= oat_f <= 3.5:
-            approach_max_extra = 3.8
-        elif oat_f > 3.5:
-            approach_max_extra = min(4.8, 3.8 + 0.4 * (oat_f - 3.5))
+        if gap >= 0.0:
+            oat_f = float(oat_c)
+            approach_gain = min(3.4, max(2.8, 3.0 + 0.08 * max(0.0, 4.0 - oat_f)))
+            if -2.0 <= oat_f <= 3.5:
+                approach_max_extra = 3.8
+            elif oat_f > 3.5:
+                approach_max_extra = min(4.8, 3.8 + 0.4 * (oat_f - 3.5))
+            else:
+                approach_max_extra = min(4.8, 3.8 + 0.4 * (-2.0 - oat_f))
+            extra_lwt = min(approach_max_extra, approach_gain * gap)
         else:
-            approach_max_extra = min(4.8, 3.8 + 0.4 * (-2.0 - oat_f))
-        extra_lwt = min(approach_max_extra, approach_gain * max(0.0, gap))
-        desired_lwt = min(normal_max, lwt_maint_des + extra_lwt)
+            extra_lwt = max(-2.0, 2.0 * gap)
+        desired_lwt = max(min_floor, min(normal_max, lwt_maint_des + extra_lwt))
 
     best_shift, best_lwt = _solve_shift(desired_lwt, prefer_up=(phase == "PREHEAT_NORMAL"))
 
@@ -1524,6 +1578,18 @@ def _run_comfort_home_tick(
     if now_local is None:
         now_local = now_utc.astimezone(_get_rome_tz())
     target_t = float(cfg.get("comfort_target_temp_c") or 21.0)
+    slope_1h = compute_indoor_derivative(recent_samples or [], window_hours=1.25) if recent_samples else float(slope_c_h)
+    valid_1h = False
+    if recent_samples:
+        cutoff_1h = now_utc - timedelta(hours=1.25)
+        n_1h = sum(
+            1 for rs in recent_samples
+            if isinstance(rs, dict)
+            and rs.get("indoor_temp_bticino_c") is not None
+            and (_parse_iso(rs.get("timestamp_utc")) or datetime.min.replace(tzinfo=timezone.utc)) >= cutoff_1h
+        )
+        valid_1h = n_1h >= 3
+    slope_pause = min(float(slope_c_h), float(slope_1h)) if valid_1h else float(slope_c_h)
     smart_plan = compute_comfort_smart_target(
         base_target_c=target_t,
         oat_c=float(oat),
@@ -1532,6 +1598,7 @@ def _run_comfort_home_tick(
         weather_hourly=weather_hourly,
         oat_bias_c=oat_bias_c,
         t_in_c=t_in_f,
+        slope_c_h=slope_pause,
     )
     eff_target_t = float(smart_plan["effective_target_c"])
 
@@ -1696,7 +1763,20 @@ def _run_comfort_home_tick(
         prev_phase=prev_phase,
         solar_pause_elapsed_min=solar_pause_elapsed_min,
         overheat_ref_target_c=max(target_t, eff_target_t),
+        slope_c_h=slope_pause,
+        next_2h_oat_c=smart_plan.get("next_2h_oat_c"),
     )
+    lwt_eq_diag = eff_target_t + 0.62 * max(0.0, eff_target_t - float(oat)) - 0.45 + float(trim_k)
+    buf_def_diag = max(0.0, (lwt_eq_diag - 2.0) - float(buf_live)) if buf_live is not None else 0.0
+    lead_h_diag = 0.50 + min(0.50, 0.08 * buf_def_diag)
+    nx2_diag = smart_plan.get("next_2h_oat_c")
+    if (nx2_diag is not None and float(nx2_diag) <= float(oat) - 1.5) or float(oat) <= 0.0:
+        lead_h_diag = min(1.25, lead_h_diag + 0.25)
+    t_proj_diag = t_in_f + min(0.0, float(slope_pause)) * lead_h_diag
+    smart_plan["slope_fast_c_per_h"] = round(slope_pause, 2)
+    smart_plan["pause_lead_h"] = round(lead_h_diag, 2)
+    smart_plan["pause_t_proj_c"] = round(t_proj_diag, 2)
+    st["comfort_smart_plan"] = smart_plan
     if phase == "OVERHEAT_PAUSE":
         if prev_phase != "OVERHEAT_PAUSE" or not st.get("comfort_solar_pause_since_utc"):
             st["comfort_solar_pause_since_utc"] = now_iso
@@ -1719,6 +1799,16 @@ def _run_comfort_home_tick(
     elif (
         phase in ("APPROACH", "MAINTAIN")
         and comp_active == 1
+        and desired_shift > live_shift
+        and not from_solar_pause
+        and prev_phase != "PREHEAT_NORMAL"
+        and (eff_target_t - t_in_f) <= 1.2
+    ):
+        desired_shift = min(live_shift + 1, desired_shift)
+        desired_lwt = round(compute_wo1c_lwt(float(oat), float(sp_int), float(curve_slope), float(desired_shift)), 1)
+    elif (
+        phase in ("APPROACH", "MAINTAIN")
+        and comp_active == 1
         and desired_shift < live_shift
         and not fast_solar_rise
         and not from_solar_pause
@@ -1729,10 +1819,11 @@ def _run_comfort_home_tick(
             desired_lwt = round(compute_wo1c_lwt(float(oat), float(sp_int), float(curve_slope), float(desired_shift)), 1)
         else:
             desired_shift = max(live_shift - 1, desired_shift)
+            buf_drop_guard = 2.5 if (t_in_f >= eff_target_t + 0.1) else 1.5
             if buf_live is not None:
                 while (
                     desired_shift < live_shift
-                    and compute_wo1c_lwt(float(oat), float(sp_int), float(curve_slope), float(desired_shift)) < float(buf_live) - 1.5
+                    and compute_wo1c_lwt(float(oat), float(sp_int), float(curve_slope), float(desired_shift)) < float(buf_live) - buf_drop_guard
                 ):
                     desired_shift += 1
             desired_lwt = round(compute_wo1c_lwt(float(oat), float(sp_int), float(curve_slope), float(desired_shift)), 1)
@@ -1815,9 +1906,16 @@ def _run_comfort_home_tick(
                     v_ops.append(f"[DRY] pausa solare ({desired_pause_mode})")
                     pdc_confirmed_paused = True
 
-        gf_stop_delta = float(cfg.get("comfort_solar_gf_stop_delta_k") if cfg.get("comfort_solar_gf_stop_delta_k") is not None else 5.0)
-        puffer_drained = (buf_live is None) or (float(buf_live) <= t_in_f + gf_stop_delta)
-        puffer_hot_again = (buf_live is not None) and (float(buf_live) >= t_in_f + gf_stop_delta + 2.5)
+        gf_stop_delta = float(cfg.get("comfort_solar_gf_stop_delta_k") if cfg.get("comfort_solar_gf_stop_delta_k") is not None else 8.5)
+        lwt_eq_ref = eff_target_t + 0.62 * max(0.0, eff_target_t - float(oat)) - 0.45 + float(trim_k)
+        tail_done = (
+            solar_pause_elapsed_min is not None
+            and float(solar_pause_elapsed_min) >= 20.0
+            and buf_live is not None
+            and float(buf_live) <= lwt_eq_ref + 1.5
+        )
+        puffer_drained = (buf_live is None) or (float(buf_live) <= t_in_f + gf_stop_delta) or tail_done
+        puffer_hot_again = (buf_live is not None) and (float(buf_live) >= t_in_f + gf_stop_delta + 3.0) and (not tail_done)
         if pdc_confirmed_paused and puffer_drained:
             need_gf_off = (not bool(st.get("comfort_solar_gf_paused"))) or (gf_active == 1) or (bt_sp_live is not None and float(bt_sp_live) > 10.0)
             if need_gf_off:
@@ -2000,6 +2098,8 @@ def _run_comfort_home_tick(
     regime_note = ""
     if smart_plan["regime"] in ("night_eco", "night_eco_mild"):
         regime_note = f" [🌙 Eco Notte {eff_target_t:.1f}°C]"
+    elif smart_plan["regime"] == "night_eco_wakeup":
+        regime_note = f" [🌅 Risveglio {eff_target_t:.1f}°C]"
     elif smart_plan["regime"] == "night_cold_bypass":
         regime_note = " [❄️ Bypass Gelo]"
     elif smart_plan["regime"] == "day_preheat":

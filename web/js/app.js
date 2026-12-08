@@ -3,7 +3,7 @@
  * Manages GitHub Sync, Direct API requests, PWA lifecycle, and UI navigation.
  */
 
-const APP_VERSION = "v52";
+const APP_VERSION = "v53";
 window.APP_VERSION = APP_VERSION;
 
 const APP_CONFIG = {

@@ -390,7 +390,7 @@ def _validate_autopilot_params(params: dict[str, Any], force_enable: bool = Fals
         "comfort_solar_pause_delta_c": (0.2, 2.5, float),
         "comfort_solar_pause_exit_delta_c": (-0.3, 1.5, float),
         "comfort_solar_pause_min_minutes": (10, 180, int),
-        "comfort_solar_gf_stop_delta_k": (0.5, 8.0, float),
+        "comfort_solar_gf_stop_delta_k": (0.5, 12.0, float),
         "comfort_night_eco_delta_c": (0.0, 2.0, float),
         "comfort_day_preheat_delta_c": (0.0, 1.0, float),
         "cron_comfort_startup_minutes": (1, 15, int),

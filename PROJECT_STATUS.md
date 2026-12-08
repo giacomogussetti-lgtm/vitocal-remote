@@ -1,6 +1,6 @@
 # REGISTRO STATO DI PROGETTO E CHANGELOG
 **Progetto**: Gestionale Unificato Viessmann Vitocal 111-S + BTicino Smarther (Abitazione Climatica Montana - Zona E)  
-**Ultimo aggiornamento**: 07 Dicembre 2026  
+**Ultimo aggiornamento**: 08 Dicembre 2026  
 **Autore / Assistente**: Antigravity AI & Giacomo  
 
 ---
@@ -520,3 +520,13 @@
 - **Badge Versione & Forza Aggiornamento (`web/index.html`, `web/js/app.js`, `web/css/styles.css`, `web/sw.js`)**: introdotta costante `APP_VERSION = "v52"`, pillola sempre visibile in header (`#appVersionBadge`, mantenuta visibile anche sotto `420 px`) e riga dedicata in `⚙️ Sync, Token & Quote API` (`#settingsAppVersionBadge` + bottone `#btnForcePwaReload` → `forcePwaHardRefresh()` che aggiorna il SW, svuota le cache e ricarica saltando lo splash); Service Worker aggiornato a **`vitocal-remote-v52`**.
 - **Anti-Falso-Allarme Singolo Micro-Glitch ViCare (`updateConnectionHealthUI`)**: se un singolo campione isolato ha `viessmann_ok = false` mentre il campione precedente era sano (`bticino_ok = true`, nessuna latenza stale né `comm_status = "offline"`), il dot resta verde e appare l'avviso ambra `⚠️ Micro-ritardo Cloud ViCare` (`.comm-offline-banner.is-soft-warn`) anziché il banner rosso offline (confermato sul caso reale `18:21:23 CET`, ripristinato automaticamente al poll delle `18:25:55`).
 - **Verifiche (`70/70` PASS)**: aggiunto `test_70` in `scripts/test_autopilot_weather.py`; `check_web_js.py`, `test_autopilot_weather.py` (`70/70`) e `security_check.py` (`0` finding) superati al 100%.
+
+### U. Completato (`08/12/2026`, `vitocal-remote-v53`) — Audit `v51` + Pausa Predittiva Setpoint-Agnostic, Stop Rapido Grundfos & Risveglio Dolce
+- **Audit Multi-Fase `v51` (`07/12 18:00 → 08/12 12:55 CET`, `18.9 h`) vs `v50` e `Pre-v50`**:
+  * `kWhₑ/(24h·ΔT) = 2.78` (`-17%` vs `v50` `3.35`), `COP = 2.73`, `RMSE = 0.35 °C`, `L1 = +0 s`. `Eco Notte` ha tagliato il fabbisogno notturno a `14.6 kWhₑ` (`Mod 47.8%`, `kWhₑ/(24h·ΔT) = 2.33`).
+  * **3 criticità emerse**: (1) riavvii prematuri da pausa con casa a `20.8 °C` (`01:01` dopo `55m` in Eco Notte `19.7 °C`, e `12:15` dopo `100m`) perché `Grundfos` restava ON fino a `T_in + 5 K` scaricando il puffer a `27–28 °C` e innescando `cold_puffer_exit`; (2) alle `06:35` uscita secca da Eco Notte (`Shift -1 → +2`) → rampa `76–88%`, `2` defrost (`07:15`, `08:40`), `12.8 kWhₑ` in `4.1 h` e overshoot a `21.0 °C` alle `10:35` (con guardia `BUF - 1.5` che bloccava discesa Shift a `20.8–20.9 °C`); (3) verifica energetica ACS: anticipare ACS alle `05:00` in Silent rende `-0.15 kWhₑ` netti mangiati da `~1.2 K` di dispersioni bollitore (`0.4 K/h`) → mantenuta `ACS Pre-Sera 15–16:30`.
+- **Fix Universale per Tutti i Setpoint (`scripts/autopilot.py`, `scripts/cloud_commander.py`, `data/autopilot_config.json`, `web/`)**:
+  * **Stop Rapido Grundfos in `OVERHEAT_PAUSE`**: default `comfort_solar_gf_stop_delta_k = 8.5` (range `0.5–12.0`) e stop automatico dopo `20 min` di coda utile quando `BUF ≤ LWT_eq + 1.5 °C`, preservando riserva a `~30–31 °C` senza sovrascaldare casa.
+  * **Uscita Predittiva da `OVERHEAT_PAUSE` (`derivata + meteo + puffer`)**: `exit_ref = eff_target_t`, derivata rapida `min(slope_3h, slope_1.25h)`, anticipo dinamico `lead_h = 0.50..1.25 h` in funzione di deficit puffer, `OAT ≤ 0 °C` e previsione `next_2h_oat ≤ OAT − 1.5 °C`: riaccende in anticipo solo quando `T_proj ≤ eff_target + 0.05` (`slope ≤ -0.15 °C/h`), tenendo spento se casa è ancora calda e stabile (`00:55`, `11:42`); `cold_puffer_exit` ristretto a `t_in <= exit_ref + 0.25`.
+  * **Risveglio Dolce `night_eco_wakeup` (`06:30–07:30`), Slew `+1 K` & Frenata Sopra Target**: rampa lineare `60m` post-Eco Notte (bypassata su calo rapido `≤ -0.30 °C/h` o gap `≥ 1.2 °C`), slew-rate salita `+1 K/step` in `APPROACH/MAINTAIN`, frenata proporzionale `-2.0 K/°C` sopra target (max `-2 K`) e guardia discesa `BUF - 2.5 K` sopra target (`7209 = +2.0 K`).
+  * **PWA & Test (`71/71` PASS)**: modale live mostra `slope_fast`, `+2h OAT` e `Proiezione Riavvio (T_proj / anticipo)`; Service Worker **`vitocal-remote-v53`**, `test_71`, `check_web_js.py` e `security_check.py` 100% PASS.

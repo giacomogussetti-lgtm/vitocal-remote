@@ -10,13 +10,13 @@
   <title>Vitocal Remote - SCADA Mobile</title>
   
   <!-- PWA Manifest & Icons -->
-  <link rel="manifest" href="manifest.json?v=52">
-  <link rel="icon" type="image/png" sizes="192x192" href="icons/logo-app-192.png?v=52">
-  <link rel="apple-touch-icon" sizes="180x180" href="icons/logo-app-180.png?v=52">
-  <link rel="apple-touch-icon" sizes="192x192" href="icons/logo-app-192.png?v=52">
+  <link rel="manifest" href="manifest.json?v=53">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/logo-app-192.png?v=53">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/logo-app-180.png?v=53">
+  <link rel="apple-touch-icon" sizes="192x192" href="icons/logo-app-192.png?v=53">
 
   <!-- CSS Stylesheet -->
-  <link rel="stylesheet" href="css/styles.css?v=52">
+  <link rel="stylesheet" href="css/styles.css?v=53">
 
   <!-- Chart.js & Continuous Time Date Adapter (Offline First & PWA Ready) -->
   <script src="js/chart.min.js"></script>
@@ -26,11 +26,11 @@
 
   <!-- Full-Screen Boot Splash Screen -->
   <div id="appBootSplash" class="app-boot-splash" role="presentation" aria-hidden="true">
-    <img src="icons/splash-boot.jpg?v=52" alt="" class="app-boot-bg">
+    <img src="icons/splash-boot.jpg?v=53" alt="" class="app-boot-bg">
     <div class="app-boot-vignette"></div>
     <div class="app-boot-overlay">
       <div class="app-boot-brand-row">
-        <img src="icons/logo-app-192.png?v=52" alt="Vitocal" class="app-boot-avatar">
+        <img src="icons/logo-app-192.png?v=53" alt="Vitocal" class="app-boot-avatar">
         <div>
           <div class="app-boot-title">VITOCAL REMOTE</div>
           <div class="app-boot-sub">Casa in Montagna</div>
@@ -43,12 +43,12 @@
   <!-- Top Navigation Header -->
   <header>
     <div class="brand">
-      <img src="icons/logo-app-192.png?v=52" alt="Logo" class="brand-icon">
+      <img src="icons/logo-app-192.png?v=53" alt="Logo" class="brand-icon">
       <div>
         <div class="brand-title">VITOCAL REMOTE</div>
       </div>
       <span class="brand-badge">SCADA</span>
-      <span class="brand-version-pill" id="appVersionBadge" title="Versione app installata">v52</span>
+      <span class="brand-version-pill" id="appVersionBadge" title="Versione app installata">v53</span>
     </div>
 
     <div class="header-actions">
@@ -767,7 +767,7 @@
               </div>
               <div class="cmd-inline-field">
                 <label for="apSolarGfStopDeltaK">Stop Grundfos Puffer (ΔK)</label>
-                <input type="number" id="apSolarGfStopDeltaK" class="form-input" min="0.5" max="8.0" step="0.5" value="5.0">
+                <input type="number" id="apSolarGfStopDeltaK" class="form-input" min="0.5" max="12.0" step="0.5" value="8.5">
               </div>
               <div class="cmd-inline-field">
                 <label for="apNightEcoDeltaC">Eco Notte (-°C)</label>
@@ -1578,7 +1578,7 @@
       <div class="cmd-subbox" style="margin-bottom: 10px;">
         <p style="margin: 0; font-size: 0.78rem;">Modalità attuale: <strong id="backendStatusBadge" style="color: #38bdf8;">Cloud GitHub (24/7)</strong></p>
         <div class="settings-version-row">
-          <span>Versione app: <strong id="settingsAppVersionBadge" style="color: #10b981;">v52</strong></span>
+          <span>Versione app: <strong id="settingsAppVersionBadge" style="color: #10b981;">v53</strong></span>
           <button type="button" class="btn-mini-tool" id="btnForcePwaReload">↻ Forza aggiornamento</button>
         </div>
       </div>
@@ -1744,12 +1744,12 @@
   <div id="toast"></div>
 
   <!-- Scripts -->
-  <script src="js/synoptic.js?v=52"></script>
-  <script src="js/charts.js?v=52"></script>
-  <script src="js/analytics.js?v=52"></script>
-  <script src="js/commands.js?v=52"></script>
-  <script src="js/help.js?v=52"></script>
-  <script src="js/invite.js?v=52"></script>
-  <script src="js/app.js?v=52"></script>
+  <script src="js/synoptic.js?v=53"></script>
+  <script src="js/charts.js?v=53"></script>
+  <script src="js/analytics.js?v=53"></script>
+  <script src="js/commands.js?v=53"></script>
+  <script src="js/help.js?v=53"></script>
+  <script src="js/invite.js?v=53"></script>
+  <script src="js/app.js?v=53"></script>
 </body>
 </html>

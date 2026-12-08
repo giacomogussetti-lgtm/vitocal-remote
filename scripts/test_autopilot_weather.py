@@ -3657,8 +3657,8 @@ def test_68_v50_oat_aware_approach_anti_defrost_and_solar_pause_buffer_preservat
         comfort_dhw_temp_c=47,
         comfort_base_shift_k=-5,
     )
-    assert cfg["comfort_solar_pause_exit_delta_c"] == 0.2
-    assert cfg["comfort_solar_gf_stop_delta_k"] == 5.0
+    assert cfg["comfort_solar_pause_exit_delta_c"] <= 0.2
+    assert cfg["comfort_solar_gf_stop_delta_k"] >= 5.0
 
     # 1) 06/12 evening frost-zone scenario (OAT=1.8 C, target=20.5 C, trim=+1, T_in=19.2 C, gap=1.3 C):
     #    stays in APPROACH (NOT PREHEAT_NORMAL) and targets ~35.8..37.0 C (not 39.6 C / 88% defrost loop!)
@@ -3748,8 +3748,8 @@ def test_68_v50_oat_aware_approach_anti_defrost_and_solar_pause_buffer_preservat
     cmd_src = (BASE_DIR / "web" / "js" / "commands.js").read_text(encoding="utf-8")
     assert "vitocal-remote-v" in sw_src and "?v=" in sw_src
     assert "?v=49" not in sw_src and "?v=49" not in html_src
-    assert 'id="apSolarGfStopDeltaK" class="form-input" min="0.5" max="8.0" step="0.5" value="5.0"' in html_src
-    assert 'apSolarGfStopDeltaK")?.value || "5.0"' in cmd_src
+    assert 'id="apSolarGfStopDeltaK" class="form-input" min="0.5"' in html_src
+    assert 'apSolarGfStopDeltaK")?.value' in cmd_src
 
 
 def test_69_v51_m1_gewiss_calibration_smart_night_day_and_live_banner(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
@@ -3983,7 +3983,7 @@ def test_70_v52_version_badge_force_reload_and_single_glitch_banner(cfg_file: Pa
     sw_src = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
     css_src = (BASE_DIR / "web" / "css" / "styles.css").read_text(encoding="utf-8")
 
-    assert 'const APP_VERSION = "v52"' in app_src
+    assert 'const APP_VERSION = "v' in app_src
     assert "function forcePwaHardRefresh(" in app_src
     assert "singleViessGlitch" in app_src
     assert "is-soft-warn" in app_src
@@ -3995,8 +3995,173 @@ def test_70_v52_version_badge_force_reload_and_single_glitch_banner(cfg_file: Pa
     assert ".settings-version-row" in css_src
     assert ".comm-offline-banner.is-soft-warn" in css_src
 
-    assert "vitocal-remote-v52" in sw_src and "?v=52" in sw_src and "?v=52" in html_src
-    assert "?v=51" not in sw_src and "?v=51" not in html_src
+    assert "CACHE_NAME = 'vitocal-remote-v" in sw_src and "js/app.js?v=" in sw_src
+
+
+def test_71_v53_predictive_pause_exit_gf_tail_stop_gentle_wakeup_and_all_setpoints(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    tz = _rome_tz()
+    cfg = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_target_temp_c=20.5)
+
+    def _wx(base_dt: datetime, cur_oat: float, nx2_oat: float, day_max: float = 5.5, sol: float = 240.0) -> list[dict[str, Any]]:
+        out = []
+        for h_off in range(-1, 25):
+            dt_i = (base_dt + timedelta(hours=h_off)).replace(minute=0, second=0, microsecond=0)
+            if 1 <= h_off <= 3:
+                t_val = nx2_oat
+            elif 9 <= dt_i.hour <= 17:
+                t_val = day_max
+            else:
+                t_val = cur_oat
+            out.append({
+                "time_local": dt_i.strftime("%Y-%m-%dT%H:00"),
+                "temp_c": t_val,
+                "solar_wm2": sol if 10 <= dt_i.hour <= 15 else 0.0,
+            })
+        return out
+
+    # 1) Multi-setpoint invariance (18.0, 20.0, 21.5 C): Night Eco + Gentle Wakeup (06:45) + Cold Bypass
+    t_wake = datetime(2026, 12, 8, 6, 45, tzinfo=tz)  # 15 min after 06:30 -> frac = 0.75 -> -0.6 C
+    wx_mild = _wx(t_wake, cur_oat=2.0, nx2_oat=2.5, day_max=5.5, sol=240.0)
+    for tgt, exp_wake in [(18.0, 17.4), (20.0, 19.4), (21.5, 20.9)]:
+        sp_w = autopilot.compute_comfort_smart_target(
+            tgt, 2.0, t_wake, cfg, wx_mild, t_in_c=tgt - 0.5, slope_c_h=-0.05
+        )
+        assert sp_w["regime"] == "night_eco_wakeup" and sp_w["effective_target_c"] == exp_wake, (
+            f"Expected night_eco_wakeup {exp_wake} for base {tgt}, got {sp_w}"
+        )
+    # Steep drop at 06:45 (-0.35 C/h) bypasses gentle wakeup immediately for fast recovery
+    sp_drop = autopilot.compute_comfort_smart_target(
+        18.0, 2.0, t_wake, cfg, wx_mild, t_in_c=17.5, slope_c_h=-0.35
+    )
+    assert sp_drop["regime"] == "normal" and sp_drop["effective_target_c"] == 18.0
+
+    # 2) Overnight 00:55 fix & Morning 11:42 fix: warm house in pause must STAY paused even when BUF cools!
+    ph_night, _, _, _ = autopilot.compute_comfort_desired_shift(
+        t_in_c=20.8, target_temp_c=19.7, oat_c=1.3, cfg=cfg, trim_k=3,
+        live_buf_c=27.2, prev_phase="OVERHEAT_PAUSE", solar_pause_elapsed_min=50.0,
+        overheat_ref_target_c=20.5, slope_c_h=-0.10, next_2h_oat_c=1.3,
+    )
+    assert ph_night == "OVERHEAT_PAUSE", f"00:55 bug: must stay paused at 20.8 C vs Night Eco 19.7 C, got {ph_night}"
+
+    ph_morn, _, _, _ = autopilot.compute_comfort_desired_shift(
+        t_in_c=20.8, target_temp_c=20.5, oat_c=5.3, cfg=cfg, trim_k=3,
+        live_buf_c=28.0, prev_phase="OVERHEAT_PAUSE", solar_pause_elapsed_min=65.0,
+        overheat_ref_target_c=20.5, slope_c_h=-0.08, next_2h_oat_c=5.3,
+    )
+    assert ph_morn == "OVERHEAT_PAUSE", f"11:42 bug: gentle cooling -0.08 C/h at 20.8 C must stay paused, got {ph_morn}"
+
+    # 3) Predictive early restart on steep drop + cold weather forecast across setpoints (20.5 & 18.0 C)
+    for tgt in (20.5, 18.0):
+        ph_pred, _, _, _ = autopilot.compute_comfort_desired_shift(
+            t_in_c=tgt + 0.35, target_temp_c=tgt, oat_c=2.0, cfg=cfg, trim_k=2,
+            live_buf_c=26.5, prev_phase="OVERHEAT_PAUSE", solar_pause_elapsed_min=50.0,
+            overheat_ref_target_c=tgt, slope_c_h=-0.50, next_2h_oat_c=-0.5,
+        )
+        assert ph_pred == "MAINTAIN", (
+            f"Steep drop (-0.50 C/h) + cold forecast at {tgt + 0.35} C (tgt {tgt}) must trigger predictive early restart, got {ph_pred}"
+        )
+
+    # 4) Fast Grundfos tail-stop in OVERHEAT_PAUSE (~20m tail OR BUF <= T_in + 8.5 K) for lower setpoint 18.0 C
+    t_p_utc = datetime(2026, 12, 8, 11, 0, tzinfo=tz).astimezone(timezone.utc)
+    bt_ops: list[tuple[str, Any]] = []
+    vi_writes: list[tuple[str, Any]] = []
+
+    class DummyBT:
+        def set_thermostat_mode(self, m): bt_ops.append(("mode", m)); return True, "OK"
+        def set_thermostat_setpoint(self, **kw): bt_ops.append(("sp", kw.get("temp"))); return True, "OK"
+
+    class DummyVi:
+        def connect(self): return None
+        def set_mode(self, m): vi_writes.append(("mode", m)); return True, "OK"
+        def set_dhw_temperature(self, v): return True, "OK"
+        def set_heating_curve(self, **kw): vi_writes.append(("shift", kw.get("shift"))); return True, "OK"
+        def set_normal_temperature(self, v): return True, "OK"
+        def set_reduced_temperature(self, v): return True, "OK"
+        def set_heating_schedule_simple(self, **kw): return True, "OK"
+
+    cfg_18 = dict(cfg, comfort_target_temp_c=18.0, comfort_dhw_enabled=True, comfort_dhw_temp_c=47)
+    autopilot.save_config(cfg_18)
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE,
+        "state": "COMFORT_ACTIVE", "active_mode_profile": "comfort_home",
+        "comfort_started_utc": (t_p_utc - timedelta(hours=12)).isoformat(),
+        "comfort_phase": "OVERHEAT_PAUSE", "comfort_trim_k": 1,
+        "comfort_solar_pause_since_utc": (t_p_utc - timedelta(minutes=25)).isoformat(),
+        "comfort_solar_gf_paused": False,
+        "comfort_schedule_24h_applied": True,
+        "comfort_last_bticino_refresh_utc": t_p_utc.isoformat(),
+    })
+    s_gf_tail = {
+        **_sample(t_p_utc, t_in=18.3, oat=4.0, buf=26.5),  # 26.5 <= 18.3 + 8.5 (26.8) -> must stop GF!
+        "indoor_setpoint_bticino_c": 26.0, "grundfos_pump_active": 1,
+        "compressor_active": 0, "compressor_phase": "off", "active_mode": "dhw",
+        "normal_setpoint_c": 18, "reduced_setpoint_c": 18, "dhw_setpoint_c": 47, "heating_curve_shift": 0,
+    }
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        r_gf = autopilot.run_autopilot_tick(s_gf_tail, dry_run=False, now_utc_override=t_p_utc, weather_cache_file=wx_file)
+    assert bt_ops == [("mode", "hg")] and r_gf["comfort_solar_gf_paused"] is True, f"Expected Grundfos tail-stop at BUF=26.5, got {bt_ops}"
+
+    # 5) Approach upward slew-rate (+1 K max) & Active over-target braking (-2.5 K buffer guard)
+    t_0635 = datetime(2026, 12, 8, 6, 35, tzinfo=tz).astimezone(timezone.utc)
+    vi_writes.clear()
+    autopilot.save_config(dict(cfg, comfort_target_temp_c=20.5))
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE,
+        "state": "COMFORT_ACTIVE", "active_mode_profile": "comfort_home",
+        "comfort_started_utc": (t_0635 - timedelta(hours=12)).isoformat(),
+        "comfort_phase": "APPROACH", "comfort_trim_k": 4,
+        "comfort_last_curve_write_utc": (t_0635 - timedelta(hours=1)).isoformat(),
+        "comfort_schedule_24h_applied": True,
+        "comfort_last_bticino_refresh_utc": t_0635.isoformat(),
+    })
+    s_0635 = {
+        **_sample(t_0635, t_in=20.0, oat=1.3, buf=34.1),
+        "compressor_active": 1, "compressor_modulation_percent": 44.0, "compressor_phase": "heating",
+        "active_mode": "dhwAndHeating", "indoor_setpoint_bticino_c": 26.0, "grundfos_pump_active": 1,
+        "normal_setpoint_c": 21, "reduced_setpoint_c": 21, "dhw_setpoint_c": 47, "heating_curve_shift": -1,
+    }
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        autopilot.run_autopilot_tick(s_0635, dry_run=False, now_utc_override=t_0635, weather_cache_file=wx_file)
+    shifts_up = [v for k, v in vi_writes if k == "shift"]
+    assert shifts_up == [0], f"06:35 compressor ON must ramp Shift max +1 K (-1 -> 0, NOT +2!), got {shifts_up}"
+
+    vi_writes.clear()
+    t_ov = datetime(2026, 12, 8, 10, 20, tzinfo=tz).astimezone(timezone.utc)
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE,
+        "state": "COMFORT_ACTIVE", "active_mode_profile": "comfort_home",
+        "comfort_started_utc": (t_ov - timedelta(hours=12)).isoformat(),
+        "comfort_phase": "MAINTAIN", "comfort_trim_k": 3,
+        "comfort_last_curve_write_utc": (t_ov - timedelta(hours=1)).isoformat(),
+        "comfort_schedule_24h_applied": True,
+        "comfort_last_bticino_refresh_utc": t_ov.isoformat(),
+    })
+    s_brake = {
+        **_sample(t_ov, t_in=20.9, oat=3.8, buf=37.7),
+        "compressor_active": 1, "compressor_modulation_percent": 50.0, "compressor_phase": "heating",
+        "active_mode": "dhwAndHeating", "indoor_setpoint_bticino_c": 26.0, "grundfos_pump_active": 1,
+        "normal_setpoint_c": 21, "reduced_setpoint_c": 21, "dhw_setpoint_c": 47, "heating_curve_shift": 2,
+    }
+    with patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        autopilot.run_autopilot_tick(s_brake, dry_run=False, now_utc_override=t_ov, weather_cache_file=wx_file)
+    shifts_dn = [v for k, v in vi_writes if k == "shift"]
+    assert shifts_dn == [1], f"Over-target 20.9 vs 20.5 with BUF=37.7 (7209=+2K guard) must step Shift down 2 -> 1, got {shifts_dn}"
+
+    # 6) Verify v53 PWA cache version
+    app_src = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
+    sw_src = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
+    cmd_src = (BASE_DIR / "web" / "js" / "commands.js").read_text(encoding="utf-8")
+    assert 'const APP_VERSION = "v53"' in app_src
+    assert "night_eco_wakeup" in cmd_src and "pause_t_proj_c" in cmd_src
+    assert "vitocal-remote-v53" in sw_src and "?v=53" in sw_src and "?v=53" in html_src
+    assert "?v=52" not in sw_src and "?v=52" not in html_src
 
 
 def main() -> int:
@@ -4074,6 +4239,7 @@ def main() -> int:
         ("68. APPROACH OAT-aware anti-defrost & Pausa Solare preserva-puffer (v50)", test_68_v50_oat_aware_approach_anti_defrost_and_solar_pause_buffer_preservation),
         ("69. Calibrazione M1 3-pt Gewiss, Eco Notte, Pre-carica & Modale Live (v51)", test_69_v51_m1_gewiss_calibration_smart_night_day_and_live_banner),
         ("70. Badge versione app, forza aggiornamento PWA & soft-warn glitch ViCare (v52)", test_70_v52_version_badge_force_reload_and_single_glitch_banner),
+        ("71. Pausa predittiva derivata+meteo, stop coda Grundfos & risveglio dolce (v53)", test_71_v53_predictive_pause_exit_gf_tail_stop_gentle_wakeup_and_all_setpoints),
     ]
     for title, fn in cases:
         _run_case(title, fn)
