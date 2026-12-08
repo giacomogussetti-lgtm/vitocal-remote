@@ -1862,7 +1862,7 @@
     "frost_penalty_scale": 1.03,
     "tin_proj_samples_matched": 11,
     "tin_projection_mae_c": 0.11,
-    "calibrated_utc": "2026-12-08T12:20:51.064419+00:00"
+    "calibrated_utc": "2026-12-08T12:25:40.435733+00:00"
   },
   "calibration_history": [
     {
@@ -4420,7 +4420,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "08/12 13:20",
+    "evaluated_local": "08/12 13:25",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -4429,7 +4429,7 @@
     "committed_window_end": "16:00",
     "in_window_now": true,
     "next_target_day": "today",
-    "remaining_window_min": 160,
+    "remaining_window_min": 155,
     "next_hour_cop_net": 5.13,
     "next_hour_label": "Oggi 13:00",
     "today_window": {
@@ -4472,9 +4472,9 @@
     },
     "projection_to_tomorrow": {
       "start_tin_c": 20.6,
-      "min_tin_c": 17.49,
-      "end_tin_c": 17.49,
-      "hours_simulated": 21.7,
+      "min_tin_c": 17.5,
+      "end_tin_c": 17.5,
+      "hours_simulated": 21.6,
       "target_local": "09/12 11:00",
       "first_below_tmin_local": null,
       "first_below_safe_local": null
@@ -4485,11 +4485,11 @@
     "prearm_reason": null,
     "defer_recommended": false,
     "defer_reason": null,
-    "decision_summary": "☀️ In finestra COP attiva (11:00–16:00, restano 160m)",
+    "decision_summary": "☀️ In finestra COP attiva (11:00–16:00, restano 155m)",
     "decision_trace": [
       "Finestra Oggi: 11:00–16:00 (COP netto stimato 5.02, OAT +4.9°C, RH 57%, Brina BASSO, allineata a statica).",
       "Finestra Domani: 11:00–16:00 (COP netto 4.58, OAT +3.1°C, RH 67%, Brina BASSO).",
-      "Proiezione prudenziale sicurezza fino a domani 11:00 (21.7h, UA×1.15=0.220): 20.6°C → 17.5°C (min 17.5°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
+      "Proiezione prudenziale sicurezza fino a domani 11:00 (21.6h, UA×1.15=0.220): 20.6°C → 17.5°C (min 17.5°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
     ],
     "assumptions": {
       "ua_raw_c_24h_k": 0.191,
