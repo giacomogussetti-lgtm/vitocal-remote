@@ -55,7 +55,7 @@
   "min_cycle_end_temp_c": 8.2,
   "fine_shift_tuning_enabled": true,
   "comfort_target_temp_c": 20.5,
-  "comfort_dhw_enabled": true,
+  "comfort_dhw_enabled": false,
   "comfort_dhw_temp_c": 47,
   "comfort_dhw_auto_on_utc": null,
   "comfort_boost_enabled": false,

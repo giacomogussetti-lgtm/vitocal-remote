@@ -1,15 +1,14 @@
 {
-  "timestamp_utc": "2026-12-04T22:34:05.066461+00:00",
+  "timestamp_utc": "2026-12-08T10:42:37.675078+00:00",
   "command": "autopilot_update_comfort_targets",
   "params": {
     "comfort_target_temp_c": 20.5,
     "comfort_dhw_temp_c": 47,
-    "comfort_dhw_enabled": true,
-    "comfort_dhw_auto_on_utc": null,
+    "comfort_dhw_enabled": false,
     "comfort_boost_enabled": false
   },
   "success": true,
-  "message": "Curva impostata e verificata con successo: Inclinazione=0.6, Livello=6 | Temperatura Bollitore ACS impostata e verificata con successo: 47 °C | Setpoint BTicino aggiornato con successo a 26.0 °C (modalità: manual) | 🌡️ Aggiornato Comfort: Casa 20.5°C, ACS ON 47°C (LWT 39.8°C).",
+  "message": "Curva impostata e verificata con successo: Inclinazione=0.6, Livello=-2 | Temperatura Bollitore ACS impostata e verificata con successo: 10 °C | Setpoint BTicino aggiornato con successo a 26.0 °C (modalità: manual) | 🌡️ Aggiornato Comfort: Casa 20.5°C, ACS OFF (10°C) (LWT 32.3°C).",
   "sample_logged": true,
   "api_calls": {
     "v_reads": 6,
