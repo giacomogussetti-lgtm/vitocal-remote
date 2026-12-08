@@ -6,10 +6,10 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-12-08T08:15:56.826566+00:00",
+  "last_eval_utc": "2026-12-08T08:20:56.185217+00:00",
   "last_action_utc": "2026-12-08T05:31:04.131808+00:00",
-  "last_action_reason": "🔥 Comfort Casa H24 (20.1°C → 20.5°C, ACS ON 47°C): Avvicinamento Dolce (LWT 37.3°C, Trim +4K)",
-  "indoor_slope_c_per_h": -0.055,
+  "last_action_reason": "🔥 Comfort Casa H24 (20.2°C → 20.5°C, ACS ON 47°C): Avvicinamento Dolce (LWT 37.3°C, Trim +4K)",
+  "indoor_slope_c_per_h": -0.036,
   "calculated_target_lwt_c": 37.3,
   "calculated_pdc_setpoint_c": 21,
   "target_pdc_setpoint_c": 21,
@@ -27,7 +27,7 @@
   "heating_rod_delta_s": 0,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-12-08T08:15:56.826566+00:00",
+  "last_grundfos_run_utc": "2026-12-08T08:20:56.185217+00:00",
   "last_anti_seize_utc": null,
   "bticino_allow_on_until_utc": null,
   "error_counter_d6": 0,
@@ -77,7 +77,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "08/12 09:15",
+    "evaluated_local": "08/12 09:20",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -128,9 +128,9 @@
       "is_dynamic_shifted": false
     },
     "projection_to_tomorrow": {
-      "start_tin_c": 20.1,
-      "min_tin_c": 16.54,
-      "end_tin_c": 16.54,
+      "start_tin_c": 20.2,
+      "min_tin_c": 16.63,
+      "end_tin_c": 16.63,
       "hours_simulated": 25.7,
       "target_local": "09/12 11:00",
       "first_below_tmin_local": null,
@@ -146,7 +146,7 @@
     "decision_trace": [
       "Finestra Oggi: 11:00–16:00 (COP netto stimato 4.99, OAT +4.6°C, RH 53%, Brina BASSO, allineata a statica).",
       "Finestra Domani: 11:00–16:00 (COP netto 4.57, OAT +3.1°C, RH 67%, Brina BASSO).",
-      "Proiezione prudenziale sicurezza fino a domani 11:00 (25.7h, UA×1.15=0.220): 20.1°C → 16.5°C (min 16.5°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
+      "Proiezione prudenziale sicurezza fino a domani 11:00 (25.7h, UA×1.15=0.220): 20.2°C → 16.6°C (min 16.6°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
     ],
     "assumptions": {
       "ua_raw_c_24h_k": 0.191,
@@ -203,18 +203,18 @@
   "comfort_dhw_pre_evening_active": false,
   "comfort_dhw_pre_evening_date": null,
   "comfort_eta": {
-    "at_target": false,
-    "hours_min": 5.8,
-    "hours_max": 7.2,
-    "progress_pct": 91,
-    "ready_min_local": "08/12 15:03",
-    "ready_max_local": "08/12 16:27",
-    "summary": "Circa 6–7 ore (08/12 15:03 – 08/12 16:27)",
+    "at_target": true,
+    "hours_min": 0.0,
+    "hours_max": 0.0,
+    "progress_pct": 100,
+    "ready_min_local": "08/12 09:20",
+    "ready_max_local": "08/12 09:20",
+    "summary": "Casa già in temperatura di comfort",
     "weather_used": true,
     "forecast_days_count": 7,
-    "oat_min_c": 2.7,
-    "oat_max_c": 5.1,
-    "oat_avg_c": 4.2,
+    "oat_min_c": 2.8,
+    "oat_max_c": 2.8,
+    "oat_avg_c": 2.8,
     "frost_hours": 0.0,
     "daily_outlook": [
       {
@@ -289,20 +289,13 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-12-08",
-    "viessmann_reads": 206,
+    "viessmann_reads": 208,
     "viessmann_writes": 3,
-    "bticino_reads": 202,
+    "bticino_reads": 204,
     "bticino_writes": 0,
     "cronjob_patches": 0,
-    "github_runs": 101,
+    "github_runs": 102,
     "recent_events": [
-      {
-        "ts": "2026-12-07T08:16:02.549437+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-12-07T08:21:01.960288+00:00",
         "lbl": "telemetry_poll",
@@ -2559,6 +2552,13 @@
       },
       {
         "ts": "2026-12-08T08:15:56.789148+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
+      },
+      {
+        "ts": "2026-12-08T08:20:56.181540+00:00",
         "lbl": "telemetry_poll",
         "vr": 2,
         "br": 2,
