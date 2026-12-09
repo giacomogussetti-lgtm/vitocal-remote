@@ -1862,7 +1862,7 @@
     "frost_penalty_scale": 1.15,
     "tin_proj_samples_matched": 0,
     "tin_projection_mae_c": null,
-    "calibrated_utc": "2026-12-09T11:16:06.941705+00:00"
+    "calibrated_utc": "2026-12-09T11:20:51.180733+00:00"
   },
   "calibration_history": [
     {
@@ -4420,7 +4420,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "09/12 12:16",
+    "evaluated_local": "09/12 12:20",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -4429,7 +4429,7 @@
     "committed_window_end": "16:00",
     "in_window_now": true,
     "next_target_day": "today",
-    "remaining_window_min": 224,
+    "remaining_window_min": 220,
     "next_hour_cop_net": 4.74,
     "next_hour_label": "Oggi 12:00",
     "today_window": {
@@ -4485,7 +4485,7 @@
     "prearm_reason": null,
     "defer_recommended": false,
     "defer_reason": null,
-    "decision_summary": "☀️ In finestra COP attiva (11:00–16:00, restano 224m)",
+    "decision_summary": "☀️ In finestra COP attiva (11:00–16:00, restano 220m)",
     "decision_trace": [
       "Finestra Oggi: 11:00–16:00 (COP netto stimato 4.47, OAT +2.7°C, RH 69%, Brina BASSO, allineata a statica).",
       "Finestra Domani: 11:00–16:00 (COP netto 5.40, OAT +6.8°C, RH 61%, Brina BASSO).",
