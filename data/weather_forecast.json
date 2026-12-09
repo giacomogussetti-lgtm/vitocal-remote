@@ -1858,11 +1858,11 @@
     "oat_raw_mae_c": 0.93,
     "oat_mae_c": 0.63,
     "oat_max_abs_err_c": 2.57,
-    "frost_active_hours_matched": 66,
-    "frost_penalty_scale": 1.15,
+    "frost_active_hours_matched": 67,
+    "frost_penalty_scale": 1.16,
     "tin_proj_samples_matched": 0,
     "tin_projection_mae_c": null,
-    "calibrated_utc": "2026-12-09T13:05:42.675613+00:00"
+    "calibrated_utc": "2026-12-09T13:11:02.126767+00:00"
   },
   "calibration_history": [
     {
@@ -3044,16 +3044,6 @@
   ],
   "calibration_log": [
     {
-      "ts_utc": "2026-12-07T08:01:31.381088+00:00",
-      "oat_samples_matched": 106,
-      "oat_bias_c": -0.99,
-      "oat_raw_mae_c": 1.15,
-      "oat_mae_c": 0.64,
-      "oat_max_abs_err_c": 2.21,
-      "frost_penalty_scale": 0.99,
-      "tin_projection_mae_c": 0.09
-    },
-    {
       "ts_utc": "2026-12-07T09:01:29.543608+00:00",
       "oat_samples_matched": 107,
       "oat_bias_c": -0.99,
@@ -3441,6 +3431,16 @@
       "oat_mae_c": 0.62,
       "oat_max_abs_err_c": 2.57,
       "frost_penalty_scale": 1.15,
+      "tin_projection_mae_c": null
+    },
+    {
+      "ts_utc": "2026-12-09T13:11:02.126757+00:00",
+      "oat_samples_matched": 111,
+      "oat_bias_c": -0.63,
+      "oat_raw_mae_c": 0.93,
+      "oat_mae_c": 0.63,
+      "oat_max_abs_err_c": 2.57,
+      "frost_penalty_scale": 1.16,
       "tin_projection_mae_c": null
     }
   ],
@@ -3987,7 +3987,7 @@
       "icon": "⛅",
       "temp_c": 3.3,
       "rh_pct": 83,
-      "cop_net": 4.22,
+      "cop_net": 4.21,
       "frost_risk": "MEDIO",
       "precip_mm": 0.0,
       "solar_wm2": 184.0,
@@ -4002,7 +4002,7 @@
       "icon": "☀️",
       "temp_c": 2.6,
       "rh_pct": 89,
-      "cop_net": 3.86,
+      "cop_net": 3.85,
       "frost_risk": "ALTO",
       "precip_mm": 0.0,
       "solar_wm2": 101.0,
@@ -4017,7 +4017,7 @@
       "icon": "🌙",
       "temp_c": 2.7,
       "rh_pct": 74,
-      "cop_net": 4.25,
+      "cop_net": 4.24,
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 10.0,
@@ -4420,7 +4420,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "09/12 14:05",
+    "evaluated_local": "09/12 14:11",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -4429,26 +4429,26 @@
     "committed_window_end": "16:00",
     "in_window_now": true,
     "next_target_day": "today",
-    "remaining_window_min": 115,
+    "remaining_window_min": 109,
     "next_hour_cop_net": 4.36,
     "next_hour_label": "Oggi 14:00",
     "today_window": {
       "start_hhmm": "11:00",
       "end_hhmm": "16:00",
-      "avg_cop_net": 4.4,
+      "avg_cop_net": 4.39,
       "avg_cop_dry": 4.65,
       "avg_temp_c": 3.3,
       "avg_rh_pct": 77,
-      "avg_frost_loss_pct": 7.5,
+      "avg_frost_loss_pct": 7.6,
       "frost_risk": "MEDIO",
       "date": "2026-12-09",
       "static_start_hhmm": "11:00",
       "static_end_hhmm": "16:00",
-      "static_cop_net": 4.4,
+      "static_cop_net": 4.39,
       "cop_gain_vs_static": 0.0,
       "best_candidate_start": "11:00",
       "best_candidate_end": "16:00",
-      "best_candidate_cop_net": 4.4,
+      "best_candidate_cop_net": 4.39,
       "is_dynamic_shifted": false
     },
     "tomorrow_window": {
@@ -4472,9 +4472,9 @@
     },
     "projection_to_tomorrow": {
       "start_tin_c": 16.5,
-      "min_tin_c": 14.1,
-      "end_tin_c": 14.1,
-      "hours_simulated": 20.9,
+      "min_tin_c": 14.11,
+      "end_tin_c": 14.11,
+      "hours_simulated": 20.8,
       "target_local": "10/12 11:00",
       "first_below_tmin_local": null,
       "first_below_safe_local": null
@@ -4485,11 +4485,11 @@
     "prearm_reason": null,
     "defer_recommended": false,
     "defer_reason": null,
-    "decision_summary": "☀️ In finestra COP attiva (11:00–16:00, restano 115m)",
+    "decision_summary": "☀️ In finestra COP attiva (11:00–16:00, restano 109m)",
     "decision_trace": [
-      "Finestra Oggi: 11:00–16:00 (COP netto stimato 4.40, OAT +3.3°C, RH 77%, Brina MEDIO, allineata a statica).",
+      "Finestra Oggi: 11:00–16:00 (COP netto stimato 4.39, OAT +3.3°C, RH 77%, Brina MEDIO, allineata a statica).",
       "Finestra Domani: 11:00–16:00 (COP netto 5.47, OAT +7.1°C, RH 63%, Brina BASSO).",
-      "Proiezione prudenziale sicurezza fino a domani 11:00 (20.9h, UA×1.15=0.220): 16.5°C → 14.1°C (min 14.1°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
+      "Proiezione prudenziale sicurezza fino a domani 11:00 (20.8h, UA×1.15=0.220): 16.5°C → 14.1°C (min 14.1°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
     ],
     "assumptions": {
       "ua_raw_c_24h_k": 0.191,
@@ -4506,7 +4506,7 @@
       "oat_mae_c": 0.63,
       "oat_max_abs_err_c": 2.57,
       "oat_samples_matched": 111,
-      "frost_penalty_scale": 1.15,
+      "frost_penalty_scale": 1.16,
       "tin_projection_mae_c": null
     }
   }
