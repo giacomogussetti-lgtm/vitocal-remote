@@ -6,10 +6,10 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-12-10T00:05:44.630454+00:00",
+  "last_eval_utc": "2026-12-10T00:10:53.542258+00:00",
   "last_action_utc": "2026-12-09T18:36:05.475013+00:00",
-  "last_action_reason": "🔥 Comfort Casa H24 (16.1°C → 16.0°C, ACS OFF (10°C)): Mantenimento Efficiente (LWT 25.7°C, Trim +2K) [🌙 Eco Notte 16.0°C]",
-  "indoor_slope_c_per_h": -0.006,
+  "last_action_reason": "🔥 Comfort Casa H24 (16.0°C → 16.0°C, ACS OFF (10°C)): Mantenimento Efficiente (LWT 25.7°C, Trim +2K) [🌙 Eco Notte 16.0°C]",
+  "indoor_slope_c_per_h": -0.011,
   "calculated_target_lwt_c": 25.7,
   "calculated_pdc_setpoint_c": 16,
   "target_pdc_setpoint_c": 16,
@@ -27,7 +27,7 @@
   "heating_rod_delta_s": 0,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-12-10T00:05:44.630454+00:00",
+  "last_grundfos_run_utc": "2026-12-10T00:10:53.542258+00:00",
   "last_anti_seize_utc": null,
   "bticino_allow_on_until_utc": null,
   "error_counter_d6": 0,
@@ -77,7 +77,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "10/12 01:05",
+    "evaluated_local": "10/12 01:10",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -128,10 +128,10 @@
       "is_dynamic_shifted": false
     },
     "projection_to_tomorrow": {
-      "start_tin_c": 16.1,
-      "min_tin_c": 12.61,
-      "end_tin_c": 12.61,
-      "hours_simulated": 33.9,
+      "start_tin_c": 16.0,
+      "min_tin_c": 12.54,
+      "end_tin_c": 12.54,
+      "hours_simulated": 33.8,
       "target_local": "11/12 11:00",
       "first_below_tmin_local": null,
       "first_below_safe_local": null
@@ -146,7 +146,7 @@
     "decision_trace": [
       "Finestra Oggi: 11:00–16:00 (COP netto stimato 5.44, OAT +6.9°C, RH 66%, Brina BASSO, allineata a statica).",
       "Finestra Domani: 11:00–16:00 (COP netto 5.25, OAT +6.0°C, RH 60%, Brina BASSO).",
-      "Proiezione prudenziale sicurezza fino a domani 11:00 (33.9h, UA×1.15=0.220): 16.1°C → 12.6°C (min 12.6°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
+      "Proiezione prudenziale sicurezza fino a domani 11:00 (33.8h, UA×1.15=0.220): 16.0°C → 12.5°C (min 12.5°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
     ],
     "assumptions": {
       "ua_raw_c_24h_k": 0.191,
@@ -200,9 +200,9 @@
     "in_day_preheat_window": false,
     "dhw_pre_evening_active": false,
     "silent_trim_guard": false,
-    "slope_fast_c_per_h": -0.01,
+    "slope_fast_c_per_h": -0.02,
     "pause_lead_h": 0.5,
-    "pause_t_proj_c": 16.1
+    "pause_t_proj_c": 15.99
   },
   "comfort_dhw_pre_evening_active": false,
   "comfort_dhw_pre_evening_date": null,
@@ -211,8 +211,8 @@
     "hours_min": 0.0,
     "hours_max": 0.0,
     "progress_pct": 100,
-    "ready_min_local": "10/12 01:05",
-    "ready_max_local": "10/12 01:05",
+    "ready_min_local": "10/12 01:10",
+    "ready_max_local": "10/12 01:10",
     "summary": "Casa già in temperatura di comfort",
     "weather_used": true,
     "forecast_days_count": 6,
@@ -285,12 +285,12 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-12-10",
-    "viessmann_reads": 4,
+    "viessmann_reads": 6,
     "viessmann_writes": 0,
-    "bticino_reads": 4,
+    "bticino_reads": 6,
     "bticino_writes": 0,
     "cronjob_patches": 0,
-    "github_runs": 2,
+    "github_runs": 3,
     "recent_events": [
       {
         "ts": "2026-12-09T00:10:53.874862+00:00",
@@ -2349,6 +2349,13 @@
         "vr": 2,
         "br": 2,
         "gh": 1
+      },
+      {
+        "ts": "2026-12-10T00:10:53.535439+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
       }
     ]
   },
@@ -2360,7 +2367,7 @@
     "defrost_lwt_drop_p90_k": 9.3,
     "ua_building_c_24h_per_k": 0.191,
     "recommended_target_lwt_c": 24.5,
-    "pred_autonomy_hours": 11.4,
+    "pred_autonomy_hours": 11.5,
     "updated_utc": "2026-12-01T23:09:48.798689+00:00"
   },
   "comm_status": "online",
