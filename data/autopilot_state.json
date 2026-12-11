@@ -6,10 +6,10 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-12-11T17:20:04.369709+00:00",
+  "last_eval_utc": "2026-12-11T17:20:53.404197+00:00",
   "last_action_utc": "2026-12-11T16:45:07.231465+00:00",
   "last_action_reason": "🔥 Comfort Casa H24 (18.1°C → 19.0°C, ACS ON 42°C): Avvicinamento Dolce (LWT 32.6°C, Trim +3K)",
-  "indoor_slope_c_per_h": -0.003,
+  "indoor_slope_c_per_h": -0.005,
   "calculated_target_lwt_c": 32.6,
   "calculated_pdc_setpoint_c": 19,
   "target_pdc_setpoint_c": 19,
@@ -27,7 +27,7 @@
   "heating_rod_delta_s": 0,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-12-11T17:20:04.369709+00:00",
+  "last_grundfos_run_utc": "2026-12-11T17:20:53.404197+00:00",
   "last_anti_seize_utc": null,
   "bticino_allow_on_until_utc": null,
   "error_counter_d6": 0,
@@ -200,9 +200,9 @@
     "in_day_preheat_window": false,
     "dhw_pre_evening_active": false,
     "silent_trim_guard": false,
-    "slope_fast_c_per_h": -0.11,
-    "pause_lead_h": 0.93,
-    "pause_t_proj_c": 18.0
+    "slope_fast_c_per_h": -0.12,
+    "pause_lead_h": 0.9,
+    "pause_t_proj_c": 17.99
   },
   "comfort_dhw_pre_evening_active": false,
   "comfort_dhw_pre_evening_date": null,
@@ -293,12 +293,12 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-12-11",
-    "viessmann_reads": 457,
+    "viessmann_reads": 459,
     "viessmann_writes": 17,
-    "bticino_reads": 431,
+    "bticino_reads": 433,
     "bticino_writes": 3,
     "cronjob_patches": 0,
-    "github_runs": 216,
+    "github_runs": 217,
     "recent_events": [
       {
         "ts": "2026-12-10T17:20:58.929303+00:00",
@@ -2461,6 +2461,13 @@
       },
       {
         "ts": "2026-12-11T17:20:04.359330+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
+      },
+      {
+        "ts": "2026-12-11T17:20:53.398089+00:00",
         "lbl": "telemetry_poll",
         "vr": 2,
         "br": 2,
