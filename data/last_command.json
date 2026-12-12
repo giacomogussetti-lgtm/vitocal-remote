@@ -1,14 +1,15 @@
 {
-  "timestamp_utc": "2026-12-11T22:19:28.386980+00:00",
+  "timestamp_utc": "2026-12-12T14:56:35.148226+00:00",
   "command": "autopilot_update_comfort_targets",
   "params": {
     "comfort_target_temp_c": 18.0,
     "comfort_dhw_temp_c": 45,
-    "comfort_dhw_enabled": false,
+    "comfort_dhw_enabled": true,
+    "comfort_dhw_auto_on_utc": null,
     "comfort_boost_enabled": false
   },
   "success": true,
-  "message": "Curva inviata con successo (Slope: 0.6, Shift: -2). Sincronizzazione cloud in corso (letti: Slope 0.6, Shift -3). | Comando Temperatura Bollitore ACS inviato con successo (10.0 °C). Sincronizzazione cloud Viessmann in corso (lettura temporanea: 42 °C). | Setpoint BTicino aggiornato con successo a 26.0 °C (modalità: manual) | 🌡️ Aggiornato Comfort: Casa 18.0°C, ACS OFF (10°C) (LWT 28.6°C).",
+  "message": "Curva inviata con successo (Slope: 0.6, Shift: -1). Sincronizzazione cloud in corso (letti: Slope 0.6, Shift 0). | Comando Temperatura Bollitore ACS inviato con successo (45.0 °C). Sincronizzazione cloud Viessmann in corso (lettura temporanea: 10 °C). | Setpoint BTicino aggiornato con successo a 26.0 °C (modalità: manual) | 🌡️ Aggiornato Comfort: Casa 18.0°C, ACS ON 45°C (LWT 29.8°C).",
   "sample_logged": true,
   "api_calls": {
     "v_reads": 6,
