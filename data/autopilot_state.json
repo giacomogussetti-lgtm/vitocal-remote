@@ -6,10 +6,10 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-12-12T09:55:51.648373+00:00",
+  "last_eval_utc": "2026-12-12T10:01:16.663364+00:00",
   "last_action_utc": "2026-12-12T09:40:53.179738+00:00",
   "last_action_reason": "🔥 Comfort Casa H24 (18.2°C → 18.0°C, ACS OFF (10°C)): Mantenimento Efficiente (LWT 30.8°C, Trim +4K)",
-  "indoor_slope_c_per_h": 0.06,
+  "indoor_slope_c_per_h": 0.072,
   "calculated_target_lwt_c": 30.8,
   "calculated_pdc_setpoint_c": 18,
   "target_pdc_setpoint_c": 18,
@@ -27,7 +27,7 @@
   "heating_rod_delta_s": 0,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-12-12T09:55:51.648373+00:00",
+  "last_grundfos_run_utc": "2026-12-12T10:01:16.663364+00:00",
   "last_anti_seize_utc": null,
   "bticino_allow_on_until_utc": null,
   "error_counter_d6": 0,
@@ -77,16 +77,16 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "12/12 10:55",
+    "evaluated_local": "12/12 11:01",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
     "was_postponed_now": false,
     "committed_window_start": "11:00",
     "committed_window_end": "16:00",
-    "in_window_now": false,
+    "in_window_now": true,
     "next_target_day": "today",
-    "remaining_window_min": 0,
+    "remaining_window_min": 299,
     "next_hour_cop_net": 4.75,
     "next_hour_label": "Oggi 11:00",
     "today_window": {
@@ -129,9 +129,9 @@
     },
     "projection_to_tomorrow": {
       "start_tin_c": 18.2,
-      "min_tin_c": 14.8,
-      "end_tin_c": 14.8,
-      "hours_simulated": 24.1,
+      "min_tin_c": 14.82,
+      "end_tin_c": 14.82,
+      "hours_simulated": 24.0,
       "target_local": "13/12 11:00",
       "first_below_tmin_local": null,
       "first_below_safe_local": null
@@ -142,11 +142,11 @@
     "prearm_reason": null,
     "defer_recommended": false,
     "defer_reason": null,
-    "decision_summary": "🕒 Fuori finestra (11:00–16:00): attesa ora migliore o emergenza ≤ 6.8°C",
+    "decision_summary": "☀️ In finestra COP attiva (11:00–16:00, restano 299m)",
     "decision_trace": [
       "Finestra Oggi: 11:00–16:00 (COP netto stimato 4.75, OAT +3.0°C, RH 48%, Brina BASSO, allineata a statica).",
       "Finestra Domani: 11:00–16:00 (COP netto 4.71, OAT +3.0°C, RH 58%, Brina BASSO).",
-      "Proiezione prudenziale sicurezza fino a domani 11:00 (24.1h, UA×1.15=0.220): 18.2°C → 14.8°C (min 14.8°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
+      "Proiezione prudenziale sicurezza fino a domani 11:00 (24.0h, UA×1.15=0.220): 18.2°C → 14.8°C (min 14.8°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
     ],
     "assumptions": {
       "ua_raw_c_24h_k": 0.191,
@@ -159,10 +159,10 @@
       "min_cycle_minutes": 120,
       "arbitrage_cop_delta": 0.25,
       "oat_bias_c": -0.27,
-      "oat_raw_mae_c": 1.21,
+      "oat_raw_mae_c": 1.2,
       "oat_mae_c": 1.18,
       "oat_max_abs_err_c": 4.07,
-      "oat_samples_matched": 107,
+      "oat_samples_matched": 108,
       "frost_penalty_scale": 0.6,
       "tin_projection_mae_c": null
     }
@@ -200,7 +200,7 @@
     "in_day_preheat_window": false,
     "dhw_pre_evening_active": false,
     "silent_trim_guard": false,
-    "slope_fast_c_per_h": 0.06,
+    "slope_fast_c_per_h": 0.07,
     "pause_lead_h": 0.5,
     "pause_t_proj_c": 18.2
   },
@@ -211,8 +211,8 @@
     "hours_min": 0.0,
     "hours_max": 0.0,
     "progress_pct": 100,
-    "ready_min_local": "12/12 10:55",
-    "ready_max_local": "12/12 10:55",
+    "ready_min_local": "12/12 11:01",
+    "ready_max_local": "12/12 11:01",
     "summary": "Casa già in temperatura di comfort",
     "weather_used": true,
     "forecast_days_count": 7,
@@ -293,12 +293,12 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-12-12",
-    "viessmann_reads": 256,
+    "viessmann_reads": 258,
     "viessmann_writes": 9,
-    "bticino_reads": 247,
+    "bticino_reads": 249,
     "bticino_writes": 7,
     "cronjob_patches": 0,
-    "github_runs": 120,
+    "github_runs": 121,
     "recent_events": [
       {
         "ts": "2026-12-11T10:01:31.966628+00:00",
@@ -2581,6 +2581,13 @@
       },
       {
         "ts": "2026-12-12T09:55:51.609763+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
+      },
+      {
+        "ts": "2026-12-12T10:01:16.657034+00:00",
         "lbl": "telemetry_poll",
         "vr": 2,
         "br": 2,
