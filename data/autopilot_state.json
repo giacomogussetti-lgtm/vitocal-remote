@@ -6,10 +6,10 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-12-15T23:05:48.298312+00:00",
+  "last_eval_utc": "2026-12-15T23:07:20.927001+00:00",
   "last_action_utc": "2026-12-15T23:02:19.050609+00:00",
   "last_action_reason": "🔥 Comfort Casa H24 (16.1°C → 14.2°C, ACS OFF (10°C)): Pausa Solare (PdC Standby · Scarico Puffer) [🌙 Eco Notte 14.2°C]",
-  "indoor_slope_c_per_h": -0.042,
+  "indoor_slope_c_per_h": -0.041,
   "calculated_target_lwt_c": 24.0,
   "calculated_pdc_setpoint_c": 14,
   "target_pdc_setpoint_c": 14,
@@ -27,11 +27,29 @@
   "heating_rod_delta_s": 0,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-12-15T23:05:48.298312+00:00",
+  "last_grundfos_run_utc": "2026-12-15T23:07:20.927001+00:00",
   "last_anti_seize_utc": null,
   "bticino_allow_on_until_utc": null,
   "error_counter_d6": 0,
   "recent_wo1c_events": [
+    {
+      "ts": "2026-12-16T00:04:10.000Z",
+      "actor": "Circolatore IDU (Acqua)",
+      "desc": "Pompa IDU -> 0%",
+      "info_s": 120
+    },
+    {
+      "ts": "2026-12-16T00:02:14.000Z",
+      "actor": "Circolatore IDU (Acqua)",
+      "desc": "Pompa IDU -> 100%",
+      "info_s": 117
+    },
+    {
+      "ts": "2026-12-16T00:02:11.000Z",
+      "actor": "Compressore",
+      "desc": "Arresto / Pausa Compressore",
+      "info_s": 180
+    },
     {
       "ts": "2026-12-15T22:31:55.000Z",
       "actor": "Compressore",
@@ -43,24 +61,6 @@
       "actor": "Ventola ODU (Evaporatore)",
       "desc": "Ventola ODU -> 100%",
       "info_s": 120
-    },
-    {
-      "ts": "2026-12-15T22:29:55.000Z",
-      "actor": "Circolatore IDU (Acqua)",
-      "desc": "Pompa IDU -> 100%",
-      "info_s": 120
-    },
-    {
-      "ts": "2026-12-15T21:02:51.000Z",
-      "actor": "Circolatore IDU (Acqua)",
-      "desc": "Pompa IDU -> 0%",
-      "info_s": 120
-    },
-    {
-      "ts": "2026-12-15T21:00:55.000Z",
-      "actor": "Circolatore IDU (Acqua)",
-      "desc": "Pompa IDU -> 100%",
-      "info_s": 117
     }
   ],
   "active_window_start_local": null,
@@ -77,7 +77,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "16/12 00:05",
+    "evaluated_local": "16/12 00:07",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -178,7 +178,7 @@
   "comfort_applied_sp_c": 14,
   "comfort_applied_shift_k": -1,
   "comfort_last_defrost_utc": "2026-12-15T20:01:23.670981+00:00",
-  "comfort_last_off_utc": "2026-12-15T23:05:48.298312+00:00",
+  "comfort_last_off_utc": "2026-12-15T23:07:20.927001+00:00",
   "comfort_last_shift_dir": 0,
   "comfort_solar_pause_since_utc": "2026-12-15T23:02:19.050609+00:00",
   "comfort_solar_gf_paused": false,
@@ -211,8 +211,8 @@
     "hours_min": 0.0,
     "hours_max": 0.0,
     "progress_pct": 100,
-    "ready_min_local": "16/12 00:05",
-    "ready_max_local": "16/12 00:05",
+    "ready_min_local": "16/12 00:07",
+    "ready_max_local": "16/12 00:07",
     "summary": "Casa già in temperatura di comfort",
     "weather_used": true,
     "forecast_days_count": 6,
@@ -285,12 +285,12 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-12-15",
-    "viessmann_reads": 573,
+    "viessmann_reads": 575,
     "viessmann_writes": 10,
-    "bticino_reads": 556,
+    "bticino_reads": 558,
     "bticino_writes": 4,
     "cronjob_patches": 0,
-    "github_runs": 279,
+    "github_runs": 280,
     "recent_events": [
       {
         "ts": "2026-12-14T23:10:51.889539+00:00",
@@ -2358,6 +2358,13 @@
       },
       {
         "ts": "2026-12-15T23:05:48.295243+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
+      },
+      {
+        "ts": "2026-12-15T23:07:20.919176+00:00",
         "lbl": "telemetry_poll",
         "vr": 2,
         "br": 2,
