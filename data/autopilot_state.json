@@ -6,10 +6,10 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-12-15T22:45:54.637366+00:00",
+  "last_eval_utc": "2026-12-15T22:50:52.341402+00:00",
   "last_action_utc": "2026-12-15T21:40:53.005242+00:00",
   "last_action_reason": "🔥 Comfort Casa H24 (16.1°C → 15.2°C, ACS OFF (10°C)): Mantenimento Efficiente (LWT 24.5°C, Trim +3K) [🌙 Eco Notte 15.2°C]",
-  "indoor_slope_c_per_h": -0.049,
+  "indoor_slope_c_per_h": -0.048,
   "calculated_target_lwt_c": 24.5,
   "calculated_pdc_setpoint_c": 15,
   "target_pdc_setpoint_c": 15,
@@ -27,7 +27,7 @@
   "heating_rod_delta_s": 0,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-12-15T22:45:54.637366+00:00",
+  "last_grundfos_run_utc": "2026-12-15T22:50:52.341402+00:00",
   "last_anti_seize_utc": null,
   "bticino_allow_on_until_utc": null,
   "error_counter_d6": 0,
@@ -77,7 +77,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "15/12 23:45",
+    "evaluated_local": "15/12 23:50",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -129,8 +129,8 @@
     },
     "projection_to_tomorrow": {
       "start_tin_c": 16.1,
-      "min_tin_c": 15.12,
-      "end_tin_c": 15.12,
+      "min_tin_c": 15.13,
+      "end_tin_c": 15.13,
       "hours_simulated": 11.2,
       "target_local": "16/12 11:00",
       "first_below_tmin_local": null,
@@ -211,8 +211,8 @@
     "hours_min": 0.0,
     "hours_max": 0.0,
     "progress_pct": 100,
-    "ready_min_local": "15/12 23:45",
-    "ready_max_local": "15/12 23:45",
+    "ready_min_local": "15/12 23:50",
+    "ready_max_local": "15/12 23:50",
     "summary": "Casa già in temperatura di comfort",
     "weather_used": true,
     "forecast_days_count": 7,
@@ -293,20 +293,13 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-12-15",
-    "viessmann_reads": 555,
+    "viessmann_reads": 557,
     "viessmann_writes": 5,
-    "bticino_reads": 545,
+    "bticino_reads": 547,
     "bticino_writes": 3,
     "cronjob_patches": 0,
-    "github_runs": 273,
+    "github_runs": 274,
     "recent_events": [
-      {
-        "ts": "2026-12-14T22:45:59.018811+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-12-14T22:50:53.250762+00:00",
         "lbl": "telemetry_poll",
@@ -2355,6 +2348,13 @@
         "vr": 2,
         "br": 2,
         "gh": 1
+      },
+      {
+        "ts": "2026-12-15T22:50:52.333200+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
       }
     ]
   },
@@ -2369,6 +2369,6 @@
     "pred_autonomy_hours": 13.0,
     "updated_utc": "2026-12-01T23:09:48.798689+00:00"
   },
-  "comm_status": "partial_bticino",
+  "comm_status": "online",
   "comfort_schedule_24h_applied": true
 }
