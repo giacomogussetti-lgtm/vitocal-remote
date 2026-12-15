@@ -56,6 +56,17 @@ function isDhwChargingSampleJs(s) {
 }
 window.isDhwChargingSampleJs = isDhwChargingSampleJs;
 
+// Real electricity tariff calibrated from Hera Ti Tutela Casa EE 24 - V16 bill (6 kW non-resident):
+// Variable: (0.183575 energy + 0.048025 grid/system + 0.022700 excise) * 1.10 VAT = 0.27973 EUR/kWh
+// Fixed: (21.93 fixed + 11.86 power 6kW) * 1.10 VAT = 37.17 EUR/month (1.222 EUR/day)
+const BILL_TARIFF = {
+  costPerKwh: 0.27973,
+  fixedMonthlyEur: 37.17,
+  fixedDailyEur: 1.222,
+  offerName: "Hera Ti Tutela Casa EE 24 (6 kW non res.)",
+};
+window.BILL_TARIFF = BILL_TARIFF;
+
 function _isDefrostSampleAnalytics(items, idx, blackoutFlags) {
   if (!items || idx < 0 || idx >= items.length) return false;
   if (blackoutFlags && blackoutFlags[idx]) return false;
@@ -80,6 +91,7 @@ function _isDefrostSampleAnalytics(items, idx, blackoutFlags) {
   if (mod > 0 && !isDhwCur && lwt != null && ewt != null && lwt < 45.0 && (lwt - ewt) <= 0.5) return true;
   if (mod > 0 && isDhwCur && lwt != null && ewt != null && lwt < 45.0 && (lwt - ewt) <= 0.0) return true;
   if (tsuc != null && oat != null && (tsuc - oat) >= 8.0) return true;
+  if (tsuc != null && !isDhwCur && tsuc >= 18.0) return true;
   if (phg != null && phg <= 12.0 && lwt != null && lwt >= 18.0) return true;
 
   const curTs = new Date(s.timestamp_utc).getTime();
@@ -159,19 +171,24 @@ function detectOilRecoveryEventsJs(items, blackoutFlags, defFlags) {
 
     let nextIsDef = false;
     for (let n = i + 1; n < Math.min(items.length, i + 3); n++) {
-      if ((tsList[n] - curTs) <= 10.5 * 60 * 1000 && defFlags && defFlags[n]) {
+      if ((tsList[n] - curTs) <= 11.0 * 60 * 1000 && defFlags && defFlags[n]) {
         nextIsDef = true;
         break;
       }
     }
     if (nextIsDef) continue;
 
-    let ns = null;
+    // Collect up to 2 valid subsequent heating polls within 13 min (2-poll 6-10m oil recovery plateaus: 30->74->75->30%)
+    const nextMods = [];
     for (let n = i + 1; n < items.length; n++) {
       if (blackoutFlags && blackoutFlags[n]) continue;
-      if ((tsList[n] - curTs) > 10.5 * 60 * 1000) break;
-      if (String((items[n] && items[n].compressor_phase) || "").toLowerCase() === "heating") {
-        ns = items[n];
+      if ((tsList[n] - curTs) > 13.0 * 60 * 1000) break;
+      const nPh = String((items[n] && items[n].compressor_phase) || "").toLowerCase();
+      if (nPh === "heating") {
+        nextMods.push(Number(items[n].compressor_modulation_percent) || 0);
+        if (nextMods.length >= 2) break;
+      } else if (["off", "pause", "standby"].includes(nPh)) {
+        nextMods.push(0);
         break;
       }
     }
@@ -188,12 +205,15 @@ function detectOilRecoveryEventsJs(items, blackoutFlags, defFlags) {
     const pphg = ps.hot_gas_pressure_bar != null ? Number(ps.hot_gas_pressure_bar) : null;
 
     let kind = null;
-    if (pmod <= 60 && mod >= 68 && (mod - pmod) >= 15) {
+    const isModJump = (
+      (pmod <= 60 && mod >= 68 && (mod - pmod) >= 15)
+      || (pmod <= 50 && mod >= 62 && (mod - pmod) >= 18)
+    );
+    const dropsSoon = (nextMods.length === 0) || nextMods.some(nm => nm <= mod - 12);
+    if (isModJump && dropsSoon) {
       if (lwt != null && plwt != null && (lwt - plwt) >= 0.8 && buf != null && pbuf != null && (buf - pbuf) >= -0.2) {
         if ((thg != null && pthg != null && (thg - pthg) >= 4.0) || (phg != null && pphg != null && (phg - pphg) >= 0.7)) {
-          if (!ns || (Number(ns.compressor_modulation_percent) || 0) <= mod - 12) {
-            kind = "OIL_PEAK";
-          }
+          kind = "OIL_PEAK";
         }
       }
     }
@@ -203,6 +223,9 @@ function detectOilRecoveryEventsJs(items, blackoutFlags, defFlags) {
       }
     }
     if (kind) {
+      if (events.length > 0 && (curTs - events[events.length - 1].ts) <= 15 * 60 * 1000) {
+        continue;
+      }
       events.push({ idx: i, ts: curTs, kind });
     }
   }
@@ -210,7 +233,7 @@ function detectOilRecoveryEventsJs(items, blackoutFlags, defFlags) {
 }
 window.detectOilRecoveryEventsJs = detectOilRecoveryEventsJs;
 
-function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25, freezeThreshold = 5.0) {
+function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = BILL_TARIFF.costPerKwh, freezeThreshold = 5.0) {
   if (!samples || samples.length === 0) {
     return getEmptyAnalytics(hoursRequested);
   }
@@ -348,7 +371,7 @@ function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25,
   } else if (isShortCycling) {
     score = Math.max(35, 100 - (totalStarts * 10) - (parseFloat(durAvg) < 15 ? 20 : 10));
     verdict = "⚠️ Short-Cycling Rilevato (Cicli Brevi)";
-    diagnosis = `La PdC ha effettuato ${totalStarts} avviamenti di soli ${durAvg} min in media. Sui 200L di puffer, la macchina si arresta precocemente. Suggerito sincronizzare con Grundfos.`;
+    diagnosis = `La PdC ha effettuato ${totalStarts} avviamenti di soli ${durAvg} min in media. Sui 150L di puffer, la macchina si arresta precocemente. Suggerito sincronizzare con Grundfos.`;
   } else if (parseFloat(durAvg) >= 40) {
     const defrostPenalty = Math.min(20, defrostEpisodes * 3);
     score = Math.max(55, (highPct < 20 ? 95 : (highPct < 55 ? 85 : 75)) - defrostPenalty);
@@ -503,7 +526,11 @@ function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25,
     : 0;
   const avgPowerKw = parseFloat((totalElecKwh / effectiveHours).toFixed(3));
   const estimatedCostEur = parseFloat((totalElecKwh * costPerKwh).toFixed(2));
+  const fixedCostPeriodEur = parseFloat(((effectiveHours / 24.0) * BILL_TARIFF.fixedDailyEur).toFixed(2));
+  const estimatedTotalBillEur = parseFloat((estimatedCostEur + fixedCostPeriodEur).toFixed(2));
   const projectedDailyCost = parseFloat(((totalElecKwh / effectiveHours) * 24 * costPerKwh).toFixed(2));
+  const projectedDailyTotalBillEur = parseFloat((projectedDailyCost + BILL_TARIFF.fixedDailyEur).toFixed(2));
+  const projectedMonthlyBillEur = parseFloat((projectedDailyCost * 30.44 + BILL_TARIFF.fixedMonthlyEur).toFixed(2));
   const rodKwhClean = parseFloat(rodElecKwh.toFixed(2));
   const elecHeatPumpKwh = parseFloat(Math.max(0, totalElecKwh - rodKwhClean).toFixed(2));
   const freeAirKwh = parseFloat(Math.max(0, totalThermalNetKwh - totalElecKwh).toFixed(1));
@@ -667,7 +694,12 @@ function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = 0.25,
     dailyBreakdown,
     avgPowerKw,
     estimatedCostEur,
+    fixedCostPeriodEur,
+    estimatedTotalBillEur,
     projectedDailyCost,
+    projectedDailyTotalBillEur,
+    projectedMonthlyBillEur,
+    billTariff: BILL_TARIFF,
     minIndoor: minIndoor.toFixed(1),
     minBuffer: minBuffer.toFixed(1),
     minOutdoor: minOutdoor.toFixed(1),
@@ -706,7 +738,9 @@ function getEmptyAnalytics(hours) {
     livePower: { pElecKw: 0, pThermalKw: 0, liveCop: 0, isRunning: false, gfOn: false, isDhw: false, isDefrost: false },
     activityRuns: [],
     windowSeries: [], dailyBreakdown: [],
-    avgPowerKw: 0, estimatedCostEur: 0, projectedDailyCost: 0,
+    avgPowerKw: 0, estimatedCostEur: 0, fixedCostPeriodEur: 0, estimatedTotalBillEur: 0,
+    projectedDailyCost: 0, projectedDailyTotalBillEur: BILL_TARIFF.fixedDailyEur,
+    projectedMonthlyBillEur: BILL_TARIFF.fixedMonthlyEur, billTariff: BILL_TARIFF,
     minIndoor: "--", minBuffer: "--", minOutdoor: "--", safetyMargin: 0,
     safetyStatus: "safe", safetyVerdict: "Dati insufficienti", safetyAdvice: "", cycles: []
   };

@@ -486,9 +486,9 @@ function renderSynopticPortrait(m) {
       <text x="48" y="29" fill="#38bdf8" font-size="12" font-weight="800" text-anchor="middle">${m.ret}</text>
     </g>
 
-    <!-- 4. PUFFER INERZIALE 200 L (+ SCADA Anti-Stacco 7209 Gauge) -->
+    <!-- 4. PUFFER INERZIALE 150 L (+ SCADA Anti-Stacco 7209 Gauge) -->
     <rect x="36" y="456" width="348" height="168" rx="26" fill="url(#pufferGrad)" stroke="#f59e0b" stroke-width="2.4" />
-    <text x="210" y="475" fill="#f59e0b" font-size="11.2" font-weight="800" text-anchor="middle">PUFFER INERZIALE 200 L (Sensore Regolaz. WO1C)</text>
+    <text x="210" y="475" fill="#f59e0b" font-size="11.2" font-weight="800" text-anchor="middle">PUFFER INERZIALE 150 L (Sensore Regolaz. WO1C)</text>
     <rect x="52" y="483" width="150" height="58" rx="8" fill="#0f172a" stroke="#f59e0b" stroke-width="1.3" />
     <text x="127" y="498" fill="#94a3b8" font-size="7.5" font-weight="700" text-anchor="middle">🌡️ PUFFER REALE</text>
     <text x="127" y="523" fill="#fbbf24" font-size="15.5" font-weight="800" text-anchor="middle">${m.buffer}</text>
@@ -673,9 +673,9 @@ function renderSynopticLandscape(m) {
     <rect x="34" y="502" width="352" height="30" rx="6" fill="#0f172a" stroke="#334155" />
     <text x="210" y="521" fill="#94a3b8" font-size="9" font-weight="700" text-anchor="middle">COP Stag. WO1C: <tspan fill="#10b981" font-weight="800">${m.copH} / ${m.copTot}</tspan>  |  MODO: ${m.mode}</text>
 
-    <!-- 3. ZONE B: PUFFER INERZIALE 200 L (+ SCADA Anti-Stacco 7209 Gauge) -->
+    <!-- 3. ZONE B: PUFFER INERZIALE 150 L (+ SCADA Anti-Stacco 7209 Gauge) -->
     <rect x="570" y="102" width="150" height="414" rx="28" fill="url(#pufferGrad)" stroke="#f59e0b" stroke-width="2.5" />
-    <text x="645" y="134" fill="#f59e0b" font-size="12.5" font-weight="800" text-anchor="middle">PUFFER 200 L</text>
+    <text x="645" y="134" fill="#f59e0b" font-size="12.5" font-weight="800" text-anchor="middle">PUFFER 150 L</text>
     <text x="645" y="149" fill="#94a3b8" font-size="8.5" text-anchor="middle">(Sensore WO1C)</text>
 
     <rect x="582" y="162" width="126" height="54" rx="8" fill="#0f172a" stroke="#f59e0b" stroke-width="1.3" />
@@ -1173,7 +1173,7 @@ function computeWo1cCutoffMargin(d, samplesList) {
           sub: lwtMarg != null ? `Marg. ${lwtMarg >= 0 ? "+" : ""}${lwtMarg.toFixed(1)} K` : "Soglia guardia 12.0 °C",
         },
         {
-          lbl: "Puffer 200L (BUF)",
+          lbl: "Puffer 150L (BUF)",
           val: buf != null ? `${buf.toFixed(1)}° / min 17.0°` : "--",
           sub: bufMarg != null ? `Marg. ${bufMarg >= 0 ? "+" : ""}${bufMarg.toFixed(1)} K` : "Riserva accumulo",
         },

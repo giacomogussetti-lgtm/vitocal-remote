@@ -62,7 +62,7 @@ logger = logging.getLogger(__name__)
 AVAILABLE_CHANNELS = [
     # Left Axis: Temperatures (°C)
     ("external_temp_c", "T Esterna Sonda PdC", "°C", "left", "#38bdf8", True, Qt.PenStyle.SolidLine),
-    ("buffer_temp_c", "T Accumulo Puffer 200L", "°C", "left", "#f59e0b", True, Qt.PenStyle.SolidLine),
+    ("buffer_temp_c", "T Accumulo Puffer 150L", "°C", "left", "#f59e0b", True, Qt.PenStyle.SolidLine),
     ("pdc_supply_temp_c", "T Mandata Pompa di Calore", "°C", "left", "#ef4444", True, Qt.PenStyle.SolidLine),
     ("pdc_return_temp_c", "T Ritorno Pompa di Calore", "°C", "left", "#f43f5e", False, Qt.PenStyle.SolidLine),
     ("indoor_temp_bticino_c", "T Interna Corridoio (BTicino)", "°C", "left", "#10b981", True, Qt.PenStyle.SolidLine),
@@ -683,7 +683,7 @@ class MainWindow(QMainWindow):
         layout = QHBoxLayout(self.tab_dashboard)
         layout.setSpacing(16)
 
-        left_box = QGroupBox("POMPA DI CALORE VIESSMANN VITOCAL 111-S (Circuito Primario & Puffer 200 L)")
+        left_box = QGroupBox("POMPA DI CALORE VIESSMANN VITOCAL 111-S (Circuito Primario & Puffer 150 L)")
         left_layout = QVBoxLayout(left_box)
 
         grid_v = QGridLayout()
@@ -705,7 +705,7 @@ class MainWindow(QMainWindow):
             return lbl_val
 
         self.val_ext_temp = add_metric(0, 0, "TEMPERATURA ESTERNA")
-        self.val_buffer_temp = add_metric(0, 1, "PUFFER INERZIALE 200L")
+        self.val_buffer_temp = add_metric(0, 1, "PUFFER INERZIALE 150L")
         self.val_dhw_temp = add_metric(0, 2, "BOLLITORE ACS")
 
         self.val_supply_temp = add_metric(1, 0, "MANDATA PDC")
@@ -758,7 +758,7 @@ class MainWindow(QMainWindow):
         right_layout.addWidget(self.banner_grundfos)
 
         self.lbl_hydraulic_sync = QLabel(
-            "Stato Accoppiamento Termodinamico:\n• Grundfos SPENTA: la PdC carica solo i 200 L di puffer.\n"
+            "Stato Accoppiamento Termodinamico:\n• Grundfos SPENTA: la PdC carica solo i 150 L di puffer.\n"
             "• Grundfos ACCESA: calore trasferito direttamente al massetto radiante ad alta inerzia."
         )
         self.lbl_hydraulic_sync.setStyleSheet("color: #9ca3af; font-size: 12px; background: #16181e; padding: 12px; border-radius: 6px; margin-top: 10px;")
@@ -1030,7 +1030,7 @@ class MainWindow(QMainWindow):
             "💡 <b>Obiettivo Termodinamico Chiave:</b>\n"
             "Sincronizzare l'accensione della PdC nelle ore centrali più calde (massimo COP) "
             "con l'avvio forzato della Grundfos per immagazzinare calore nel massetto radiante, "
-            "evitando che la PdC da 11 kW saturi i soli 200 litri di puffer lavorando a cicli brevi."
+            "evitando che la PdC da 11 kW saturi i soli 150 litri di puffer lavorando a cicli brevi."
         )
         lbl_memo_desc.setWordWrap(True)
         lbl_memo_desc.setStyleSheet("color: #cbd5e1; font-size: 11px; line-height: 1.4;")

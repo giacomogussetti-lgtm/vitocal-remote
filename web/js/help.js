@@ -73,7 +73,7 @@ const HELP_CATALOG = {
   },
   ap_delta_lwt: {
     title: "🎯 Salto Acqua ΔT (K) su Puffer",
-    what: "Differenza aggiunta alla temperatura casa per calcolare l'obiettivo acqua sulla Sonda Puffer 200L (su cui regola la WO1C): Target Acqua = clamp(T_in + ΔT, Min, Max).",
+    what: "Differenza aggiunta alla temperatura casa per calcolare l'obiettivo acqua sulla Sonda Puffer 150L (su cui regola la WO1C): Target Acqua = clamp(T_in + ΔT, Min, Max).",
     impact: "Sui log reali (k_radiante ≈ 0.34 kW/K), +15.5 K porta il puffer a ~22.5–23.5 °C (mandata ~24 °C): il pavimento assorbe ~4.8 kWₜ continui facendo modulare la 11 kW dolce al 35–55% con pochissimi defrost.",
     tip: "15.0–16.0 K è lo sweet spot: più basso rischierebbe di avvicinare la potenza minima (~3.5 kWₜ); oltre 18 K alza la modulazione e moltiplica la brina a OAT 2–5 °C."
   },
@@ -128,8 +128,8 @@ const HELP_CATALOG = {
   ap_drain_min: {
     title: "💧 Scarico Puffer (min)",
     what: "Minuti in cui la pompa secondaria Grundfos resta accesa da sola dopo aver spento il compressore Viessmann.",
-    impact: "Recupera tutta l'energia rimasta calda nei 200 litri del puffer cedendola al pavimento radiante anziché lasciarla raffreddare inutilmente nel box (termina prima se Puffer ≤ 13.8 °C).",
-    tip: "20–30 minuti bastano in genere per svuotare completamente il puffer da 200 L."
+    impact: "Recupera tutta l'energia rimasta calda nei 150 litri del puffer cedendola al pavimento radiante anziché lasciarla raffreddare inutilmente nel box (termina prima se Puffer ≤ 13.8 °C).",
+    tip: "20–35 minuti bastano in genere per svuotare completamente il puffer da 150 L."
   },
   ap_cop_window: {
     title: "☀️ Finestra COP (Inizio / Fine)",
@@ -200,7 +200,7 @@ const HELP_CATALOG = {
   cmd_profiles_smart: {
     title: "🎯 Scenari & Profili Coordinati (PdC + Consenso Pompa)",
     what: "Combina in un solo tocco i parametri Vitocal (modo, curva, temperature, fascia oraria) e il consenso relè del BTicino Smarther.",
-    impact: "Poiché nel tuo impianto il BTicino funge da interruttore ON/OFF della Grundfos, coordinare entrambi evita che la PdC scaldi i soli 200L del puffer a pompa ferma.",
+    impact: "Poiché nel tuo impianto il BTicino funge da interruttore ON/OFF della Grundfos, coordinare entrambi evita che la PdC scaldi i soli 150L del puffer a pompa ferma.",
     tip: "Puoi usare i 4 profili pronti oppure salvare le impostazioni attuali con '➕ Salva Attuale'."
   },
   api_quota_monitor: {
@@ -212,7 +212,7 @@ const HELP_CATALOG = {
   cmd_sync_pulse: {
     title: "⚡ Ciclo Sincronizzato (PdC + Grundfos)",
     what: "Accende contemporaneamente la Vitocal (Riscaldamento + ACS) e forza la pompa secondaria Grundfos impostando il BTicino in manuale a tempo.",
-    impact: "Evita che la Vitocal scaldi i soli 200 litri del puffer a circolatore spento, prevenendo accensioni e spegnimenti ravvicinati (ON/OFF).",
+    impact: "Evita che la Vitocal scaldi i soli 150 litri del puffer a circolatore spento, prevenendo accensioni e spegnimenti ravvicinati (ON/OFF).",
     tip: "Usa questa funzione per fare un test rapido o dare una spinta controllata a scadenza automatica."
   },
   cmd_pdc_mode: {

@@ -1,0 +1,67 @@
+name: Git Repository Auto-Maintenance (Pack Guard)
+
+on:
+  schedule:
+    # Ogni domenica alle 03:17 UTC controlla il peso del pack Git
+    - cron: '17 3 * * 0'
+  workflow_dispatch:
+    inputs:
+      threshold_mb:
+        description: 'Soglia MB oltre cui compattare la storia Git (default 550 MB)'
+        required: false
+        default: '550'
+      force:
+        description: 'Forza compattazione immediata anche sotto soglia'
+        type: boolean
+        required: false
+        default: false
+
+concurrency:
+  # Condivide il lock del logger per evitare race condition con i push ogni 5 min
+  group: telemetry-logger
+  cancel-in-progress: false
+
+jobs:
+  check-and-compact:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: main
+
+      - name: Measure Git pack size & compact if above threshold
+        env:
+          THRESHOLD_MB: ${{ github.event.inputs.threshold_mb || '550' }}
+          FORCE_COMPACT: ${{ github.event.inputs.force || 'false' }}
+        run: |
+          set -euo pipefail
+          git gc --auto || true
+          PACK_MB=$(du -sm .git | awk '{print $1}')
+          echo "Dimensione attuale .git: ${PACK_MB} MB (soglia auto-pulizia: ${THRESHOLD_MB} MB, force=${FORCE_COMPACT})"
+
+          if [ "${FORCE_COMPACT}" != "true" ] && [ "${PACK_MB}" -lt "${THRESHOLD_MB}" ]; then
+            echo "Repo Git entro soglia di sicurezza (${PACK_MB} MB < ${THRESHOLD_MB} MB). Nessuna azione richiesta."
+            exit 0
+          fi
+
+          echo "Avvio compattazione automatica sicura (100% file, telemetria e archivi .jsonl.gz preservati)..."
+          ORIG_HEAD=$(git rev-parse HEAD)
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          git checkout --orphan main-compact
+          git add -A
+          git commit -m "chore(maintenance): auto-compact git pack (${PACK_MB} MB -> snapshot) [skip ci]"
+          git branch -f main main-compact
+          git checkout main
+          git branch -D main-compact
+
+          # --force-with-lease garantisce che se un altro workflow ha pushato nel frattempo,
+          # non venga mai sovrascritto alcun campione recente.
+          git push --force-with-lease=refs/heads/main:${ORIG_HEAD} origin main
+          echo "Compattazione completata con successo! Il pack remoto verrà snellito automaticamente da GitHub."

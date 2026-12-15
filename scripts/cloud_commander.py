@@ -217,8 +217,8 @@ def _validate_command(command: str, params: dict[str, Any]) -> dict[str, Any]:
         clean: dict[str, Any] = {}
         if params.get("comfort_target_temp_c") is not None:
             t_c = round(float(params["comfort_target_temp_c"]) * 2) / 2.0
-            if not (15.0 <= t_c <= 25.0):
-                raise ValueError("Temperatura casa Comfort fuori range (15.0 – 25.0 °C).")
+            if not (10.0 <= t_c <= 25.0):
+                raise ValueError("Temperatura casa Comfort fuori range (10.0 – 25.0 °C).")
             clean["comfort_target_temp_c"] = t_c
         if params.get("comfort_dhw_temp_c") is not None:
             d_c = int(round(float(params["comfort_dhw_temp_c"])))
@@ -244,8 +244,8 @@ def _validate_command(command: str, params: dict[str, Any]) -> dict[str, Any]:
         clean = {}
         if params.get("comfort_target_temp_c") is not None:
             t_c = round(float(params["comfort_target_temp_c"]) * 2) / 2.0
-            if not (15.0 <= t_c <= 25.0):
-                raise ValueError("Temperatura casa Comfort fuori range (15.0 – 25.0 °C).")
+            if not (10.0 <= t_c <= 25.0):
+                raise ValueError("Temperatura casa Comfort fuori range (10.0 – 25.0 °C).")
             clean["comfort_target_temp_c"] = t_c
         if params.get("comfort_dhw_temp_c") is not None:
             d_c = int(round(float(params["comfort_dhw_temp_c"])))
@@ -378,7 +378,7 @@ def _validate_autopilot_params(params: dict[str, Any], force_enable: bool = Fals
         "weather_arbitrage_cop_delta": (0.05, 1.5, float),
         "window_lock_before_start_minutes": (15, 240, int),
         "min_cycle_end_temp_c": (0.0, 15.0, float),
-        "comfort_target_temp_c": (15.0, 25.0, float),
+        "comfort_target_temp_c": (10.0, 25.0, float),
         "comfort_dhw_temp_c": (35, 58, int),
         "comfort_normal_lead_k": (0.8, 3.5, float),
         "comfort_normal_min_lwt_c": (22.0, 32.0, float),

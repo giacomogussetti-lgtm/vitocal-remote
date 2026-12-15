@@ -770,7 +770,7 @@ def _apply_full_idle_shutdown(cfg: dict[str, Any], cur_slope: float = 0.6, cur_s
 
 
 def _apply_antifrost_assist_grundfos(cfg: dict[str, Any]) -> tuple[bool, str]:
-    """Opens Grundfos for 30 min if hardware frost protection overheated the 200L buffer."""
+    """Opens Grundfos for 30 min if hardware frost protection overheated the 150L buffer."""
     b_conn = BTicinoConnector()
     return b_conn.set_thermostat_setpoint(
         temp=float(cfg["bticino_force_on_temp_c"]),
@@ -845,7 +845,7 @@ def compute_comfort_smart_target(
         to 0 so 06:35 compressor exit never spikes to 76-88%; auto-bypasses if cold/dropping.
       - Day Preheat (12:30-16:30): adds +0.3 C thermal shift into floor slab when afternoon is
         mild/sunny ahead of a colder night (>= 2 C drop).
-      - Universal safety floor >= 16.0 C for any user/parent setpoint.
+      - Universal safety floor >= 10.0 C for any user/parent setpoint.
     """
     base_t = round(float(base_target_c), 1)
     oat_f = float(oat_c)
@@ -965,7 +965,7 @@ def compute_comfort_smart_target(
 
     eff_t = round(base_t + offset, 1)
     if regime in ("night_eco", "night_eco_mild", "night_eco_wakeup"):
-        eff_t = max(min(base_t, 16.0), eff_t)
+        eff_t = max(min(base_t, 10.0), eff_t)
     offset = round(eff_t - base_t, 1)
 
     return {

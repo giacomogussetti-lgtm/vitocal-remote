@@ -269,8 +269,45 @@ const CHANNEL_DEFS = [
       return (info && info.mode === "heating" && info.ceilLwt != null) ? Number(info.ceilLwt) : null;
     },
   },
-  { key: "buffer_temp_c", label: "Puffer 200L", unit: "°C", color: "#ff9f0a", yAxis: "yTemp", group: "temp", borderWidth: 2.2, active: true, defaultInLegend: true, keywords: "puffer accumulo inerziale 200l" },
+  { key: "buffer_temp_c", label: "Puffer 150L", unit: "°C", color: "#ff9f0a", yAxis: "yTemp", group: "temp", borderWidth: 2.2, active: true, defaultInLegend: true, keywords: "puffer accumulo inerziale 150l" },
   { key: "indoor_temp_bticino_c", label: "T Casa Corridoio", unit: "°C", color: "#22c55e", yAxis: "yTemp", group: "temp", borderWidth: 2.4, active: true, defaultInLegend: true, keywords: "interna casa corridoio bticino smarther" },
+  {
+    key: "_target_indoor_temp_c",
+    label: "Setpoint Casa Richiesto",
+    unit: "°C",
+    color: "#10b981",
+    yAxis: "yTemp",
+    group: "temp",
+    stepped: true,
+    borderDash: [6, 3],
+    borderWidth: 2.0,
+    active: false,
+    defaultInLegend: true,
+    keywords: "setpoint casa richiesto target ambiente comfort temperatura desiderata",
+    computed: (s, idx, arr) => {
+      if (!s) return null;
+      if (s.target_indoor_temp_c != null && !isNaN(Number(s.target_indoor_temp_c))) {
+        return Math.round(Number(s.target_indoor_temp_c) * 10) / 10;
+      }
+      // Fallback for legacy pre-v54 samples without target_indoor_temp_c:
+      // in comfort_home (BTicino forced >= 24 C) normal_setpoint_c tracks the integer room setpoint;
+      // in away_antifrost (BTicino <= 18 C) use configured t_min_c (default 7.5 C).
+      const cfg = (typeof cmdState !== "undefined" && cmdState && cmdState.lastAutopilotConfig) ? cmdState.lastAutopilotConfig : null;
+      if (Array.isArray(arr) && idx === arr.length - 1 && cfg && cfg.enabled !== false) {
+        if (cfg.mode === "comfort_home" && cfg.comfort_target_temp_c != null) return Number(cfg.comfort_target_temp_c);
+        if (cfg.mode === "away_antifrost" && cfg.t_min_c != null) return Number(cfg.t_min_c);
+      }
+      const btSp = s.indoor_setpoint_bticino_c != null ? Number(s.indoor_setpoint_bticino_c) : null;
+      const nSp = s.normal_setpoint_c != null ? Number(s.normal_setpoint_c) : null;
+      if (btSp != null && btSp >= 24.0 && nSp != null && nSp >= 10.0 && nSp <= 24.0) {
+        return Math.round(nSp * 10) / 10;
+      }
+      if (btSp != null && btSp <= 10.0) {
+        return (cfg && cfg.t_min_c != null) ? Number(cfg.t_min_c) : 7.5;
+      }
+      return null;
+    },
+  },
   { key: "external_temp_c", label: "T Esterna OAT", unit: "°C", color: "#00d4ff", yAxis: "yTemp", group: "temp", borderWidth: 2.0, active: true, defaultInLegend: true, keywords: "esterna oat fuori sonda climatica" },
   { key: "pdc_return_temp_c", label: "Ritorno PdC", unit: "°C", color: "#818cf8", yAxis: "yTemp", group: "temp", borderDash: [4, 3], borderWidth: 2.0, active: false, defaultInLegend: true, keywords: "ewt ritorno scambiatore primaria" },
   {
@@ -1103,6 +1140,7 @@ function classifyDefrostSample(chronoFiltered, idx, blackoutFlags) {
   if (mod > 0 && !isDhwCur && lwt != null && ewt != null && lwt < 45.0 && (lwt - ewt) <= 0.5) return { hidden: true };
   if (mod > 0 && isDhwCur && lwt != null && ewt != null && lwt < 45.0 && (lwt - ewt) <= 0.0) return { hidden: true };
   if (tsuc != null && oat != null && (tsuc - oat) >= 8.0) return { hidden: true };
+  if (tsuc != null && !isDhwCur && tsuc >= 18.0) return { hidden: true };
   if (phg != null && phg <= 12.0 && lwt != null && lwt >= 18.0) return { hidden: true };
 
   const curTs = chronoFiltered[idx].ts;

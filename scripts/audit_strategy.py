@@ -192,16 +192,22 @@ def detect_oil_recovery_events(
         if not prev_pair:
             continue
         _, ps = prev_pair
-        if any(ni in def_idx_all for ni in range(wi + 1, min(len(window), wi + 3)) if (window[ni][0] - dt).total_seconds() <= 630.0):
+        if any(ni in def_idx_all for ni in range(wi + 1, min(len(window), wi + 3)) if (window[ni][0] - dt).total_seconds() <= 660.0):
             continue
-        nxt_s = None
+        # Collect up to 2 valid subsequent heating polls within 13 min (real oil recovery can span 2x 5-min polls: 30->74->75->30%)
+        nxt_mods: list[float] = []
         for ni in range(wi + 1, len(window)):
             if blackout_flags[ni]:
                 continue
-            if (window[ni][0] - dt).total_seconds() > 630.0:
+            if (window[ni][0] - dt).total_seconds() > 780.0:
                 break
-            if str(window[ni][1].get("compressor_phase") or "").lower() == "heating":
-                nxt_s = window[ni][1]
+            n_ph = str(window[ni][1].get("compressor_phase") or "").lower()
+            if n_ph == "heating":
+                nxt_mods.append(float(window[ni][1].get("compressor_modulation_percent") or 0))
+                if len(nxt_mods) >= 2:
+                    break
+            elif n_ph in ("off", "pause", "standby"):
+                nxt_mods.append(0.0)
                 break
         mod_o = float(s.get("compressor_modulation_percent") or 0)
         pmod_o = float(ps.get("compressor_modulation_percent") or 0)
@@ -210,15 +216,22 @@ def detect_oil_recovery_events(
         thg_o, pthg_o = s.get("hot_gas_temp_c"), ps.get("hot_gas_temp_c")
         phg_o, pphg_o = s.get("hot_gas_pressure_bar"), ps.get("hot_gas_pressure_bar")
         oil_kind = None
-        if pmod_o <= 60 and mod_o >= 68 and (mod_o - pmod_o) >= 15:
+        is_mod_jump = (
+            (pmod_o <= 60 and mod_o >= 68 and (mod_o - pmod_o) >= 15)
+            or (pmod_o <= 50 and mod_o >= 62 and (mod_o - pmod_o) >= 18)
+        )
+        drops_soon = (not nxt_mods) or any(nm <= mod_o - 12 for nm in nxt_mods)
+        if is_mod_jump and drops_soon:
             if lwt_o is not None and plwt_o is not None and (float(lwt_o) - float(plwt_o)) >= 0.8 and buf_o is not None and pbuf_o is not None and (float(buf_o) - float(pbuf_o)) >= -0.2:
                 if (thg_o is not None and pthg_o is not None and (float(thg_o) - float(pthg_o)) >= 4.0) or (phg_o is not None and pphg_o is not None and (float(phg_o) - float(pphg_o)) >= 0.7):
-                    if nxt_s is None or float(nxt_s.get("compressor_modulation_percent") or 0) <= mod_o - 12:
-                        oil_kind = "OIL_PEAK"
+                    oil_kind = "OIL_PEAK"
         if not oil_kind and pmod_o <= 58 and mod_o <= 58 and thg_o is not None and pthg_o is not None and (float(thg_o) - float(pthg_o)) >= 8.0:
             if buf_o is not None and pbuf_o is not None and (float(buf_o) - float(pbuf_o)) >= 0.5 and lwt_o is not None and plwt_o is not None and (float(lwt_o) - float(plwt_o)) >= 0.5:
                 oil_kind = "OIL_WAKE"
         if oil_kind:
+            # Deduplicate multi-poll oil recovery plateaus within 15 minutes
+            if oil_recovery_events and (dt - oil_recovery_events[-1][0]).total_seconds() <= 900.0:
+                continue
             oil_recovery_events.append((dt, oil_kind, s))
     return oil_recovery_events
 
@@ -336,7 +349,7 @@ def main() -> int:
     if oats:
         print(f"T Esterna OAT   : min={min(oats):.1f}°C | max={max(oats):.1f}°C | media={sum(oats)/len(oats):.1f}°C | attuale={oats[-1]:.1f}°C")
     if bufs:
-        print(f"Puffer 200L     : min={min(bufs):.1f}°C | max={max(bufs):.1f}°C | attuale={bufs[-1]:.1f}°C")
+        print(f"Puffer 150L     : min={min(bufs):.1f}°C | max={max(bufs):.1f}°C | attuale={bufs[-1]:.1f}°C")
     if len(starts) >= 2 and len(hours) >= 2:
         d_starts = starts[-1] - starts[0]
         d_hours = hours[-1] - hours[0]
@@ -413,6 +426,7 @@ def main() -> int:
             (mod_h > 0 and not is_dhw_cur and lwt_h is not None and ewt_h is not None and float(lwt_h) < 45.0 and (float(lwt_h) - float(ewt_h)) <= 0.5)
             or (mod_h > 0 and is_dhw_cur and lwt_h is not None and ewt_h is not None and float(lwt_h) < 45.0 and (float(lwt_h) - float(ewt_h)) <= 0.0)
             or (tsuc_h is not None and oat_h is not None and (float(tsuc_h) - float(oat_h)) >= 8.0)
+            or (tsuc_h is not None and not is_dhw_cur and float(tsuc_h) >= 18.0)
             or (phg_h is not None and float(phg_h) <= 12.0 and lwt_h is not None and float(lwt_h) >= 18.0)
         )
         if not is_hid and wi > 0:

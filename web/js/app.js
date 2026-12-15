@@ -3,8 +3,23 @@
  * Manages GitHub Sync, Direct API requests, PWA lifecycle, and UI navigation.
  */
 
-const APP_VERSION = "v53";
+const APP_VERSION = "v54";
 window.APP_VERSION = APP_VERSION;
+
+const BOOT_TIPS = [
+  { cat: "⚡ PILLOLA CONSUMI", text: "Ogni grado in meno a casa vuota conta: scendere da 16 °C a 10–12 °C taglia i consumi del 35–50% grazie al salto termico ridotto." },
+  { cat: "💶 BOLLETTA HERA", text: "Tariffa reale Hera (6 kW non res.): 0,280 €/kWh variabile (energia + rete + accisa + IVA 10%) più 37,17 €/mese di quote fisse (1,22 €/g)." },
+  { cat: "🔥 MODULAZIONE CONTINUA", text: "A casa abitata (18–21 °C), tenere la Vitocal accesa continua al 30–45% consuma dal 12% al 30% in meno rispetto a spegnerla la notte." },
+  { cat: "🎛️ TERMOSTATO A MURO", text: "Non modificare la temperatura dal BTicino in corridoio: serve solo come relè della pompa Grundfos. Cambia sempre i gradi da questa app!" },
+  { cat: "☀️ PAUSA SOLARE", text: "Quando il sole scalda la casa oltre il target (+0,5 °C), l'Autopilota ferma PdC e Grundfos conservando il calore nel puffer da 150 L." },
+  { cat: "🌙 ECO NOTTE", text: "Tra le 22:30 e le 06:30 l'Autopilota abbassa dolcemente il target quando il giorno dopo è mite, evitando sbrinamenti notturni inutili." },
+  { cat: "🚿 ACQUA CALDA (ACS)", text: "Tra le 15:00 e le 16:30 «ACS Pre-Sera» può pre-caricare il bollitore di +2 °C con aria esterna più calda per risparmiare prima delle docce." },
+  { cat: "🛡️ SICUREZZA 6,5 kW", text: "La resistenza elettrica (L1) è abilitata solo di notte (22:20–05:50) in Silent Mode per non superare mai il limite carichi Gewiss da 6,5 kW." },
+  { cat: "📊 GRAFICI INTERATTIVI", text: "Nella scheda Grafici puoi attivare «Setpoint Casa Richiesto», COP istantaneo e vedere i marker automatici di Defrost e Recupero Olio." },
+  { cat: "❄️ ANTIGELO CASA VUOTA", text: "Quando la casa resta vuota per giorni, usa la modalità «Casa Vuota (Antigelo)»: scalda solo nelle ore più calde (11:00–17:00) al massimo COP." },
+  { cat: "🛢️ RECUPERO OLIO", text: "Ogni ~4 ore di marcia dolce al 30%, la Vitocal fa uno spunto breve (6–10 min al 74%) per riportare l'olio al compressore: è del tutto normale!" },
+  { cat: "🔄 AGGIORNAMENTO APP", text: "In Impostazioni trovi il tasto «Forza Ricarica App» per svuotare subito la cache e avere sempre l'ultima versione SCADA installata." },
+];
 
 const APP_CONFIG = {
   defaultRepo: "giacomogussetti-lgtm/vitocal-remote",
@@ -73,15 +88,32 @@ function initBootSplash() {
     splash.remove();
     return;
   }
+  // Pick a rotating energy/usage tip pill for this boot
+  const catEl = document.getElementById("appBootTipCategory");
+  const txtEl = document.getElementById("appBootTipText");
+  if (catEl && txtEl && BOOT_TIPS.length > 0) {
+    let tipIdx = Math.floor(Math.random() * BOOT_TIPS.length);
+    try {
+      const prevIdx = parseInt(localStorage.getItem("vitocal_last_boot_tip") || "-1", 10);
+      if (!isNaN(prevIdx) && prevIdx >= 0) {
+        tipIdx = (prevIdx + 1) % BOOT_TIPS.length;
+      }
+      localStorage.setItem("vitocal_last_boot_tip", String(tipIdx));
+    } catch (e) {}
+    const tip = BOOT_TIPS[tipIdx];
+    catEl.textContent = tip.cat;
+    txtEl.textContent = tip.text;
+  }
+
   let dismissed = false;
   const dismiss = () => {
     if (dismissed) return;
     dismissed = true;
     splash.classList.add("is-hidden");
-    setTimeout(() => splash.remove(), 480);
+    setTimeout(() => splash.remove(), 450);
   };
   splash.addEventListener("click", dismiss);
-  setTimeout(dismiss, 1950);
+  setTimeout(dismiss, 2550);
 }
 
 // PWA Service Worker Registration
@@ -340,7 +372,7 @@ function updateHomeEnergyQuickCard() {
     }
   }
   if (elToday) {
-    elToday.textContent = `${todayRes.estimatedCostEur.toFixed(2)} € (${todayRes.totalElecKwh.toFixed(1)} kWh)`;
+    elToday.textContent = `${todayRes.estimatedCostEur.toFixed(2)} € (${todayRes.totalElecKwh.toFixed(1)} kWh · +1,22€ fissi/g)`;
   }
   if (elCop) {
     const copVal = todayRes.realNetCop > 0 ? `${todayRes.realNetCop.toFixed(1)}×` : "--";
@@ -403,8 +435,11 @@ function updateAnalyticsUI(hours) {
   if (elDurMinMax) elDurMinMax.textContent = `Min: ${res.durMin}m | Max: ${res.durMax}m`;
   if (elRunHours) elRunHours.innerHTML = `${res.totalRunHours} <small style="font-size: 0.8rem;">h</small>`;
   if (elStandbyHours) elStandbyHours.textContent = `Standby: ${res.standbyHours}h`;
-  if (elCostEur) elCostEur.innerHTML = `${res.estimatedCostEur.toFixed(2)} <small style="font-size: 0.8rem;">€</small>`;
-  if (elDailyProj) elDailyProj.textContent = `Proiezione: ${res.projectedDailyCost.toFixed(2)} €/giorno`;
+  if (elCostEur) elCostEur.innerHTML = `${res.estimatedCostEur.toFixed(2)} <small style="font-size: 0.8rem;">€ var</small>`;
+  if (elDailyProj) {
+    const totDaily = res.projectedDailyTotalBillEur != null ? res.projectedDailyTotalBillEur.toFixed(2) : (res.projectedDailyCost + 1.22).toFixed(2);
+    elDailyProj.textContent = `${res.projectedDailyCost.toFixed(2)} €/g var · ${totDaily} €/g bolletta (0,28€/kWh + 37,17€/m)`;
+  }
   if (elElecKwh) elElecKwh.innerHTML = `${res.totalElecKwh} <small>kWhₑ</small>`;
   if (elThermalNet) elThermalNet.innerHTML = `${res.totalThermalNetKwh != null ? res.totalThermalNetKwh : "--"} <small>kWhₜ</small>`;
   if (elRealCop) {
@@ -526,7 +561,14 @@ function updateAnalyticsUI(hours) {
     if (el) el.textContent = t;
   };
   setTxt("energyPeriodCost", `${res.estimatedCostEur.toFixed(2)} €`);
-  setTxt("energyPeriodCostSub", hours === "today" ? `Media ~${res.projectedDailyCost.toFixed(2)} €/gg` : `${res.projectedDailyCost.toFixed(2)} €/giorno`);
+  const totBillPeriod = res.estimatedTotalBillEur != null ? res.estimatedTotalBillEur.toFixed(2) : res.estimatedCostEur.toFixed(2);
+  const totMonth = res.projectedMonthlyBillEur != null ? Math.round(res.projectedMonthlyBillEur) : Math.round(res.projectedDailyCost * 30.44 + 37.17);
+  setTxt(
+    "energyPeriodCostSub",
+    hours === "today"
+      ? `Consumi 0,28€/kWh · +1,22€/g fissi (~${totMonth}€/mese)`
+      : `Tot. bolletta ${totBillPeriod}€ (con 37,17€/m fissi · ~${totMonth}€/m)`
+  );
   setTxt("energyPeriodElec", `${res.totalElecKwh.toFixed(1)} kWh`);
   setTxt("energyPeriodElecSub", `Media ${res.avgPowerKw.toFixed(2)} kW`);
   setTxt("energyPeriodFreeAir", `${res.totalThermalNetKwh.toFixed(1)} kWh`);
@@ -1073,7 +1115,7 @@ function renderDetailedSondeList(s) {
   const items = [
     { label: "Temperatura Esterna (Sonda PdC)", val: s.external_temp_c, unit: "°C", color: "#38bdf8" },
     { label: "Aria Ingresso ODU Evaporatore", val: s.primary_supply_temp_c, unit: "°C", color: "#7dd3fc" },
-    { label: "Accumulo Puffer 200 Litri", val: s.buffer_temp_c, unit: "°C", color: "#f59e0b" },
+    { label: "Accumulo Puffer 150 Litri", val: s.buffer_temp_c, unit: "°C", color: "#f59e0b" },
     { label: "Mandata Pompa di Calore", val: s.pdc_supply_temp_c, unit: "°C", color: "#ef4444" },
     { label: "Ritorno Pompa di Calore", val: s.pdc_return_temp_c, unit: "°C", color: "#3b82f6" },
     { label: "Bollitore ACS Sanitario 220L", val: s.dhw_storage_temp_c, unit: "°C", color: "#c084fc" },

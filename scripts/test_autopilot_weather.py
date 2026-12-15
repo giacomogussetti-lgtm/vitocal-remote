@@ -3808,11 +3808,13 @@ def test_69_v51_m1_gewiss_calibration_smart_night_day_and_live_banner(cfg_file: 
     sp_sun = autopilot.compute_comfort_smart_target(20.5, 2.2, t_night, cfg, wx_sunny)
     assert sp_sun["regime"] == "night_eco" and sp_sun["effective_target_c"] == 19.7
 
-    # Parents lower target (18.5 C) -> 17.7 C; ultra-low 16.2 C clamps at 16.0 C floor
+    # Parents lower target (18.5 C) -> 17.7 C; 16.2 C -> 15.4 C; ultra-low 10.2 C clamps at 10.0 C floor (v54)
     sp_par = autopilot.compute_comfort_smart_target(18.5, 2.2, t_night, cfg, wx_sunny)
     assert sp_par["regime"] == "night_eco" and sp_par["effective_target_c"] == 17.7
-    sp_floor = autopilot.compute_comfort_smart_target(16.2, 2.2, t_night, cfg, wx_sunny)
-    assert sp_floor["effective_target_c"] == 16.0
+    sp_mid = autopilot.compute_comfort_smart_target(16.2, 2.2, t_night, cfg, wx_sunny)
+    assert sp_mid["effective_target_c"] == 15.4
+    sp_floor = autopilot.compute_comfort_smart_target(10.2, 2.2, t_night, cfg, wx_sunny)
+    assert sp_floor["effective_target_c"] == 10.0
 
     # Cloudy/flat mild tomorrow (+2.0 C, 40 W/m2) -> mild -0.4 C eco
     wx_cloud = _wx_day(t_night, day_max_c=2.0, day_solar=40.0, night_min_c=1.2)
@@ -4158,10 +4160,63 @@ def test_71_v53_predictive_pause_exit_gf_tail_stop_gentle_wakeup_and_all_setpoin
     html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
     sw_src = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
     cmd_src = (BASE_DIR / "web" / "js" / "commands.js").read_text(encoding="utf-8")
-    assert 'const APP_VERSION = "v53"' in app_src
+    assert 'const APP_VERSION = "v' in app_src
     assert "night_eco_wakeup" in cmd_src and "pause_t_proj_c" in cmd_src
-    assert "vitocal-remote-v53" in sw_src and "?v=53" in sw_src and "?v=53" in html_src
+    assert "CACHE_NAME = 'vitocal-remote-v" in sw_src and "js/app.js?v=" in html_src
     assert "?v=52" not in sw_src and "?v=52" not in html_src
+
+
+def test_72_v54_hera_bill_150l_low_setpoint_2poll_oil_and_boot_pills(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    import scripts.cloud_commander as cloud_commander
+    import scripts.cloud_logger as cloud_logger
+    import scripts.audit_strategy as audit_strategy
+    import storage.analytics as py_analytics
+    from models.telemetry import TelemetrySample
+
+    # 1) Lower Comfort target setpoint down to 10.0 C (accepted) while <10.0 C rejected
+    ok_10 = cloud_commander._validate_command("autopilot_update_comfort_targets", {"comfort_target_temp_c": 10.0})
+    ok_12 = cloud_commander._validate_command("autopilot_activate_comfort", {"comfort_target_temp_c": 12.0, "comfort_dhw_temp_c": 45})
+    assert ok_10["comfort_target_temp_c"] == 10.0 and ok_12["comfort_target_temp_c"] == 12.0
+    try:
+        cloud_commander._validate_command("autopilot_update_comfort_targets", {"comfort_target_temp_c": 9.5})
+        assert False, "Expected ValueError below 10.0 C"
+    except ValueError:
+        pass
+
+    # 2) TelemetrySample records target_indoor_temp_c & cloud_logger tightened hot window (15,000 samples)
+    smp = TelemetrySample(target_indoor_temp_c=12.0)
+    assert smp.target_indoor_temp_c == 12.0
+    assert cloud_logger.MAX_HOT_SAMPLES == 15000 and cloud_logger.ROTATION_THRESHOLD == 15600
+
+    # 3) 2-poll (6-10 min) Oil Recovery plateau (30 -> 74 -> 75 -> 30%) detected once with zero duplicate
+    t0 = datetime(2026, 12, 15, 0, 35, tzinfo=timezone.utc)
+    win = [
+        (t0, {"compressor_phase": "heating", "compressor_modulation_percent": 30, "pdc_supply_temp_c": 28.0, "buffer_temp_c": 27.0, "hot_gas_temp_c": 44.0, "hot_gas_pressure_bar": 17.7}),
+        (t0 + timedelta(minutes=5), {"compressor_phase": "heating", "compressor_modulation_percent": 75, "pdc_supply_temp_c": 30.8, "buffer_temp_c": 27.9, "hot_gas_temp_c": 57.0, "hot_gas_pressure_bar": 19.3}),
+        (t0 + timedelta(minutes=10), {"compressor_phase": "heating", "compressor_modulation_percent": 74, "pdc_supply_temp_c": 29.3, "buffer_temp_c": 27.2, "hot_gas_temp_c": 63.0, "hot_gas_pressure_bar": 18.8}),
+        (t0 + timedelta(minutes=15), {"compressor_phase": "heating", "compressor_modulation_percent": 31, "pdc_supply_temp_c": 28.8, "buffer_temp_c": 27.9, "hot_gas_temp_c": 60.0, "hot_gas_pressure_bar": 18.2}),
+    ]
+    oil_ev = audit_strategy.detect_oil_recovery_events(win, [False] * 4, set())
+    assert len(oil_ev) == 1 and oil_ev[0][1] == "OIL_PEAK", f"Expected 1 OIL_PEAK on 2-poll plateau, got {oil_ev}"
+
+    # 4) Real Hera bill tariff default in Python & JS + 150L puffer + Setpoint Casa channel + Boot tip pills (no splash-boot.jpg)
+    import inspect
+    assert abs(inspect.signature(py_analytics.analyze_telemetry_period).parameters["cost_per_kwh"].default - 0.27973) < 1e-5
+    html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
+    sw_src = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
+    app_src = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    an_src = (BASE_DIR / "web" / "js" / "analytics.js").read_text(encoding="utf-8")
+    ch_src = (BASE_DIR / "web" / "js" / "charts.js").read_text(encoding="utf-8")
+    syn_src = (BASE_DIR / "web" / "js" / "synoptic.js").read_text(encoding="utf-8")
+    cmd_src = (BASE_DIR / "web" / "js" / "commands.js").read_text(encoding="utf-8")
+
+    assert "splash-boot.jpg" not in html_src and "splash-boot.jpg" not in sw_src
+    assert "BOOT_TIPS" in app_src and 'id="appBootTipText"' in html_src
+    assert "0.27973" in an_src and "37.17" in an_src and "BILL_TARIFF" in an_src
+    assert "PUFFER 150 L" in syn_src and "PUFFER 200 L" not in syn_src and "Puffer 150L" in ch_src
+    assert "_target_indoor_temp_c" in ch_src and "Setpoint Casa Richiesto" in ch_src
+    assert "Math.max(10.0, Math.min(24.0" in cmd_src
+    assert "CACHE_NAME = 'vitocal-remote-v54'" in sw_src and 'const APP_VERSION = "v54"' in app_src
 
 
 def main() -> int:
@@ -4240,6 +4295,7 @@ def main() -> int:
         ("69. Calibrazione M1 3-pt Gewiss, Eco Notte, Pre-carica & Modale Live (v51)", test_69_v51_m1_gewiss_calibration_smart_night_day_and_live_banner),
         ("70. Badge versione app, forza aggiornamento PWA & soft-warn glitch ViCare (v52)", test_70_v52_version_badge_force_reload_and_single_glitch_banner),
         ("71. Pausa predittiva derivata+meteo, stop coda Grundfos & risveglio dolce (v53)", test_71_v53_predictive_pause_exit_gf_tail_stop_gentle_wakeup_and_all_setpoints),
+        ("72. Bolletta Hera 0.28+37.17€, Puffer 150L, Setpoint 10C, Oil 2-poll & Pillole Boot (v54)", test_72_v54_hera_bill_150l_low_setpoint_2poll_oil_and_boot_pills),
     ]
     for title, fn in cases:
         _run_case(title, fn)

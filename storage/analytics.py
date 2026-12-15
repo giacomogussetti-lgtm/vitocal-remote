@@ -82,7 +82,7 @@ def mark_frozen_blackout_samples(chrono_samples: list[tuple[datetime, dict[str, 
 def analyze_telemetry_period(
     samples: list[dict[str, Any]],
     hours_requested: float = 24.0,
-    cost_per_kwh: float = 0.25,
+    cost_per_kwh: float = 0.27973,
     freeze_risk_threshold_c: float = 5.0,
 ) -> dict[str, Any]:
     """
@@ -256,7 +256,7 @@ def analyze_telemetry_period(
         verdict = "⚠️ Short-Cycling Rilevato (Cicli Brevi)"
         diagnosis = (
             f"La PdC ha effettuato {total_starts} avviamenti con durata media di soli {dur_avg} minuti. "
-            "Sui 200L di puffer, cicli così brevi provocano arresti anticipati per sovratemperatura. "
+            "Sui 150L di puffer, cicli così brevi provocano arresti anticipati per sovratemperatura. "
             "Consiglio: sincronizzare l'accensione con il rilancio Grundfos al pavimento radiante."
         )
     elif dur_avg >= 40.0:
@@ -276,7 +276,7 @@ def analyze_telemetry_period(
 
     # ------------------------------------------------------------------
     # 6. CALIBRATED ELECTRICAL & NET THERMAL CONSUMPTION (Trapezoidal + Defrost)
-    # Model: Vitocal AWBT-E-AC 111.A16 (11 kW split R410A)
+    # Model: Vitocal AWBT-M-E-AC 111.A12 (11.5 kW split R410A, 3-pt Gewiss calibrated)
     # ------------------------------------------------------------------
     standby_hours = max(0.0, effective_hours - total_run_hours)
     integ_elec_kwh = 0.0

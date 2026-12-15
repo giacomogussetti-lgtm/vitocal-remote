@@ -2724,7 +2724,7 @@ function initHomeTabUI() {
   homeTabState.initialized = true;
 
   const stepRoom = (delta) => {
-    homeTabState.targetTempC = Math.max(16.0, Math.min(24.0, Number((homeTabState.targetTempC + delta).toFixed(1))));
+    homeTabState.targetTempC = Math.max(10.0, Math.min(24.0, Number((homeTabState.targetTempC + delta).toFixed(1))));
     homeTabState.comfortEdited = true;
     renderHomeTab();
   };

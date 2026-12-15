@@ -9,7 +9,7 @@ Identified physical parameters:
   2. inverter_min_mod_pct      : Observed continuous minimum inverter modulation (%)
   3. p_min_continuous_kw_ref   : Minimum continuous thermal power at reference OAT (+4 C) (kW_t)
   4. defrost_lwt_drop_p90_k    : 90th-percentile BPHE outlet (LWT) drop during reverse-cycle defrost (K)
-  5. defrost_buf_drop_p90_k    : 90th-percentile 200L buffer drop during reverse-cycle defrost (K)
+  5. defrost_buf_drop_p90_k    : 90th-percentile 150L buffer drop during reverse-cycle defrost (K)
   6. ua_building_c_24h_per_k   : Standby indoor cooling rate per K of (T_in - OAT) ((C/24h)/K)
   7. heating_gain_c_per_kwh_t  : Indoor temperature rise per net thermal kWh injected (C / kWh_t)
 

@@ -226,6 +226,22 @@ def log_sample(run_autopilot: bool = True) -> bool:
 
     stale_fallback = bool((not viessmann_ok) or (not bticino_ok))
 
+    # 2c. Read active desired indoor target temperature from autopilot_config.json
+    target_indoor_temp_c = None
+    try:
+        ap_cfg_file = Config.DATA_DIR / "autopilot_config.json"
+        if ap_cfg_file.exists():
+            with open(ap_cfg_file, "r", encoding="utf-8") as cf:
+                ap_cfg = json.load(cf)
+            if isinstance(ap_cfg, dict) and ap_cfg.get("enabled", True):
+                ap_mode = str(ap_cfg.get("mode") or "away_antifrost")
+                if ap_mode == "comfort_home" and ap_cfg.get("comfort_target_temp_c") is not None:
+                    target_indoor_temp_c = round(float(ap_cfg["comfort_target_temp_c"]), 1)
+                elif ap_mode == "away_antifrost" and ap_cfg.get("t_min_c") is not None:
+                    target_indoor_temp_c = round(float(ap_cfg["t_min_c"]), 1)
+    except Exception:
+        pass
+
     # 3. Assemble TelemetrySample
     comp_raw_known = viessmann_ok and (
         v_data.get("compressor_active") is not None
@@ -286,6 +302,7 @@ def log_sample(run_autopilot: bool = True) -> bool:
         dhw_charging_active=v_data.get("dhw_charging_active"),
         dhw_onetime_charge_active=v_data.get("dhw_onetime_charge_active"),
         dhw_temp2_setpoint_c=v_data.get("dhw_temp2_setpoint_c"),
+        target_indoor_temp_c=target_indoor_temp_c,
         active_preset="cloud_github_actions",
     )
 
@@ -330,11 +347,12 @@ def log_sample(run_autopilot: bool = True) -> bool:
 
 
 # Retention policy for 5-minute telemetry:
-# 12 samples/hour * 24 hours = 288 samples/day.
-# 6 months (180 days) = 51,840 samples (~34.7 MB uncompressed JSONL, ~3.8 MB gzipped).
-MAX_HOT_SAMPLES = 51840  # Rolling window: last 6 months (180 days) of 5-minute telemetry
-ROTATION_THRESHOLD = 52500  # Hysteresis buffer (~2.3 extra days before triggering rotation batch)
-MIN_BYTES_BEFORE_CHECK = 32_000_000  # Quick O(1) file size check to avoid line counting when small
+# 12 samples/hour * 24 hours = 288 samples/day (~1.35 KB/sample raw, ~120 B/sample gzip).
+# ~52 days (15,000 samples) keeps cloud_telemetry.jsonl ~18-20 MB raw (< 2 MB gzip for fast
+# mobile PWA loading and low Git pack growth), while older data is archived monthly as .jsonl.gz.
+MAX_HOT_SAMPLES = 15000  # Rolling window: ~52 days of 5-minute telemetry
+ROTATION_THRESHOLD = 15600  # Hysteresis buffer (~2 extra days before triggering rotation batch)
+MIN_BYTES_BEFORE_CHECK = 16_000_000  # Quick O(1) file size check to avoid line counting when small
 
 
 def rotate_hot_buffer_if_needed(cloud_file: Path):
@@ -399,7 +417,7 @@ def rotate_hot_buffer_if_needed(cloud_file: Path):
         temp_file.replace(cloud_file)
 
         logger.info(
-            "Rotazione completata: archiviati %d campioni, mantenuti %d campioni (~6 mesi a 5 min) nel file live %s",
+            "Rotazione completata: archiviati %d campioni, mantenuti %d campioni (~52 gg a 5 min) nel file live %s",
             num_to_archive,
             len(hot_lines),
             cloud_file.name,

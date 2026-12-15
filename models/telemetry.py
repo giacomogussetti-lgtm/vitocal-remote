@@ -58,4 +58,5 @@ class TelemetrySample(BaseModel):
     dhw_charging_active: Optional[bool] = None
     dhw_onetime_charge_active: Optional[bool] = None
     dhw_temp2_setpoint_c: Optional[float] = None
+    target_indoor_temp_c: Optional[float] = None
     active_preset: Optional[str] = "manual"

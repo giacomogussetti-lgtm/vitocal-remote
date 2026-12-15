@@ -1,7 +1,7 @@
 """
 Plant Synoptic Widget (Sinottico Impianto Termico & Mappatura Sonde).
 Industrial SCADA-style visual representation of the hydraulic and control architecture
-for the Vitocal 111-S Heat Pump, 200L Buffer, Grundfos Pump, and BTicino Smarther.
+for the Vitocal 111-S Heat Pump, 150L Buffer, Grundfos Pump, and BTicino Smarther.
 Includes complete thermodynamic telemetry from Viessmann APIs with generous spacing
 to eliminate any label or badge overlapping.
 """
@@ -62,7 +62,7 @@ class SynopticCanvas(QWidget):
         pdc_h = 520
         pdc_rect = QRectF(pdc_x, pdc_y, pdc_w, pdc_h)
 
-        # Zone B: Puffer Inerziale 200L (width: 160)
+        # Zone B: Puffer Inerziale 150L (width: 160)
         # Primary pipe span = puffer_x - (pdc_x + pdc_w) = 555 - 415 = 140px!
         puffer_x = 555
         puffer_y = 80
@@ -222,9 +222,9 @@ class SynopticCanvas(QWidget):
         )
 
         # -------------------------------------------------------------
-        # 4. ZONE B: PUFFER INERZIALE 200 LITRI
+        # 4. ZONE B: PUFFER INERZIALE 150 LITRI
         # -------------------------------------------------------------
-        self._draw_tank(painter, puffer_rect, "PUFFER 200 L\n(Disaccoppiatore)", "#161f30", "#f59e0b")
+        self._draw_tank(painter, puffer_rect, "PUFFER 150 L\n(Disaccoppiatore)", "#161f30", "#f59e0b")
 
         puffer_temp = self.data.get("buffer_temp_c", "--")
         self._draw_badge(
@@ -233,7 +233,7 @@ class SynopticCanvas(QWidget):
             puffer_rect.top() + 58,
             130,
             52,
-            "Sonda Accumulo 200L",
+            "Sonda Accumulo 150L",
             f"{puffer_temp} °C",
             "#f59e0b",
         )
@@ -265,7 +265,7 @@ class SynopticCanvas(QWidget):
             "#e879f9",
         )
 
-        # Live WO1C 7209 Anti-Stacco Gauge inside Puffer 200L
+        # Live WO1C 7209 Anti-Stacco Gauge inside Puffer 150L
         self._draw_wo1c_antistacco_gauge(
             painter,
             puffer_rect.center().x() - 66,
@@ -392,7 +392,7 @@ class SynopticCanvas(QWidget):
         painter.setFont(QFont("Segoe UI", 8))
         painter.setPen(QColor("#cbd5e1"))
         strat_text = (
-            "• Circuito Primario: la Vitocal da 11 kW scalda il Puffer 200 L.\n"
+            "• Circuito Primario: la Vitocal da 11 kW scalda il Puffer 150 L.\n"
             "• Circuito Secondario: il termostato Smarther attiva la Grundfos per riversare\n"
             "  l'energia nel massetto radiante (~120 m²), evitando pendolazioni della PdC."
         )
@@ -680,7 +680,7 @@ class PlantSynopticWidget(QWidget):
             "<b>SINOTTICO IDRAULICO IMPIANTO & MAPPATURA SONDE IN TEMPO REALE</b><br>"
             "<span style='color: #94a3b8; font-size: 11px;'>"
             "Visualizzazione SCADA della disposizione fisica delle sonde, dei circuiti primario e secondario, "
-            "del disaccoppiatore Puffer 200L e del circuito frigorifero completo Viessmann."
+            "del disaccoppiatore Puffer 150L e del circuito frigorifero completo Viessmann."
             "</span>"
         )
         header.setStyleSheet("color: #38bdf8; background: #161f30; padding: 8px 14px; border-radius: 6px;")
@@ -698,7 +698,7 @@ class PlantSynopticWidget(QWidget):
 
         # Thermodynamic Insight Footer
         footer = QLabel(
-            "⚙️ <b>Logica Idraulica Impianto:</b> Il circuito primario alimenta esclusivamente il Puffer da 200L. "
+            "⚙️ <b>Logica Idraulica Impianto:</b> Il circuito primario alimenta esclusivamente il Puffer da 150L. "
             "Il rilancio verso il pavimento radiante è comandato dal termostato BTicino tramite la pompa Grundfos. "
             "Quando la Grundfos è spenta, la PdC satura rapidamente il solo puffer lavorando a cicli brevi."
         )
