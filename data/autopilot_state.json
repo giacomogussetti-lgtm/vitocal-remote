@@ -6,10 +6,10 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-12-15T15:01:23.800034+00:00",
+  "last_eval_utc": "2026-12-15T15:05:48.754081+00:00",
   "last_action_utc": "2026-12-15T10:20:56.945117+00:00",
   "last_action_reason": "🔥 Comfort Casa H24 (16.2°C → 16.0°C, ACS OFF (10°C)): Pausa Solare (PdC Standby · Grundfos OFF)",
-  "indoor_slope_c_per_h": -0.081,
+  "indoor_slope_c_per_h": -0.085,
   "calculated_target_lwt_c": 25.0,
   "calculated_pdc_setpoint_c": 16,
   "target_pdc_setpoint_c": 16,
@@ -77,7 +77,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "15/12 16:01",
+    "evaluated_local": "15/12 16:05",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -131,7 +131,7 @@
       "start_tin_c": 16.2,
       "min_tin_c": 14.6,
       "end_tin_c": 14.6,
-      "hours_simulated": 19.0,
+      "hours_simulated": 18.9,
       "target_local": "16/12 11:00",
       "first_below_tmin_local": null,
       "first_below_safe_local": null
@@ -146,7 +146,7 @@
     "decision_trace": [
       "Finestra Oggi: 11:00–16:00 (COP netto stimato 5.53, OAT +8.0°C, RH 58%, Brina BASSO, allineata a statica).",
       "Finestra Domani: 11:00–16:00 (COP netto 5.49, OAT +7.2°C, RH 71%, Brina BASSO).",
-      "Proiezione prudenziale sicurezza fino a domani 11:00 (19.0h, UA×1.15=0.220): 16.2°C → 14.6°C (min 14.6°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
+      "Proiezione prudenziale sicurezza fino a domani 11:00 (18.9h, UA×1.15=0.220): 16.2°C → 14.6°C (min 14.6°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
     ],
     "assumptions": {
       "ua_raw_c_24h_k": 0.191,
@@ -178,7 +178,7 @@
   "comfort_applied_sp_c": 16,
   "comfort_applied_shift_k": -2,
   "comfort_last_defrost_utc": "2026-12-15T08:01:33.719791+00:00",
-  "comfort_last_off_utc": "2026-12-15T15:01:23.800034+00:00",
+  "comfort_last_off_utc": "2026-12-15T15:05:48.754081+00:00",
   "comfort_last_shift_dir": -1,
   "comfort_solar_pause_since_utc": "2026-12-15T10:20:56.945117+00:00",
   "comfort_solar_gf_paused": true,
@@ -200,9 +200,9 @@
     "in_day_preheat_window": true,
     "dhw_pre_evening_active": false,
     "silent_trim_guard": false,
-    "slope_fast_c_per_h": -0.13,
+    "slope_fast_c_per_h": -0.12,
     "pause_lead_h": 0.5,
-    "pause_t_proj_c": 16.13
+    "pause_t_proj_c": 16.14
   },
   "comfort_dhw_pre_evening_active": false,
   "comfort_dhw_pre_evening_date": "2026-12-12",
@@ -211,8 +211,8 @@
     "hours_min": 0.0,
     "hours_max": 0.0,
     "progress_pct": 100,
-    "ready_min_local": "15/12 16:01",
-    "ready_max_local": "15/12 16:01",
+    "ready_min_local": "15/12 16:05",
+    "ready_max_local": "15/12 16:05",
     "summary": "Casa già in temperatura di comfort",
     "weather_used": true,
     "forecast_days_count": 7,
@@ -293,27 +293,13 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-12-15",
-    "viessmann_reads": 362,
+    "viessmann_reads": 364,
     "viessmann_writes": 1,
-    "bticino_reads": 362,
+    "bticino_reads": 364,
     "bticino_writes": 2,
     "cronjob_patches": 0,
-    "github_runs": 180,
+    "github_runs": 181,
     "recent_events": [
-      {
-        "ts": "2026-12-14T15:01:27.188523+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-12-14T15:05:48.211223+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-12-14T15:10:57.085771+00:00",
         "lbl": "telemetry_poll",
@@ -2329,6 +2315,13 @@
       },
       {
         "ts": "2026-12-15T15:01:23.793858+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
+      },
+      {
+        "ts": "2026-12-15T15:05:48.747933+00:00",
         "lbl": "telemetry_poll",
         "vr": 2,
         "br": 2,
