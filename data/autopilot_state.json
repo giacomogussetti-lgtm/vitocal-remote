@@ -293,12 +293,12 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-12-16",
-    "viessmann_reads": 388,
+    "viessmann_reads": 390,
     "viessmann_writes": 5,
-    "bticino_reads": 381,
+    "bticino_reads": 383,
     "bticino_writes": 3,
     "cronjob_patches": 0,
-    "github_runs": 189,
+    "github_runs": 190,
     "recent_events": [
       {
         "ts": "2026-12-15T15:50:57.671047+00:00",
@@ -2393,6 +2393,13 @@
       },
       {
         "ts": "2026-12-16T15:46:08.842495+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
+      },
+      {
+        "ts": "2026-12-16T15:50:55.948401+00:00",
         "lbl": "telemetry_poll",
         "vr": 2,
         "br": 2,
