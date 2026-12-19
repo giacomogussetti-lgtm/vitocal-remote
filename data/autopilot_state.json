@@ -6,9 +6,9 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-12-19T02:41:07.929177+00:00",
+  "last_eval_utc": "2026-12-19T02:46:29.340239+00:00",
   "last_action_utc": "2026-12-18T21:10:57.348982+00:00",
-  "last_action_reason": "🔥 Comfort Casa H24 (15.0°C → 14.2°C, ACS OFF (10°C)): Pausa Solare (PdC Standby · Grundfos OFF) [🌙 Eco Notte 14.2°C]",
+  "last_action_reason": "📡 Comunicazione impianto assente (offline/gateway fermo): mantengo stato hardware sicuro senza inviare comandi.",
   "indoor_slope_c_per_h": -0.083,
   "calculated_target_lwt_c": 24.9,
   "calculated_pdc_setpoint_c": 14,
@@ -293,20 +293,13 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-12-19",
-    "viessmann_reads": 66,
+    "viessmann_reads": 68,
     "viessmann_writes": 0,
-    "bticino_reads": 66,
+    "bticino_reads": 68,
     "bticino_writes": 0,
     "cronjob_patches": 0,
-    "github_runs": 33,
+    "github_runs": 34,
     "recent_events": [
-      {
-        "ts": "2026-12-18T02:45:51.689278+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-12-18T02:51:00.378387+00:00",
         "lbl": "telemetry_poll",
@@ -2357,6 +2350,13 @@
         "vr": 2,
         "br": 2,
         "gh": 1
+      },
+      {
+        "ts": "2026-12-19T02:46:29.335755+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
       }
     ]
   },
@@ -2371,6 +2371,6 @@
     "pred_autonomy_hours": 14.6,
     "updated_utc": "2026-12-01T23:09:48.798689+00:00"
   },
-  "comm_status": "partial_bticino",
+  "comm_status": "offline",
   "comfort_schedule_24h_applied": true
 }
