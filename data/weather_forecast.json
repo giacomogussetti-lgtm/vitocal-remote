@@ -1,7 +1,7 @@
 {
   "location_label": "Abitazione di Montagna (Zona Climatica E)",
   "model": "Open-Meteo ICON-D2 / Best Match",
-  "fetched_utc": "2026-12-20T20:35:47.393460+00:00",
+  "fetched_utc": "2026-12-20T20:41:59.516132+00:00",
   "hourly": [
     {
       "time_local": "2026-12-20T00:00",
@@ -1862,7 +1862,7 @@
     "frost_penalty_scale": 0.6,
     "tin_proj_samples_matched": 0,
     "tin_projection_mae_c": null,
-    "calibrated_utc": "2026-12-20T20:41:15.228157+00:00"
+    "calibrated_utc": "2026-12-20T20:41:59.807538+00:00"
   },
   "calibration_history": [
     {
@@ -4418,7 +4418,7 @@
   ],
   "plan": {
     "available": true,
-    "source": "cache",
+    "source": "open_meteo_live",
     "fallback_reason": null,
     "evaluated_local": "20/12 21:41",
     "effective_window_start": "11:00",
