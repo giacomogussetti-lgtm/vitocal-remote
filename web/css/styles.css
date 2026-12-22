@@ -5248,3 +5248,158 @@ nav.bottom-nav {
   font-size: 11.5px;
   line-height: 1.35;
 }
+
+/* v55: Parent-proof Temperature Guide, ETA Strip & Smart Ramp Selector */
+.home-guide-link-btn {
+  align-self: flex-start;
+  background: transparent;
+  border: 1px dashed rgba(148, 163, 184, 0.35);
+  color: #93c5fd;
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.home-guide-link-btn:active {
+  background: rgba(59, 130, 246, 0.14);
+}
+
+.home-eta-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid rgba(56, 189, 248, 0.3);
+}
+.home-eta-title {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #e0f2fe;
+}
+.home-eta-sub {
+  font-size: 0.71rem;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+.home-eta-wait-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.home-ramp-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+.home-ramp-box.is-modal {
+  background: rgba(15, 23, 42, 0.85);
+  border-color: rgba(56, 189, 248, 0.32);
+}
+.home-ramp-label {
+  font-size: 0.7rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+}
+.home-ramp-pills {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.home-ramp-pill {
+  padding: 7px 4px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(30, 41, 59, 0.75);
+  color: #cbd5e1;
+  font-size: 0.71rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.home-ramp-pill.is-active {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(52, 211, 153, 0.65);
+  color: #a7f3d0;
+}
+.home-ramp-pill[data-ramp-mode="fast"].is-active,
+.home-ramp-pill[data-modal-ramp="fast"].is-active {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(251, 191, 36, 0.65);
+  color: #fde68a;
+}
+.home-ramp-pill[data-ramp-mode="arrival"].is-active,
+.home-ramp-pill[data-modal-ramp="arrival"].is-active {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #bae6fd;
+}
+.home-arrival-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.home-arrival-chip {
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  background: rgba(14, 165, 233, 0.14);
+  color: #e0f2fe;
+  font-size: 0.69rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.home-arrival-picker-row {
+  display: flex;
+  gap: 6px;
+}
+.home-ramp-hint {
+  font-size: 0.72rem;
+  line-height: 1.35;
+  font-weight: 600;
+}
+.home-ramp-hint.is-eco { color: #86efac; }
+.home-ramp-hint.is-fast { color: #fcd34d; }
+.home-ramp-hint.is-warn { color: #fca5a5; }
+
+.help-temp-guide-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 6px;
+  font-size: 0.73rem;
+}
+.help-temp-guide-table th,
+.help-temp-guide-table td {
+  padding: 5px 6px;
+  text-align: left;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  color: #e2e8f0;
+}
+.help-temp-guide-table th {
+  color: #7dd3fc;
+  font-weight: 800;
+  font-size: 0.7rem;
+}
+.help-temp-guide-note {
+  margin-top: 5px;
+  font-size: 0.68rem;
+  color: #94a3b8;
+  line-height: 1.3;
+}
+.help-ramp-cmp {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(30, 41, 59, 0.65);
+  font-size: 0.73rem;
+  color: #e2e8f0;
+}

@@ -227,6 +227,30 @@ def _validate_command(command: str, params: dict[str, Any]) -> dict[str, Any]:
             clean["comfort_dhw_temp_c"] = d_c
         clean["comfort_dhw_enabled"] = bool(params.get("comfort_dhw_enabled", False))
         clean["comfort_boost_enabled"] = False
+        rm = str(params.get("comfort_ramp_mode") or "eco").strip().lower()
+        if rm not in ("eco", "fast"):
+            raise ValueError("comfort_ramp_mode deve essere 'eco' o 'fast'.")
+        clean["comfort_ramp_mode"] = rm
+        if "comfort_low_load_night_pause_enabled" in params:
+            clean["comfort_low_load_night_pause_enabled"] = bool(params["comfort_low_load_night_pause_enabled"])
+        if "comfort_arrival_target_utc" in params:
+            raw_arr = params.get("comfort_arrival_target_utc")
+            if raw_arr is None or str(raw_arr).strip() == "":
+                clean["comfort_arrival_target_utc"] = None
+            else:
+                dt_arr = datetime.fromisoformat(str(raw_arr).strip().replace("Z", "+00:00"))
+                if dt_arr.tzinfo is None:
+                    dt_arr = dt_arr.replace(tzinfo=timezone.utc)
+                clean["comfort_arrival_target_utc"] = dt_arr.astimezone(timezone.utc).isoformat()
+        if "comfort_pre_arrival_hold_c" in params:
+            raw_ph = params.get("comfort_pre_arrival_hold_c")
+            if raw_ph is None or str(raw_ph).strip() == "":
+                clean["comfort_pre_arrival_hold_c"] = None
+            else:
+                ph_v = round(float(raw_ph) * 2) / 2.0
+                if not (10.0 <= ph_v <= 25.0):
+                    raise ValueError("comfort_pre_arrival_hold_c fuori range (10.0 – 25.0 °C).")
+                clean["comfort_pre_arrival_hold_c"] = ph_v
         if "comfort_dhw_auto_on_utc" in params:
             raw_iso = params.get("comfort_dhw_auto_on_utc")
             if raw_iso is None or str(raw_iso).strip() == "" or clean["comfort_dhw_enabled"]:
@@ -258,6 +282,31 @@ def _validate_command(command: str, params: dict[str, Any]) -> dict[str, Any]:
                 clean["comfort_dhw_auto_on_utc"] = None
         if "comfort_boost_enabled" in params:
             clean["comfort_boost_enabled"] = False
+        if "comfort_ramp_mode" in params and params.get("comfort_ramp_mode") is not None:
+            rm = str(params["comfort_ramp_mode"]).strip().lower()
+            if rm not in ("eco", "fast"):
+                raise ValueError("comfort_ramp_mode deve essere 'eco' o 'fast'.")
+            clean["comfort_ramp_mode"] = rm
+        if "comfort_low_load_night_pause_enabled" in params:
+            clean["comfort_low_load_night_pause_enabled"] = bool(params["comfort_low_load_night_pause_enabled"])
+        if "comfort_arrival_target_utc" in params:
+            raw_arr = params.get("comfort_arrival_target_utc")
+            if raw_arr is None or str(raw_arr).strip() == "":
+                clean["comfort_arrival_target_utc"] = None
+            else:
+                dt_arr = datetime.fromisoformat(str(raw_arr).strip().replace("Z", "+00:00"))
+                if dt_arr.tzinfo is None:
+                    dt_arr = dt_arr.replace(tzinfo=timezone.utc)
+                clean["comfort_arrival_target_utc"] = dt_arr.astimezone(timezone.utc).isoformat()
+        if "comfort_pre_arrival_hold_c" in params:
+            raw_ph = params.get("comfort_pre_arrival_hold_c")
+            if raw_ph is None or str(raw_ph).strip() == "":
+                clean["comfort_pre_arrival_hold_c"] = None
+            else:
+                ph_v = round(float(raw_ph) * 2) / 2.0
+                if not (10.0 <= ph_v <= 25.0):
+                    raise ValueError("comfort_pre_arrival_hold_c fuori range (10.0 – 25.0 °C).")
+                clean["comfort_pre_arrival_hold_c"] = ph_v
         if params.get("comfort_normal_lead_k") is not None:
             lk = round(float(params["comfort_normal_lead_k"]), 1)
             if not (0.8 <= lk <= 3.5):
@@ -432,6 +481,7 @@ def _validate_autopilot_params(params: dict[str, Any], force_enable: bool = Fals
         "comfort_night_eco_enabled",
         "comfort_day_preheat_enabled",
         "comfort_dhw_pre_evening_enabled",
+        "comfort_low_load_night_pause_enabled",
         "legionella_enabled",
         "defrost_clean_finish_enabled",
     ):
@@ -439,6 +489,29 @@ def _validate_autopilot_params(params: dict[str, Any], force_enable: bool = Fals
             clean[bool_key] = bool(params[bool_key])
     if "comfort_boost_enabled" in params:
         clean["comfort_boost_enabled"] = False
+    if params.get("comfort_ramp_mode") is not None:
+        rm = str(params["comfort_ramp_mode"]).strip().lower()
+        if rm not in ("eco", "fast"):
+            raise ValueError("comfort_ramp_mode deve essere 'eco' o 'fast'.")
+        clean["comfort_ramp_mode"] = rm
+    if "comfort_arrival_target_utc" in params:
+        raw_arr = params.get("comfort_arrival_target_utc")
+        if raw_arr is None or str(raw_arr).strip() == "":
+            clean["comfort_arrival_target_utc"] = None
+        else:
+            dt_arr = datetime.fromisoformat(str(raw_arr).strip().replace("Z", "+00:00"))
+            if dt_arr.tzinfo is None:
+                dt_arr = dt_arr.replace(tzinfo=timezone.utc)
+            clean["comfort_arrival_target_utc"] = dt_arr.astimezone(timezone.utc).isoformat()
+    if "comfort_pre_arrival_hold_c" in params:
+        raw_ph = params.get("comfort_pre_arrival_hold_c")
+        if raw_ph is None or str(raw_ph).strip() == "":
+            clean["comfort_pre_arrival_hold_c"] = None
+        else:
+            ph_v = round(float(raw_ph) * 2) / 2.0
+            if not (10.0 <= ph_v <= 25.0):
+                raise ValueError("comfort_pre_arrival_hold_c fuori range (10.0 – 25.0 °C).")
+            clean["comfort_pre_arrival_hold_c"] = ph_v
 
     if params.get("legionella_night_hour") is not None:
         nh = int(params["legionella_night_hour"])
@@ -826,6 +899,9 @@ def execute_command(
             cfg["comfort_dhw_enabled"] = False
             cfg["comfort_dhw_auto_on_utc"] = None
             cfg["comfort_boost_enabled"] = False
+            cfg["comfort_ramp_mode"] = "eco"
+            cfg["comfort_arrival_target_utc"] = None
+            cfg["comfort_pre_arrival_hold_c"] = None
             saved_cfg = save_config(cfg)
 
             # Configure hardware fail-safes immediately on both devices (include +10 min WO1C clock drift buffer)
@@ -872,6 +948,9 @@ def execute_command(
             st["comfort_solar_gf_paused"] = False
             st["comfort_solar_gf_reopened_utc"] = None
             st["comfort_schedule_24h_applied"] = False
+            st["comfort_scheduled_wait_active"] = False
+            st["comfort_scheduled_start_est_utc"] = None
+            st["comfort_low_load_pause_since_utc"] = None
             st["last_defrost_ended_utc"] = None
             st["clean_finish_started_utc"] = None
             st["last_action_utc"] = now_iso
@@ -914,6 +993,9 @@ def execute_command(
             cfg["mode"] = "comfort_home"
             cfg["comfort_dhw_enabled"] = bool(clean_params.get("comfort_dhw_enabled", False))
             cfg["comfort_boost_enabled"] = False
+            cfg["comfort_ramp_mode"] = str(clean_params.get("comfort_ramp_mode") or "eco").lower()
+            cfg["comfort_arrival_target_utc"] = clean_params.get("comfort_arrival_target_utc")
+            cfg["comfort_pre_arrival_hold_c"] = None
             if cfg["comfort_dhw_enabled"]:
                 cfg["comfort_dhw_auto_on_utc"] = None
             elif "comfort_dhw_auto_on_utc" in clean_params:
@@ -949,11 +1031,61 @@ def execute_command(
             if buf_now is None:
                 buf_now = last_rec.get("buffer_temp_c")
 
+            now_utc = datetime.now(timezone.utc)
+            now_iso = now_utc.isoformat()
+            wx_hourly, wx_bias, wx_frost_scale = [], 0.0, 1.0
+            try:
+                from scripts.weather_planner import load_weather_hourly_for_eta
+                wx_hourly, wx_bias, wx_frost_scale = load_weather_hourly_for_eta(Config.DATA_DIR / "weather_forecast.json")
+            except Exception:
+                wx_hourly, wx_bias, wx_frost_scale = [], 0.0, 1.0
+
+            eta_init = compute_comfort_warmup_eta(
+                t_in_c=t_in_f,
+                target_temp_c=target_t,
+                oat_c=oat_f,
+                boost_lwt_c=float(saved_cfg.get("comfort_normal_max_lwt_c") or 39.5),
+                dhw_temp_c=v_tel.get("dhw_storage_temp_c"),
+                dhw_target_c=float(dhw_t),
+                started_utc=now_iso,
+                now_utc=now_utc,
+                start_temp_c=t_in_f,
+                dhw_enabled=dhw_on,
+                weather_hourly=wx_hourly,
+                oat_bias_c=wx_bias,
+                frost_penalty_scale=wx_frost_scale,
+                ramp_mode=saved_cfg["comfort_ramp_mode"],
+            )
+
+            arr_raw = saved_cfg.get("comfort_arrival_target_utc")
+            arr_dt = None
+            if arr_raw:
+                try:
+                    arr_dt = datetime.fromisoformat(str(arr_raw).replace("Z", "+00:00"))
+                    if arr_dt.tzinfo is None:
+                        arr_dt = arr_dt.replace(tzinfo=timezone.utc)
+                except Exception:
+                    arr_dt = None
+
+            scheduled_wait_active = False
+            scheduled_start_est_utc = None
+            cfg_eff = dict(saved_cfg)
+            if arr_dt is not None and now_utc < arr_dt:
+                hours_left = (arr_dt - now_utc).total_seconds() / 3600.0
+                eco_h_min = float(eta_init.get("eco_hours_min") or eta_init.get("hours_min") or 0.0)
+                eco_h_max = float(eta_init.get("eco_hours_max") or eta_init.get("hours_max") or 0.0)
+                needed_eco_h = eco_h_max + 2.0
+                if hours_left > needed_eco_h and t_in_f > 7.2:
+                    scheduled_wait_active = True
+                    scheduled_start_est_utc = (arr_dt - timedelta(hours=needed_eco_h)).isoformat()
+                elif hours_left < eco_h_min + 0.5:
+                    cfg_eff["comfort_ramp_mode"] = "fast"
+
             phase, sp_int, desired_lwt, desired_shift = compute_comfort_desired_shift(
                 t_in_c=t_in_f,
                 target_temp_c=target_t,
                 oat_c=oat_f,
-                cfg=saved_cfg,
+                cfg=cfg_eff,
                 trim_k=0,
                 slope=0.6,
                 live_lwt_c=float(lwt_now) if lwt_now is not None else None,
@@ -972,14 +1104,19 @@ def execute_command(
             ok_n, msg_n = v_conn.set_normal_temperature(float(sp_int))
             ok_r, msg_r = v_conn.set_reduced_temperature(float(sp_int))
             ok_d, msg_d = v_conn.set_dhw_temperature(effective_dhw_t)
-            ok_v, msg_v = v_conn.set_mode("dhwAndHeating")
-            ok_b, msg_b = b_conn.set_thermostat_setpoint(temp=force_temp, mode="manual", duration_minutes=1440)
+            if scheduled_wait_active:
+                wait_mode = "dhw" if dhw_on else "standby"
+                ok_v, msg_v = v_conn.set_mode(wait_mode)
+                ok_b, msg_b = b_conn.set_thermostat_mode("hg")
+                phase = "SCHEDULED_WAIT"
+                b_reads += 1
+            else:
+                ok_v, msg_v = v_conn.set_mode("dhwAndHeating")
+                ok_b, msg_b = b_conn.set_thermostat_setpoint(temp=force_temp, mode="manual", duration_minutes=1440)
             v_writes += 6
             v_reads += 7
             b_writes += 1
 
-            now_utc = datetime.now(timezone.utc)
-            now_iso = now_utc.isoformat()
             st = load_state()
             st["state"] = "COMFORT_ACTIVE"
             st["active_mode_profile"] = "comfort_home"
@@ -995,8 +1132,11 @@ def execute_command(
             st["comfort_last_defrost_utc"] = None
             st["comfort_last_shift_dir"] = 0
             st["comfort_solar_pause_since_utc"] = None
-            st["comfort_solar_gf_paused"] = False
+            st["comfort_low_load_pause_since_utc"] = None
+            st["comfort_solar_gf_paused"] = bool(scheduled_wait_active)
             st["comfort_solar_gf_reopened_utc"] = None
+            st["comfort_scheduled_wait_active"] = bool(scheduled_wait_active)
+            st["comfort_scheduled_start_est_utc"] = scheduled_start_est_utc
             st["comfort_schedule_24h_applied"] = False
             st["comfort_last_curve_write_utc"] = now_iso
             st["comfort_last_bticino_refresh_utc"] = now_iso
@@ -1008,25 +1148,21 @@ def execute_command(
             st["calculated_pdc_setpoint_c"] = sp_int
             st["target_pdc_setpoint_c"] = sp_int
             st["calculated_curve_shift"] = desired_shift
-            st["comfort_eta"] = compute_comfort_warmup_eta(
-                t_in_c=t_in_f,
-                target_temp_c=target_t,
-                oat_c=oat_f,
-                boost_lwt_c=float(saved_cfg.get("comfort_normal_max_lwt_c") or 39.5),
-                dhw_temp_c=v_tel.get("dhw_storage_temp_c"),
-                dhw_target_c=float(dhw_t),
-                started_utc=now_iso,
-                now_utc=now_utc,
-                start_temp_c=t_in_f,
-                dhw_enabled=dhw_on,
-            )
+            st["comfort_eta"] = eta_init
             st["last_action_utc"] = now_iso
             auto_on_tag = f" + ⏰ Auto ON" if (not dhw_on and saved_cfg.get("comfort_dhw_auto_on_utc")) else ""
             acs_txt = f"ACS ON {dhw_t}°C" if dhw_on else f"ACS OFF (10°C{auto_on_tag})"
-            st["last_action_reason"] = (
-                f"🔥 Riscaldamento Casa H24 ATTIVATO (Solo PdC, T_casa {t_in_f:.1f}°C → {target_t:.1f}°C, "
-                f"{acs_txt}, Curva SP={sp_int}°C Shift={desired_shift:+d} → LWT {desired_lwt:.1f}°C)."
-            )
+            if scheduled_wait_active and scheduled_start_est_utc:
+                st["last_action_reason"] = (
+                    f"🗓️ Comfort Casa H24 PROGRAMMATO (T_casa {t_in_f:.1f}°C → {target_t:.1f}°C, {acs_txt}, "
+                    f"attesa arrivo: avvio stimato {scheduled_start_est_utc[:16].replace('T', ' ')} UTC)."
+                )
+            else:
+                rm_lbl = "Rapido" if cfg_eff["comfort_ramp_mode"] == "fast" else "Ottimizzato"
+                st["last_action_reason"] = (
+                    f"🔥 Riscaldamento Casa H24 ATTIVATO ({rm_lbl}, T_casa {t_in_f:.1f}°C → {target_t:.1f}°C, "
+                    f"{acs_txt}, Curva SP={sp_int}°C Shift={desired_shift:+d} → LWT {desired_lwt:.1f}°C)."
+                )
             startup_cron = int(saved_cfg.get("cron_comfort_startup_minutes") or 3)
             if saved_cfg.get("dynamic_cron_enabled"):
                 ok_cr, _ = update_cronjob_frequency(startup_cron)
@@ -1062,6 +1198,11 @@ def execute_command(
             cfg = load_config()
             old_t = float(cfg.get("comfort_target_temp_c") or 21.0)
             cfg.update(clean_params)
+            if "comfort_target_temp_c" in clean_params and "comfort_arrival_target_utc" not in clean_params:
+                cfg["comfort_arrival_target_utc"] = None
+                cfg["comfort_pre_arrival_hold_c"] = None
+            elif "comfort_arrival_target_utc" in clean_params and clean_params.get("comfort_arrival_target_utc") is None:
+                cfg["comfort_pre_arrival_hold_c"] = None
             if cfg.get("comfort_dhw_enabled"):
                 cfg["comfort_dhw_auto_on_utc"] = None
             saved_cfg = save_config(cfg)
@@ -1085,16 +1226,92 @@ def execute_command(
                 lwt_now = v_tel.get("pdc_supply_temp_c") if v_tel.get("pdc_supply_temp_c") is not None else last_rec.get("pdc_supply_temp_c")
                 buf_now = v_tel.get("buffer_temp_c") if v_tel.get("buffer_temp_c") is not None else last_rec.get("buffer_temp_c")
 
-                if abs(new_t - old_t) >= 1.5:
+                now_utc = datetime.now(timezone.utc)
+                now_iso = now_utc.isoformat()
+                wx_hourly, wx_bias, wx_frost_scale = [], 0.0, 1.0
+                try:
+                    from scripts.weather_planner import load_weather_hourly_for_eta
+                    wx_hourly, wx_bias, wx_frost_scale = load_weather_hourly_for_eta(Config.DATA_DIR / "weather_forecast.json")
+                except Exception:
+                    wx_hourly, wx_bias, wx_frost_scale = [], 0.0, 1.0
+
+                eta_upd = compute_comfort_warmup_eta(
+                    t_in_c=t_in_f,
+                    target_temp_c=new_t,
+                    oat_c=oat_f,
+                    boost_lwt_c=float(saved_cfg.get("comfort_normal_max_lwt_c") or 39.5),
+                    dhw_temp_c=v_tel.get("dhw_storage_temp_c"),
+                    dhw_target_c=float(new_dhw),
+                    started_utc=st.get("comfort_started_utc"),
+                    now_utc=now_utc,
+                    start_temp_c=st.get("comfort_start_temp_c"),
+                    dhw_enabled=dhw_on,
+                    weather_hourly=wx_hourly,
+                    oat_bias_c=wx_bias,
+                    frost_penalty_scale=wx_frost_scale,
+                    ramp_mode=str(saved_cfg.get("comfort_ramp_mode") or "eco"),
+                )
+
+                arr_raw = saved_cfg.get("comfort_arrival_target_utc")
+                arr_dt = None
+                if arr_raw:
+                    try:
+                        arr_dt = datetime.fromisoformat(str(arr_raw).replace("Z", "+00:00"))
+                        if arr_dt.tzinfo is None:
+                            arr_dt = arr_dt.replace(tzinfo=timezone.utc)
+                    except Exception:
+                        arr_dt = None
+
+                scheduled_wait_active = False
+                scheduled_standby_pause = False
+                scheduled_start_est_utc = None
+                eval_t = new_t
+                cfg_eff = dict(saved_cfg)
+                if arr_dt is not None and now_utc < arr_dt and t_in_f < new_t - 0.5:
+                    hours_left = (arr_dt - now_utc).total_seconds() / 3600.0
+                    eco_h_min = float(eta_upd.get("eco_hours_min") or eta_upd.get("hours_min") or 0.0)
+                    eco_h_max = float(eta_upd.get("eco_hours_max") or eta_upd.get("hours_max") or 0.0)
+                    needed_eco_h = eco_h_max + 2.0
+                    if hours_left > needed_eco_h and t_in_f > 7.2:
+                        scheduled_wait_active = True
+                        scheduled_start_est_utc = (arr_dt - timedelta(hours=needed_eco_h)).isoformat()
+                        if 10.0 <= old_t <= 25.0 and old_t < new_t - 0.5:
+                            saved_cfg["comfort_pre_arrival_hold_c"] = old_t
+                            save_config(saved_cfg)
+                            eval_t = old_t
+                        elif saved_cfg.get("comfort_pre_arrival_hold_c") is not None:
+                            ph = float(saved_cfg["comfort_pre_arrival_hold_c"])
+                            if 10.0 <= ph <= 25.0 and ph < new_t - 0.5:
+                                eval_t = ph
+                            else:
+                                scheduled_standby_pause = True
+                        else:
+                            scheduled_standby_pause = True
+                    else:
+                        if saved_cfg.get("comfort_pre_arrival_hold_c") is not None:
+                            saved_cfg["comfort_pre_arrival_hold_c"] = None
+                            save_config(saved_cfg)
+                        if hours_left < eco_h_min + 0.5:
+                            cfg_eff["comfort_ramp_mode"] = "fast"
+                else:
+                    if saved_cfg.get("comfort_pre_arrival_hold_c") is not None:
+                        saved_cfg["comfort_pre_arrival_hold_c"] = None
+                        save_config(saved_cfg)
+
+                if abs(new_t - old_t) >= 1.5 and not scheduled_wait_active:
                     trim_k = int(round(int(st.get("comfort_trim_k") or 0) * 0.5))
                     st["comfort_last_trim_utc"] = None
                 else:
                     trim_k = int(st.get("comfort_trim_k") or 0)
+
+                if not scheduled_wait_active and new_t >= t_in_f + 1.0 and new_t >= old_t + 1.0:
+                    st["comfort_start_temp_c"] = t_in_f
+
                 phase, sp_int, desired_lwt, desired_shift = compute_comfort_desired_shift(
                     t_in_c=t_in_f,
-                    target_temp_c=new_t,
+                    target_temp_c=eval_t,
                     oat_c=oat_f,
-                    cfg=saved_cfg,
+                    cfg=cfg_eff,
                     trim_k=trim_k,
                     slope=0.6,
                     live_lwt_c=float(lwt_now) if lwt_now is not None else None,
@@ -1108,19 +1325,36 @@ def execute_command(
                 v_writes += 4
                 v_reads += 4
 
-                force_temp = min(30.0, max(float(saved_cfg.get("comfort_bticino_force_on_temp_c") or 26.0), new_t + 4.0))
-                ok_b, msg_b = b_conn.set_thermostat_setpoint(temp=force_temp, mode="manual", duration_minutes=1440)
-                b_writes += 1
+                ok_m = True
+                if scheduled_standby_pause:
+                    wait_mode = "dhw" if dhw_on else "standby"
+                    if v_tel.get("active_mode") != wait_mode:
+                        ok_m, _ = v_conn.set_mode(wait_mode)
+                        v_writes += 1
+                        v_reads += 1
+                    ok_b, msg_b = b_conn.set_thermostat_mode("hg")
+                    b_reads += 1
+                    b_writes += 1
+                    phase = "SCHEDULED_WAIT"
+                else:
+                    if v_tel.get("active_mode") != "dhwAndHeating":
+                        ok_m, _ = v_conn.set_mode("dhwAndHeating")
+                        v_writes += 1
+                        v_reads += 1
+                    force_temp = min(30.0, max(float(saved_cfg.get("comfort_bticino_force_on_temp_c") or 26.0), eval_t + 4.0))
+                    ok_b, msg_b = b_conn.set_thermostat_setpoint(temp=force_temp, mode="manual", duration_minutes=1440)
+                    b_writes += 1
 
-                now_utc = datetime.now(timezone.utc)
-                now_iso = now_utc.isoformat()
                 st["comfort_phase"] = phase
                 st["comfort_trim_k"] = trim_k
                 st["comfort_last_curve_write_utc"] = now_iso
                 st["comfort_last_shift_dir"] = 0
                 st["comfort_solar_pause_since_utc"] = None
-                st["comfort_solar_gf_paused"] = False
+                st["comfort_low_load_pause_since_utc"] = None
+                st["comfort_solar_gf_paused"] = bool(scheduled_standby_pause)
                 st["comfort_solar_gf_reopened_utc"] = None
+                st["comfort_scheduled_wait_active"] = bool(scheduled_wait_active)
+                st["comfort_scheduled_start_est_utc"] = scheduled_start_est_utc
                 st["comfort_last_bticino_refresh_utc"] = now_iso
                 st["comfort_target_lwt_c"] = desired_lwt
                 st["comfort_applied_sp_c"] = sp_int
@@ -1129,25 +1363,22 @@ def execute_command(
                 st["calculated_pdc_setpoint_c"] = sp_int
                 st["target_pdc_setpoint_c"] = sp_int
                 st["calculated_curve_shift"] = desired_shift
-                st["comfort_eta"] = compute_comfort_warmup_eta(
-                    t_in_c=t_in_f,
-                    target_temp_c=new_t,
-                    oat_c=oat_f,
-                    boost_lwt_c=float(saved_cfg.get("comfort_normal_max_lwt_c") or 39.5),
-                    dhw_temp_c=v_tel.get("dhw_storage_temp_c"),
-                    dhw_target_c=float(new_dhw),
-                    started_utc=st.get("comfort_started_utc"),
-                    now_utc=now_utc,
-                    start_temp_c=st.get("comfort_start_temp_c"),
-                    dhw_enabled=dhw_on,
-                )
+                st["comfort_eta"] = eta_upd
                 st["last_action_utc"] = now_iso
                 acs_txt = f"ACS ON {new_dhw}°C" if dhw_on else "ACS OFF (10°C)"
-                st["last_action_reason"] = f"🌡️ Aggiornato Comfort: Casa {new_t:.1f}°C, {acs_txt} (LWT {desired_lwt:.1f}°C)."
+                if scheduled_wait_active and scheduled_start_est_utc:
+                    hold_txt = f", mantengo {eval_t:.1f}°C" if not scheduled_standby_pause else ", pausa standby"
+                    st["last_action_reason"] = (
+                        f"🗓️ Arrivo programmato per {new_t:.1f}°C{hold_txt} (avvio stimato "
+                        f"{scheduled_start_est_utc[:16].replace('T', ' ')} UTC, {acs_txt})."
+                    )
+                else:
+                    rm_lbl = "Rapido" if cfg_eff.get("comfort_ramp_mode") == "fast" else "Ottimizzato"
+                    st["last_action_reason"] = f"🌡️ Aggiornato Comfort ({rm_lbl}): Casa {new_t:.1f}°C, {acs_txt} (LWT {desired_lwt:.1f}°C)."
                 record_api_usage(v_reads=v_reads, v_writes=v_writes, b_reads=b_reads, b_writes=b_writes, gh_runs=1 if is_gha else 0, event_label="cmd:autopilot_update_comfort_targets", state_dict=st)
                 state_already_recorded = True
                 save_state(st)
-                success = ok_c and ok_n and ok_r and ok_d and ok_b
+                success = ok_c and ok_n and ok_r and ok_d and ok_m and ok_b
                 messages.extend([msg_c, msg_d, msg_b, st["last_action_reason"]])
             else:
                 st["last_action_reason"] = f"💾 Temperature Comfort salvate: Casa {new_t:.1f}°C, ACS {new_dhw}°C."
@@ -1170,6 +1401,9 @@ def execute_command(
             cfg["mode"] = "summer_dhw"
             cfg["comfort_dhw_auto_on_utc"] = None
             cfg["comfort_boost_enabled"] = False
+            cfg["comfort_ramp_mode"] = "eco"
+            cfg["comfort_arrival_target_utc"] = None
+            cfg["comfort_pre_arrival_hold_c"] = None
             saved_cfg = save_config(cfg)
             dhw_t = int(saved_cfg.get("summer_dhw_temp_c") or saved_cfg.get("comfort_dhw_temp_c") or 45)
 
@@ -1199,6 +1433,9 @@ def execute_command(
             st["comfort_solar_pause_since_utc"] = None
             st["comfort_solar_gf_paused"] = False
             st["comfort_solar_gf_reopened_utc"] = None
+            st["comfort_scheduled_wait_active"] = False
+            st["comfort_scheduled_start_est_utc"] = None
+            st["comfort_low_load_pause_since_utc"] = None
             st["last_action_utc"] = now_iso
             st["last_action_reason"] = f"☀️ Estate Solo Acqua Calda ATTIVATA (ACS {dhw_t}°C, riscaldamento spento)."
             summer_cron = int(saved_cfg.get("cron_summer_minutes") or 15)

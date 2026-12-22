@@ -207,8 +207,8 @@ function extractSynopticMetrics(d) {
       const pCond = d.hot_gas_pressure_bar != null ? Number(d.hot_gas_pressure_bar) : 17.0;
       const pFac = Math.max(0.72, Math.min(1.25, 0.82 + 0.18 * ((pCond - 14.0) / 6.0)));
       const fanKw = 0.045 * ((oduFanPct || 0) / 100.0);
-      const pEl = 0.10 + 3.10 * (compModNum / 100.0) * pFac + fanKw + gfKw;
-      const eta = compModNum <= 55 ? 0.42 : (compModNum <= 75 ? 0.41 : 0.39);
+      const pEl = Math.max(0.25, -0.15 + 4.42 * (compModNum / 100.0) * pFac) + fanKw + gfKw;
+      const eta = compModNum <= 55 ? 0.36 : (compModNum <= 75 ? 0.355 : 0.35);
       const lwt = supNum != null ? supNum : 25.0;
       const tCond = (typeof window !== "undefined" && typeof window.computeR410aCondTempC === "function" && d.hot_gas_pressure_bar != null)
         ? (window.computeR410aCondTempC(pCond) ?? (lwt + 3.0))
@@ -886,7 +886,7 @@ function _computeEffectiveDampedTarget(d, samplesList) {
   const inst = _sampleTargetLwt(d);
   if (!Array.isArray(samplesList) || !samplesList.length) return inst;
   const tgts = [];
-  const start = Math.max(0, samplesList.length - 25);
+  const start = Math.max(0, samplesList.length - 3);
   for (let i = start; i < samplesList.length; i++) {
     const si = samplesList[i];
     if (!si || si.viessmann_ok === false || String(si.active_program || "").toLowerCase() === "standby") continue;
@@ -895,7 +895,7 @@ function _computeEffectiveDampedTarget(d, samplesList) {
   }
   if (!tgts.length) return inst;
   const mean = tgts.reduce((a, b) => a + b, 0) / tgts.length;
-  return inst != null ? (0.45 * inst + 0.55 * mean) : mean;
+  return inst != null ? (0.75 * inst + 0.25 * mean) : mean;
 }
 
 const WO1C_7204_43C_MS = Date.parse("2026-12-04T16:40:00Z"); // 7204 raised 40 -> 43 C in box

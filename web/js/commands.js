@@ -2195,6 +2195,10 @@ const homeTabState = {
   dhwTempC: 45,
   dhwEnabled: false,
   summerDhwTempC: 45,
+  rampMode: "eco",
+  arrivalTargetIso: null,
+  modalRampMode: "eco",
+  modalArrivalIso: null,
   comfortEdited: false,
   summerEdited: false,
   seasonMode: "winter",
@@ -2294,16 +2298,20 @@ function _getRomeNowParts() {
   }
 }
 
-function computeComfortWarmupEtaClient(tInC, targetTempC, oatC, boostLwtC, dhwTempC, dhwTargetC, startTempC, dhwEnabled = false, weatherForecast = null) {
+function computeComfortWarmupEtaClient(tInC, targetTempC, oatC, boostLwtC, dhwTempC, dhwTargetC, startTempC, dhwEnabled = false, weatherForecast = null, rampMode = "eco") {
   const tNow = tInC != null && !isNaN(tInC) ? Number(tInC) : 8.0;
   const tTgt = Number(targetTempC || 21.0);
   const arrivalT = tTgt - 0.3;
   const fallbackOat = oatC != null && !isNaN(oatC) ? Number(oatC) : 2.0;
+  const rampModeUsed = String(rampMode || "eco").toLowerCase() === "fast" ? "fast" : "eco";
+  const heraRate = (typeof window !== "undefined" && window.BILL_TARIFF && window.BILL_TARIFF.costPerKwh)
+    ? Number(window.BILL_TARIFF.costPerKwh)
+    : 0.27973;
 
   const hourlyRaw = Array.isArray(weatherForecast?.hourly) ? weatherForecast.hourly : [];
   const cal = weatherForecast?.calibration || weatherForecast?.plan?.assumptions || {};
   const oatBias = Number(cal.oat_bias_c || 0);
-  const frostScale = Number(cal.frost_penalty_scale || 1.0);
+  const frostScale = Math.max(0.85, Number(cal.frost_penalty_scale || 1.0));
   const { nowMs, romeOffsetMs, todayStr } = _getRomeNowParts();
 
   const tomorrowDateObj = new Date(Date.UTC(Number(todayStr.slice(0, 4)), Number(todayStr.slice(5, 7)) - 1, Number(todayStr.slice(8, 10))) + 86400000);
@@ -2388,13 +2396,17 @@ function computeComfortWarmupEtaClient(tInC, targetTempC, oatC, boostLwtC, dhwTe
   if (tNow >= arrivalT) {
     return {
       atTarget: true, hoursMin: 0, hoursMax: 0, progressPct: 100,
+      rampModeUsed, estCostEur: 0,
+      ecoHoursMin: 0, ecoHoursMax: 0, ecoCostEur: 0,
+      fastHoursMin: 0, fastHoursMax: 0, fastCostEur: 0,
+      extraFastEur: 0,
       weatherUsed, forecastDaysCount, oatMinC: fallbackOat, oatMaxC: fallbackOat, oatAvgC: fallbackOat,
       frostHours: 0, dailyOutlook,
     };
   }
 
-  const hTot = 0.210;
-  const kRad = 0.36;
+  const hTot = 0.265;
+  const kRad = 0.35;
   const pInit = Math.max(5.2, Math.min(10.5, 8.2 + 0.35 * fallbackOat));
   const dhwRemInit = (dhwEnabled && dhwTempC != null && Number(dhwTempC) < Number(dhwTargetC || 45) - 10) ? 9.0 : 0.0;
   const boostCap = Math.min(40.0, Math.max(32.0, Number(boostLwtC || 39.5)));
@@ -2412,7 +2424,7 @@ function computeComfortWarmupEtaClient(tInC, targetTempC, oatC, boostLwtC, dhwTe
     return { tempC: tSlot, rhH: sl.rhH, windH: sl.windH, precipH: sl.precipH, snowH: sl.snowH };
   };
 
-  const sim = (cEff) => {
+  const sim = (cEff, modeKey) => {
     let t = tNow;
     let h = 0.0;
     const dt = 0.25;
@@ -2422,55 +2434,111 @@ function computeComfortWarmupEtaClient(tInC, targetTempC, oatC, boostLwtC, dhwTe
     let oatSum = 0.0;
     let oatSteps = 0;
     let frostSteps = 0;
+    let elecKwh = 0.0;
     while (t < arrivalT && h < 168.0) {
       const sl = slotAt(h);
       const oatH = sl.tempC;
-      const fDerate = weatherUsed ? _frostDerateClient(oatH, sl.rhH, sl.precipH, sl.snowH, frostScale) : 0.0;
+      const localHour = new Date(nowMs + romeOffsetMs + h * 3600000).getUTCHours();
+      const inSilent = (localHour >= 22 || localHour < 6);
+      const fDerateRaw = weatherUsed ? _frostDerateClient(oatH, sl.rhH, sl.precipH, sl.snowH, frostScale) : 0.0;
+      const fDerate = modeKey === "eco" ? 0.68 * fDerateRaw : fDerateRaw;
       const pDry = weatherUsed ? Math.max(5.2, Math.min(10.5, 8.2 + 0.35 * oatH)) : pInit;
-      const pMaxNet = pDry * (1.0 - fDerate);
+      let pMaxNet = pDry * (1.0 - fDerate);
+      if (inSilent) {
+        const pSilent = Math.max(4.8, Math.min(7.6, 6.4 + 0.22 * oatH));
+        pMaxNet = Math.min(pMaxNet, pSilent);
+      }
+      const pModeCap = modeKey === "eco" ? Math.min(pMaxNet, 7.2 + 0.18 * oatH) : pMaxNet;
       const windMult = weatherUsed ? (1.0 + Math.min(0.15, Math.max(0.0, sl.windH - 15.0) * 0.008)) : 1.0;
       if (oatH < oatMin) oatMin = oatH;
       if (oatH > oatMax) oatMax = oatH;
       oatSum += oatH;
       oatSteps++;
-      if (fDerate >= 0.08) frostSteps++;
+      if (fDerateRaw >= 0.08) frostSteps++;
 
       if (dhwRem > 0) {
         const qD = Math.min(dhwRem, pMaxNet * dt);
         dhwRem -= qD;
+        elecKwh += qD / 2.6;
       } else {
         const lwtMaint = Math.max(
           tTgt + (hTot * windMult * Math.max(0, tTgt - oatH)) / kRad + 1.8,
-          tTgt + 0.6 * 1.83 * Math.pow(Math.max(1.0, tTgt - oatH), 0.8)
+          tTgt + 0.76 * Math.max(0, tTgt - oatH) - 0.45
         );
+        const lwtCap = modeKey === "eco"
+          ? Math.min(boostCap, Math.max(lwtMaint + 3.0, (oatH >= -2.0 && oatH <= 6.0) ? 36.2 : 38.0))
+          : boostCap;
         const gap = tTgt - t;
         let lwt = lwtMaint;
         if (gap > 0.8) {
-          lwt = Math.max(lwtMaint, Math.min(boostCap, Math.max(34.0, t + 24.0)));
+          lwt = Math.max(lwtMaint, Math.min(lwtCap, Math.max(34.0, t + 24.0)));
         } else {
           const frac = Math.max(0, Math.min(1, (gap - 0.3) / 0.5));
-          lwt = lwtMaint + frac * Math.max(0, boostCap - lwtMaint);
+          lwt = lwtMaint + frac * Math.max(0, lwtCap - lwtMaint);
         }
         const qFl = Math.max(0, kRad * ((lwt - 1.8) - t));
-        const qDel = Math.min(pMaxNet, qFl);
+        const qDel = Math.min(pModeCap, qFl);
         const qLoss = hTot * windMult * (t - oatH);
         t += ((qDel - qLoss) * dt) / cEff;
+        const copBase = 3.55 + 0.055 * (oatH - 3.5) - 0.085 * Math.max(0.0, lwt - 31.0);
+        const highPush = Math.max(0.0, lwt - 36.5) / 3.0;
+        let frostCopPen = (0.9 + 0.55 * highPush) * fDerate;
+        if (oatH >= -2.0 && oatH <= 5.0 && lwt > 36.5) frostCopPen += 0.22 * highPush;
+        const copStep = Math.max(1.9, Math.min(4.2, copBase - frostCopPen));
+        elecKwh += (qDel * dt) / copStep;
       }
       h += dt;
     }
     return {
-      hours: h,
+      hours: Math.round(h * 10) / 10,
       oatMinC: oatSteps > 0 ? Math.round(oatMin * 10) / 10 : fallbackOat,
       oatMaxC: oatSteps > 0 ? Math.round(oatMax * 10) / 10 : fallbackOat,
       oatAvgC: oatSteps > 0 ? Math.round((oatSum / oatSteps) * 10) / 10 : fallbackOat,
       frostHours: Math.round(frostSteps * dt * 10) / 10,
+      costEur: Math.round(elecKwh * heraRate * 100) / 100,
     };
   };
 
-  const rMin = sim(23.5);
-  const rMax = sim(29.0);
-  const hMin = rMin.hours;
-  const hMax = Math.max(hMin, rMax.hours);
+  const holdCostEur = (hStart, hEnd) => {
+    if (hEnd <= hStart) return 0.0;
+    let hh = Number(hStart);
+    const dtH = 0.25;
+    let eKwh = 0.0;
+    while (hh < hEnd) {
+      const step = Math.min(dtH, hEnd - hh);
+      const sl = slotAt(hh);
+      const oatH = sl.tempC;
+      const windMult = weatherUsed ? (1.0 + Math.min(0.15, Math.max(0.0, sl.windH - 15.0) * 0.008)) : 1.0;
+      const fDer = weatherUsed ? 0.68 * _frostDerateClient(oatH, sl.rhH, sl.precipH, sl.snowH, frostScale) : 0.0;
+      const lwtM = Math.max(24.8, tTgt + 0.76 * Math.max(0.0, tTgt - oatH) - 0.45);
+      const qHold = Math.max(0.0, hTot * windMult * (tTgt - oatH));
+      const copM = Math.max(2.1, Math.min(4.2, 3.55 + 0.055 * (oatH - 3.5) - 0.085 * Math.max(0.0, lwtM - 31.0) - 0.9 * fDer));
+      eKwh += (qHold * step) / copM;
+      hh += step;
+    }
+    return Math.round(eKwh * heraRate * 100) / 100;
+  };
+
+  const ecoMin = sim(25.0, "eco");
+  const ecoMax = sim(30.0, "eco");
+  const ecoHoursMin = ecoMin.hours;
+  const ecoHoursMax = Math.max(ecoHoursMin, ecoMax.hours);
+
+  const fastMin = sim(25.0, "fast");
+  const fastMax = sim(30.0, "fast");
+  const fastHoursMin = fastMin.hours;
+  const fastHoursMax = Math.max(fastHoursMin, fastMax.hours);
+
+  const hCmpMin = Math.max(ecoHoursMin, fastHoursMin);
+  const hCmpMax = Math.max(ecoHoursMax, fastHoursMax);
+  const ecoCostEur = Math.round(((ecoMin.costEur + holdCostEur(ecoHoursMin, hCmpMin)) + (ecoMax.costEur + holdCostEur(ecoHoursMax, hCmpMax))) / 2.0 * 100) / 100;
+  const fastCostEur = Math.round(((fastMin.costEur + holdCostEur(fastHoursMin, hCmpMin)) + (fastMax.costEur + holdCostEur(fastHoursMax, hCmpMax))) / 2.0 * 100) / 100;
+  const extraFastEur = Math.round(Math.max(0, fastCostEur - ecoCostEur) * 100) / 100;
+
+  const activeMax = rampModeUsed === "fast" ? fastMax : ecoMax;
+  const hMin = rampModeUsed === "fast" ? fastHoursMin : ecoHoursMin;
+  const hMax = rampModeUsed === "fast" ? fastHoursMax : ecoHoursMax;
+  const estCostEur = rampModeUsed === "fast" ? fastCostEur : ecoCostEur;
   const baseT = startTempC != null && !isNaN(startTempC) ? Number(startTempC) : tNow;
   const denom = Math.max(0.5, arrivalT - baseT);
   const pct = Math.max(0, Math.min(99, Math.round((100 * (tNow - baseT)) / denom)));
@@ -2479,12 +2547,21 @@ function computeComfortWarmupEtaClient(tInC, targetTempC, oatC, boostLwtC, dhwTe
     hoursMin: hMin,
     hoursMax: hMax,
     progressPct: pct,
+    rampModeUsed,
+    estCostEur,
+    ecoHoursMin,
+    ecoHoursMax,
+    ecoCostEur,
+    fastHoursMin,
+    fastHoursMax,
+    fastCostEur,
+    extraFastEur,
     weatherUsed,
     forecastDaysCount,
-    oatMinC: rMax.oatMinC,
-    oatMaxC: rMax.oatMaxC,
-    oatAvgC: rMax.oatAvgC,
-    frostHours: rMax.frostHours,
+    oatMinC: activeMax.oatMinC,
+    oatMaxC: activeMax.oatMaxC,
+    oatAvgC: activeMax.oatAvgC,
+    frostHours: activeMax.frostHours,
     dailyOutlook,
   };
 }
@@ -2495,6 +2572,72 @@ function fmtEtaReadyDate(hoursFromNow) {
   const hh = String(d.getHours()).padStart(2, "0");
   const mm = String(d.getMinutes()).padStart(2, "0");
   return `${days[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1} ${hh}:${mm}`;
+}
+
+function buildArrivalSuggestions(eta) {
+  const nowMs = Date.now();
+  const days = ["Dom", "Lun", "Mar", "Mer", "Gio", "Ven", "Sab"];
+  const ceil30 = (ms) => new Date(Math.ceil(ms / (30 * 60000)) * 30 * 60000);
+  const fmtChip = (d) => `${days[d.getDay()]} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const optMs = nowMs + ((eta && !eta.atTarget ? (eta.ecoHoursMax + 2.0) : 4.0) * 3600000);
+  const optDate = ceil30(optMs);
+  const chips = [{ label: `🌿 ${fmtChip(optDate)}`, iso: optDate.toISOString(), val: toLocalDatetimeInputValue(optDate) }];
+
+  const d1 = new Date(nowMs);
+  d1.setDate(d1.getDate() + 1);
+  d1.setHours(19, 0, 0, 0);
+  if (d1.getTime() > optDate.getTime() + 2 * 3600000) {
+    chips.push({ label: `Domani 19:00`, iso: d1.toISOString(), val: toLocalDatetimeInputValue(d1) });
+  }
+  const dFri = new Date(nowMs);
+  const deltaFri = (5 - dFri.getDay() + 7) % 7 || 7;
+  dFri.setDate(dFri.getDate() + deltaFri);
+  dFri.setHours(19, 0, 0, 0);
+  if (dFri.getTime() > nowMs + 12 * 3600000 && !chips.some(c => Math.abs(new Date(c.iso).getTime() - dFri.getTime()) < 4 * 3600000)) {
+    chips.push({ label: `Ven ${dFri.getDate()}/${dFri.getMonth() + 1} 19:00`, iso: dFri.toISOString(), val: toLocalDatetimeInputValue(dFri) });
+  }
+  const dPlus3 = new Date(nowMs + 72 * 3600000);
+  dPlus3.setHours(18, 0, 0, 0);
+  if (chips.length < 3) {
+    chips.push({ label: `${fmtChip(dPlus3)}`, iso: dPlus3.toISOString(), val: toLocalDatetimeInputValue(dPlus3) });
+  }
+  return chips.slice(0, 3);
+}
+
+function evaluateArrivalFeasibility(arrIso, eta) {
+  if (!arrIso || !eta || eta.atTarget) return { ok: true, tone: "eco", text: "" };
+  const arrMs = Date.parse(arrIso);
+  if (isNaN(arrMs)) return { ok: false, tone: "warn", text: "Scegli giorno e ora di arrivo validi." };
+  const hoursLeft = (arrMs - Date.now()) / 3600000;
+  if (hoursLeft <= 0.25) return { ok: false, tone: "warn", text: "⚠️ Orario già passato: scegli un arrivo futuro." };
+  const neededEco = eta.ecoHoursMax + 2.0;
+  if (hoursLeft > neededEco) {
+    const startDate = new Date(arrMs - neededEco * 3600000);
+    return {
+      ok: true,
+      tone: "eco",
+      text: `✅ Perfetto! Partirà da solo il ${fmtEtaReadyDate((startDate.getTime() - Date.now()) / 3600000)} (~${eta.ecoCostEur.toFixed(2)} € in rampa).`,
+    };
+  }
+  if (hoursLeft >= eta.ecoHoursMin + 0.5) {
+    return {
+      ok: true,
+      tone: "eco",
+      text: `🌿 Parte subito in modalità Ottimizzata (arrivo stimato ~${eta.ecoCostEur.toFixed(2)} €).`,
+    };
+  }
+  if (hoursLeft >= eta.fastHoursMin) {
+    return {
+      ok: true,
+      tone: "fast",
+      text: `⚡ Serve la modalità Rapida per arrivare in tempo (+${eta.extraFastEur.toFixed(2)} € vs Ottimizzata).`,
+    };
+  }
+  return {
+    ok: true,
+    tone: "warn",
+    text: `⚠️ Tempo stretto: anche in Rapido servono ~${Math.round(eta.fastHoursMin)}–${Math.round(eta.fastHoursMax)} ore.`,
+  };
 }
 
 function formatShortAutoOn(isoStr) {
@@ -2597,10 +2740,24 @@ function renderHomeWarmupIntoHelp(containerEl) {
     homeTabState.dhwTempC,
     st.comfort_start_temp_c,
     isComfort ? cfgDhwEnabled : false,
-    cmdState.lastWeatherForecast || null
+    cmdState.lastWeatherForecast || null,
+    isComfort ? (cfg.comfort_ramp_mode || "eco") : "eco"
   );
 
-  let html = `<span class="help-modal-label">⏱️ Stima tempo di riscaldamento adesso</span>`;
+  let html = `<span class="help-modal-label">📊 Quanti gradi impostare? (Guida rapida)</span>
+    <table class="help-temp-guide-table">
+      <thead><tr><th>Situazione</th><th>Consiglio</th><th>Perché</th></tr></thead>
+      <tbody>
+        <tr><td><strong>In casa</strong></td><td>19.5–21.0 °C</td><td>Comfort pieno H24 continuo</td></tr>
+        <tr><td><strong>Assenza 1–2 gg</strong></td><td>Lascia 18 °C</td><td>Evita il costo della risalita</td></tr>
+        <tr><td><strong>Assenza 3–5 gg</strong></td><td>15.0 °C</td><td>Pausa notturna auto 01:30–10</td></tr>
+        <tr><td><strong>Assenza 6–9 gg</strong></td><td>12.0 °C</td><td>Massimo risparmio breve</td></tr>
+        <tr><td><strong>Assenza ≥ 10 gg</strong></td><td>Casa Vuota (~8 °C)</td><td>Solo ore miti (~60 €/mese meno)</td></tr>
+      </tbody>
+    </table>
+    <div class="help-temp-guide-note">Stime calibrate su bolletta reale Hera (~0,28 €/kWh variabile) e mansarda senza cappotto (~265 W/K).</div>`;
+
+  html += `<span class="help-modal-label" style="margin-top:10px;display:block;">⏱️ Stima tempo &amp; costo adesso</span>`;
   if (eta.atTarget) {
     html += `<p>✅ <strong>Casa già in temperatura</strong> (${tInNow != null ? tInNow.toFixed(1) : "--"} °C vs obiettivo ${homeTabState.targetTempC.toFixed(1)} °C).</p>`;
   } else {
@@ -2609,14 +2766,15 @@ function renderHomeWarmupIntoHelp(containerEl) {
     const rLo = fmtEtaReadyDate(eta.hoursMin);
     const rHi = fmtEtaReadyDate(eta.hoursMax);
     const daysHint = hHi >= 36 ? ` (~${Math.round((hLo + hHi) / 48 * 10) / 10} giorni)` : "";
+    const cmpLine = `<div class="help-ramp-cmp">🌿 <strong>Ottimizzato:</strong> ~${Math.round(eta.ecoHoursMin)}–${Math.round(eta.ecoHoursMax)}h (~${eta.ecoCostEur.toFixed(2)} €) &nbsp;·&nbsp; ⚡ <strong>Rapido:</strong> ~${Math.round(eta.fastHoursMin)}–${Math.round(eta.fastHoursMax)}h (~${eta.fastCostEur.toFixed(2)} €)</div>`;
     if (isComfort) {
       html += `
         <div class="home-warmup-bar-bg" style="margin: 6px 0 8px;">
           <div class="home-warmup-bar-fill" style="width: ${Math.max(4, eta.progressPct)}%;"></div>
         </div>
-        <p>Avanzamento <strong>${eta.progressPct}%</strong> · Da <strong>${tInNow != null ? tInNow.toFixed(1) : "--"} °C</strong> → <strong>${homeTabState.targetTempC.toFixed(1)} °C</strong>: mancano circa <strong>${hLo}–${hHi} ore</strong> (arrivo stimato: <strong>${rLo} – ${rHi}</strong>).</p>`;
+        <p>Avanzamento <strong>${eta.progressPct}%</strong> · Da <strong>${tInNow != null ? tInNow.toFixed(1) : "--"} °C</strong> → <strong>${homeTabState.targetTempC.toFixed(1)} °C</strong>: mancano circa <strong>${hLo}–${hHi} ore</strong> (arrivo stimato: <strong>${rLo} – ${rHi}</strong>).</p>${cmpLine}`;
     } else {
-      html += `<p>Partendo ora da <strong>${tInNow != null ? tInNow.toFixed(1) : "--"} °C</strong> fino a <strong>${homeTabState.targetTempC.toFixed(1)} °C</strong> servono circa <strong>${hLo}–${hHi} ore${daysHint}</strong>. Se accendi adesso sarà calda tra <strong>${rLo}</strong> e <strong>${rHi}</strong>.</p>`;
+      html += `<p>Partendo ora da <strong>${tInNow != null ? tInNow.toFixed(1) : "--"} °C</strong> fino a <strong>${homeTabState.targetTempC.toFixed(1)} °C</strong> servono circa <strong>${hLo}–${hHi} ore${daysHint}</strong>. Se accendi adesso sarà calda tra <strong>${rLo}</strong> e <strong>${rHi}</strong>.</p>${cmpLine}`;
     }
   }
 
@@ -2644,7 +2802,7 @@ function updateComfortModalDynamicUI() {
   });
   const arrBox = document.getElementById("comfortArrivalBox");
   const icsBtn = document.getElementById("btnComfortDownloadIcs");
-  if (arrBox) arrBox.style.display = choice === "auto" ? "flex" : "none";
+  if (arrBox) arrBox.style.display = (choice === "auto" || homeTabState.modalRampMode === "arrival") ? "flex" : "none";
   if (icsBtn) icsBtn.style.display = choice === "manual" ? "inline-block" : "none";
 
   const inp = document.getElementById("comfortArrivalInput");
@@ -2656,7 +2814,59 @@ function updateComfortModalDynamicUI() {
     } else if (res.isImmediate) {
       hint.textContent = "⚡ Mancano meno di 2 ore: l'acqua calda partirà subito!";
     } else {
-      hint.textContent = `⏰ Si accenderà da sola: ${formatShortAutoOn(res.autoOnUtcIso)} (2 ore prima dell'arrivo)`;
+      hint.textContent = `⏰ Acqua calda si accenderà da sola: ${formatShortAutoOn(res.autoOnUtcIso)} (2 ore prima dell'arrivo)`;
+    }
+  }
+
+  // Modal smart ramp / arrival selector (shown only when delta >= 1.5 C or non-default)
+  const s = (typeof state !== "undefined" && state.latestSample) ? state.latestSample : null;
+  const cfg = cmdState.lastAutopilotConfig || {};
+  const tInNow = (s && s.indoor_temp_bticino_c != null) ? Number(s.indoor_temp_bticino_c) : null;
+  const oatNow = (s && s.external_temp_c != null) ? Number(s.external_temp_c) : 2.0;
+  const dhwNow = (s && s.dhw_storage_temp_c != null) ? Number(s.dhw_storage_temp_c) : null;
+  const modalRampBox = document.getElementById("comfortModalRampBox");
+  const showModalRamp = (tInNow != null && (homeTabState.targetTempC - tInNow) >= 1.5) || homeTabState.modalRampMode !== "eco";
+  if (modalRampBox) {
+    modalRampBox.style.display = showModalRamp ? "flex" : "none";
+    if (showModalRamp) {
+      const eta = computeComfortWarmupEtaClient(
+        tInNow, homeTabState.targetTempC, oatNow,
+        cfg.comfort_normal_max_lwt_c || 39.5, dhwNow, homeTabState.dhwTempC,
+        tInNow, choice === "now", cmdState.lastWeatherForecast || null,
+        homeTabState.modalRampMode === "fast" ? "fast" : "eco"
+      );
+      modalRampBox.querySelectorAll(".home-ramp-pill").forEach(btn => {
+        btn.classList.toggle("is-active", btn.dataset.modalRamp === homeTabState.modalRampMode);
+      });
+      const mHint = document.getElementById("comfortModalRampHint");
+      const mChips = document.getElementById("comfortModalArrivalChips");
+      if (mChips) mChips.style.display = homeTabState.modalRampMode === "arrival" ? "flex" : "none";
+      if (mHint) {
+        if (homeTabState.modalRampMode === "eco") {
+          mHint.className = "home-ramp-hint is-eco";
+          mHint.textContent = `🌿 Default consigliato: meno defrost (~${Math.round(eta.ecoHoursMin)}–${Math.round(eta.ecoHoursMax)}h, ~${eta.ecoCostEur.toFixed(2)} €).`;
+        } else if (homeTabState.modalRampMode === "fast") {
+          mHint.className = "home-ramp-hint is-fast";
+          mHint.textContent = `⚡ Arrivo più veloce (~${Math.round(eta.fastHoursMin)}–${Math.round(eta.fastHoursMax)}h, +${eta.extraFastEur.toFixed(2)} € vs Ottimizzato).`;
+        } else {
+          const inpVal = inp ? inp.value : "";
+          const iso = inpVal && !isNaN(new Date(inpVal).getTime()) ? new Date(inpVal).toISOString() : null;
+          homeTabState.modalArrivalIso = iso;
+          const v = evaluateArrivalFeasibility(iso, eta);
+          mHint.className = `home-ramp-hint is-${v.tone}`;
+          mHint.textContent = v.text || "Scegli data e ora qui sotto: il riscaldamento partirà al momento giusto.";
+        }
+      }
+      if (mChips && homeTabState.modalRampMode === "arrival") {
+        const chips = buildArrivalSuggestions(eta);
+        mChips.innerHTML = chips.map(c => `<button type="button" class="home-arrival-chip" data-arrival-val="${c.val}">${c.label}</button>`).join("");
+        mChips.querySelectorAll(".home-arrival-chip").forEach(btn => {
+          btn.addEventListener("click", () => {
+            if (inp) inp.value = btn.dataset.arrivalVal;
+            updateComfortModalDynamicUI();
+          });
+        });
+      }
     }
   }
 }
@@ -2678,8 +2888,9 @@ function openComfortActivateModal() {
       ? "🔌 Invio diretto Wi-Fi (~3 sec)."
       : "☁️ Invio remoto alla PdC (~35 sec per la conferma).";
   }
-  const defArr = getDefaultArrivalDate(null);
-  if (arrInp) arrInp.value = toLocalDatetimeInputValue(defArr);
+  homeTabState.modalRampMode = homeTabState.rampMode || "eco";
+  const defArr = homeTabState.arrivalTargetIso ? new Date(homeTabState.arrivalTargetIso) : getDefaultArrivalDate(null);
+  if (arrInp && !isNaN(defArr.getTime())) arrInp.value = toLocalDatetimeInputValue(defArr);
   const autoRadio = document.querySelector('input[name="comfortDhwChoice"][value="auto"]');
   if (autoRadio) autoRadio.checked = true;
   updateComfortModalDynamicUI();
@@ -2814,15 +3025,89 @@ function initHomeTabUI() {
     const tC = homeTabState.targetTempC;
     const dC = homeTabState.dhwTempC;
     const dOn = Boolean(homeTabState.dhwEnabled);
+    const rampSend = homeTabState.rampMode === "fast" ? "fast" : "eco";
+    const arrSend = homeTabState.rampMode === "arrival" ? (homeTabState.arrivalTargetIso || null) : null;
     requestCommandConfirm(
       "autopilot_update_comfort_targets",
-      { comfort_target_temp_c: tC, comfort_dhw_temp_c: dC, comfort_dhw_enabled: dOn, comfort_boost_enabled: false },
+      {
+        comfort_target_temp_c: tC,
+        comfort_dhw_temp_c: dC,
+        comfort_dhw_enabled: dOn,
+        comfort_boost_enabled: false,
+        comfort_ramp_mode: rampSend,
+        comfort_arrival_target_utc: arrSend,
+      },
       `Il Riscaldamento Casa è già attivo.\nVuoi confermare Casa a ${tC.toFixed(1)} °C (${dOn ? `Acqua Calda ${dC} °C` : "Acqua Calda spenta"})?`,
       "home_comfort"
     );
   });
 
+  document.querySelectorAll("#homeComfortRampBox .home-ramp-pill").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const m = btn.dataset.rampMode || "eco";
+      homeTabState.rampMode = m;
+      if (m === "arrival" && !homeTabState.arrivalTargetIso) {
+        const s = (typeof state !== "undefined" && state.latestSample) ? state.latestSample : null;
+        const cfg = cmdState.lastAutopilotConfig || {};
+        const eta = computeComfortWarmupEtaClient(
+          s ? s.indoor_temp_bticino_c : null, homeTabState.targetTempC,
+          s ? s.external_temp_c : 2.0, cfg.comfort_normal_max_lwt_c || 39.5,
+          s ? s.dhw_storage_temp_c : null, homeTabState.dhwTempC,
+          null, homeTabState.dhwEnabled, cmdState.lastWeatherForecast || null, "eco"
+        );
+        const chips = buildArrivalSuggestions(eta);
+        if (chips.length) homeTabState.arrivalTargetIso = chips[0].iso;
+      } else if (m !== "arrival") {
+        homeTabState.arrivalTargetIso = null;
+      }
+      homeTabState.comfortEdited = true;
+      renderHomeTab();
+    });
+  });
+  document.getElementById("homeArrivalInput")?.addEventListener("input", (e) => {
+    const val = e.target.value;
+    if (val && !isNaN(new Date(val).getTime())) {
+      homeTabState.arrivalTargetIso = new Date(val).toISOString();
+      homeTabState.rampMode = "arrival";
+      homeTabState.comfortEdited = true;
+      renderHomeTab();
+    }
+  });
+  document.getElementById("btnHomeStartScheduledNow")?.addEventListener("click", () => {
+    requestCommandConfirm(
+      "autopilot_update_comfort_targets",
+      { comfort_ramp_mode: "eco", comfort_arrival_target_utc: null },
+      "Avviare subito il riscaldamento verso il target (annullando l'attesa programmata)?",
+      "home_comfort"
+    );
+  });
+  document.getElementById("btnHomeCancelScheduled")?.addEventListener("click", () => {
+    const cfg = cmdState.lastAutopilotConfig || {};
+    const holdT = cfg.comfort_pre_arrival_hold_c != null ? Number(cfg.comfort_pre_arrival_hold_c) : null;
+    if (holdT != null) {
+      requestCommandConfirm(
+        "autopilot_update_comfort_targets",
+        { comfort_target_temp_c: holdT, comfort_ramp_mode: "eco", comfort_arrival_target_utc: null, comfort_pre_arrival_hold_c: null },
+        `Annullare l'arrivo programmato e restare a ${holdT.toFixed(1)} °C?`,
+        "home_comfort"
+      );
+    } else {
+      requestCommandConfirm(
+        "autopilot_update_comfort_targets",
+        { comfort_ramp_mode: "eco", comfort_arrival_target_utc: null },
+        "Annullare l'orario di arrivo programmato?",
+        "home_comfort"
+      );
+    }
+  });
+
   // Guided Comfort Modal bindings
+  document.querySelectorAll("#comfortModalRampBox .home-ramp-pill").forEach(btn => {
+    btn.addEventListener("click", () => {
+      homeTabState.modalRampMode = btn.dataset.modalRamp || "eco";
+      updateComfortModalDynamicUI();
+    });
+  });
   document.querySelectorAll('input[name="comfortDhwChoice"]').forEach(r => {
     r.addEventListener("change", updateComfortModalDynamicUI);
   });
@@ -2845,10 +3130,10 @@ function initHomeTabUI() {
     const choice = document.querySelector('input[name="comfortDhwChoice"]:checked')?.value || "auto";
     let dOn = false;
     let autoOnIso = null;
+    const inpVal = document.getElementById("comfortArrivalInput")?.value;
     if (choice === "now") {
       dOn = true;
     } else if (choice === "auto") {
-      const inpVal = document.getElementById("comfortArrivalInput")?.value;
       const calc = computeAutoOnFromArrivalInput(inpVal);
       if (!calc) {
         showToast("⚠️ Scegli giorno e ora di arrivo validi.");
@@ -2860,6 +3145,15 @@ function initHomeTabUI() {
         autoOnIso = calc.autoOnUtcIso;
       }
     }
+    let arrTargetIso = null;
+    const rampSend = homeTabState.modalRampMode === "fast" ? "fast" : "eco";
+    if (homeTabState.modalRampMode === "arrival") {
+      if (!inpVal || isNaN(new Date(inpVal).getTime())) {
+        showToast("⚠️ Scegli giorno e ora di arrivo validi.");
+        return;
+      }
+      arrTargetIso = new Date(inpVal).toISOString();
+    }
     closeComfortActivateModal();
     await executeCommandAction({
       command: "autopilot_activate_comfort",
@@ -2869,6 +3163,8 @@ function initHomeTabUI() {
         comfort_dhw_enabled: dOn,
         comfort_dhw_auto_on_utc: autoOnIso,
         comfort_boost_enabled: false,
+        comfort_ramp_mode: rampSend,
+        comfort_arrival_target_utc: arrTargetIso,
       },
       dirtyKey: "home_comfort",
       forceCloud: false,
@@ -2928,11 +3224,23 @@ function initHomeTabUI() {
     const tC = homeTabState.targetTempC;
     const dC = homeTabState.dhwTempC;
     const dOn = Boolean(homeTabState.dhwEnabled);
+    const rampSend = homeTabState.rampMode === "fast" ? "fast" : "eco";
+    const arrSend = homeTabState.rampMode === "arrival" ? (homeTabState.arrivalTargetIso || null) : null;
     const acsLine = dOn ? `🚿 Acqua Calda: ACCESA (${dC} °C)` : "🚿 Acqua Calda: SPENTA";
+    const rampLine = arrSend
+      ? `\n🗓️ Arrivo programmato: ${fmtEtaReadyDate((Date.parse(arrSend) - Date.now()) / 3600000)}`
+      : (rampSend === "fast" ? "\n⚡ Rampa: Rapida" : "");
     requestCommandConfirm(
       "autopilot_update_comfort_targets",
-      { comfort_target_temp_c: tC, comfort_dhw_temp_c: dC, comfort_dhw_enabled: dOn, comfort_boost_enabled: false },
-      `Confermare e inviare alla pompa di calore?\n\n🏠 Casa: ${tC.toFixed(1)} °C\n${acsLine}`,
+      {
+        comfort_target_temp_c: tC,
+        comfort_dhw_temp_c: dC,
+        comfort_dhw_enabled: dOn,
+        comfort_boost_enabled: false,
+        comfort_ramp_mode: rampSend,
+        comfort_arrival_target_utc: arrSend,
+      },
+      `Confermare e inviare alla pompa di calore?\n\n🏠 Casa: ${tC.toFixed(1)} °C\n${acsLine}${rampLine}`,
       "home_comfort"
     );
   });
@@ -3062,10 +3370,12 @@ function buildLivePhaseTechDetailHtml(cfg, st, s) {
   const mode = enabled ? String((cfg && cfg.mode) || (st && st.active_mode_profile) || "away_antifrost") : "manual";
   const cPh = String((st && st.comfort_phase) || "MAINTAIN");
   const cPhMap = {
-    PREHEAT_NORMAL: "Rampa Piena (>1.6°C)",
+    PREHEAT_NORMAL: sp.ramp_mode_active === "fast" ? "Rampa Rapida (fino 39.5°C)" : "Rampa Ottimizzata (anti-defrost)",
     APPROACH: "Avvicinamento OAT-aware",
     MAINTAIN: "Mantenimento Continuo",
     OVERHEAT_PAUSE: "Pausa Solare (Preserva Puffer)",
+    LOW_LOAD_PAUSE: "Pausa Notturna Basso Carico (01:30–10:00)",
+    SCHEDULED_WAIT: "Attesa Arrivo Programmato",
   };
   const regMap = {
     night_eco: "🌙 Eco Notte pieno",
@@ -3128,6 +3438,12 @@ function buildLivePhaseTechDetailHtml(cfg, st, s) {
     ? "🔥 Pre-carica pre-sera attiva (49 °C)"
     : (cfg && cfg.comfort_dhw_enabled ? `ON ${cfg.comfort_dhw_temp_c != null ? cfg.comfort_dhw_temp_c : 47} °C (auto pre-sera ${cfg.comfort_dhw_pre_evening_enabled !== false ? "ON" : "OFF"})` : "Spenta");
 
+  const hasArrival = Boolean(mode === "comfort_home" && sp.arrival_target_utc);
+  const arrTargetLbl = hasArrival ? formatShortAutoOn(sp.arrival_target_utc) : "";
+  const arrStartIso = sp.scheduled_start_est_utc || (st && st.comfort_scheduled_start_est_utc);
+  const arrStartLbl = arrStartIso ? ` · avvio ~${formatShortAutoOn(arrStartIso)}` : "";
+  const arrRowTxt = hasArrival ? `${arrTargetLbl}${arrStartLbl}` : "";
+
   const reasonStr = sp.reason || (st && st.last_action_reason) || "Nessuna nota operativa.";
 
   return `
@@ -3140,6 +3456,7 @@ function buildLivePhaseTechDetailHtml(cfg, st, s) {
         <div class="help-tech-row"><span>Acqua &amp; Puffer</span><strong>Mandata ${esc(lwt)} / Rit. ${esc(ewt)} · Puffer ${esc(buf)} · Mod ${esc(mod)}</strong></div>
         <div class="help-tech-row"><span>Assorb. Reale (Gewiss)</span><strong>${esc(pwrTxt)}</strong></div>
         <div class="help-tech-row"><span>Meteo Predittivo</span><strong>${esc(wxTxt)}</strong></div>
+        ${hasArrival ? `<div class="help-tech-row"><span>Arrivo Programmato</span><strong>${esc(arrRowTxt)}</strong></div>` : ""}
         ${showPausePred ? `<div class="help-tech-row"><span>Proiezione Riavvio</span><strong>${esc(pausePredTxt)}</strong></div>` : ""}
         ${mode === "comfort_home" ? `<div class="help-tech-row"><span>Acqua Calda</span><strong>${esc(dhwStatTxt)}</strong></div>` : ""}
       </div>
@@ -3248,6 +3565,36 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
     const cT = smartPlan.effective_target_c != null ? Number(smartPlan.effective_target_c) : baseCT;
     const reg = String(smartPlan.regime || "normal");
     const cPh = String((st && st.comfort_phase) || "MAINTAIN");
+    if (cPh === "SCHEDULED_WAIT") {
+      const startIso = (st && st.comfort_scheduled_start_est_utc) || smartPlan.scheduled_start_est_utc;
+      const startTxt = startIso ? formatShortAutoOn(startIso) : "momento ideale";
+      return {
+        cls: "is-idle",
+        shortText: `🗓️ Attesa intelligente · Rampa parte ~${startTxt}`,
+        helpEntry: {
+          title: "🗓️ Arrivo Programmato (Attesa Intelligente)",
+          what: `Il riscaldamento è pronto e attende il momento migliore per arrivare a ${baseCT.toFixed(1)} °C in tempo per il vostro arrivo.`,
+          impact: `Avvio stimato intorno a ${startTxt}: si evita di scaldare la casa troppo presto risparmiando corrente.`,
+          tip: "Se anticipate il viaggio, puoi premere «Avvia subito» sotto la temperatura.",
+          liveStats,
+          detailHtml,
+        },
+      };
+    }
+    if (cPh === "LOW_LOAD_PAUSE") {
+      return {
+        cls: "is-pause-circ",
+        shortText: `🌙 Pausa notturna risparmio (${tInTxt} / ${baseCT.toFixed(1)} °C)`,
+        helpEntry: {
+          title: "🌙 Pausa Notturna Basso Carico (01:30–10:00)",
+          what: `Con obiettivo basso (${baseCT.toFixed(1)} °C) e aria esterna sopra lo zero, la pompa fa una pausa programmata tra le 01:30 e le 10:00 per evitare marcia al minimo poco conveniente.`,
+          impact: "Sfrutta l'inerzia termica della casa di notte e riparte automaticamente alle 10:00 nelle ore più miti con rendimento migliore.",
+          tip: "Se fuori gela o casa scende troppo, la pausa si interrompe da sola in sicurezza.",
+          liveStats,
+          detailHtml,
+        },
+      };
+    }
     if (cPh === "OVERHEAT_PAUSE") {
       const dhwTag = cfg.comfort_dhw_enabled ? "acqua calda attiva" : "riscaldamento in pausa";
       const txt = gfOn
@@ -3415,11 +3762,16 @@ function renderHomeTab() {
   const cfgDhw = cfg.comfort_dhw_temp_c != null ? Math.round(Number(cfg.comfort_dhw_temp_c)) : 45;
   const cfgDhwEnabled = Boolean(cfg.comfort_dhw_enabled);
   const cfgAutoOnIso = cfg.comfort_dhw_auto_on_utc || null;
+  const cfgRampModeRaw = String(cfg.comfort_ramp_mode || "eco").toLowerCase() === "fast" ? "fast" : "eco";
+  const cfgArrivalIso = cfg.comfort_arrival_target_utc || null;
+  const cfgRampEffective = cfgArrivalIso ? "arrival" : cfgRampModeRaw;
   const cfgSummerDhw = cfg.summer_dhw_temp_c != null ? Math.round(Number(cfg.summer_dhw_temp_c)) : 45;
   if (!homeTabState.comfortEdited) {
     homeTabState.targetTempC = cfgTarget;
     homeTabState.dhwTempC = cfgDhw;
     homeTabState.dhwEnabled = cfgDhwEnabled;
+    homeTabState.rampMode = cfgRampEffective;
+    homeTabState.arrivalTargetIso = cfgArrivalIso;
   }
   if (!homeTabState.summerEdited) {
     homeTabState.summerDhwTempC = cfgSummerDhw;
@@ -3752,11 +4104,114 @@ window.computeNextAutoLegionellaNotice = computeNextAutoLegionellaNotice;
     }
   }
 
+  // Live ETA strip + Smart Ramp/Arrival selector (v55 — hidden when house is warm & on default eco)
+  const tInLiveNum = (s && s.indoor_temp_bticino_c != null) ? Number(s.indoor_temp_bticino_c) : null;
+  const oatLiveNum = (s && s.external_temp_c != null) ? Number(s.external_temp_c) : 2.0;
+  const dhwLiveNum = (s && s.dhw_storage_temp_c != null) ? Number(s.dhw_storage_temp_c) : null;
+  const etaLive = computeComfortWarmupEtaClient(
+    tInLiveNum,
+    homeTabState.targetTempC,
+    oatLiveNum,
+    cfg.comfort_normal_max_lwt_c || 39.5,
+    dhwLiveNum,
+    homeTabState.dhwTempC,
+    st.comfort_start_temp_c,
+    isComfort ? cfgDhwEnabled : false,
+    cmdState.lastWeatherForecast || null,
+    homeTabState.rampMode === "fast" ? "fast" : "eco"
+  );
+
+  const etaStrip = document.getElementById("homeComfortEtaStrip");
+  if (etaStrip) {
+    const waitActive = isComfort && Boolean(st.comfort_scheduled_wait_active);
+    const warmingActive = isComfort && !etaLive.atTarget && tInLiveNum != null && tInLiveNum < cfgTarget - 0.4;
+    if (waitActive) {
+      const startIso = st.comfort_scheduled_start_est_utc || (st.comfort_smart_plan && st.comfort_smart_plan.scheduled_start_est_utc);
+      const startTxt = startIso ? formatShortAutoOn(startIso) : "momento ideale";
+      const arrTxt = cfgArrivalIso ? formatShortAutoOn(cfgArrivalIso) : "";
+      etaStrip.style.display = "flex";
+      document.getElementById("homeEtaStripTitle").textContent = `🗓️ Arrivo ${arrTxt} · Partenza auto ~${startTxt}`;
+      document.getElementById("homeEtaStripSub").textContent = cfg.comfort_pre_arrival_hold_c != null
+        ? `Mantiene ${Number(cfg.comfort_pre_arrival_hold_c).toFixed(1)} °C fino all'avvio`
+        : "Impianto in attesa a consumo minimo";
+      const barWrap = document.getElementById("homeEtaBarWrap");
+      if (barWrap) barWrap.style.display = "none";
+      const waitActs = document.getElementById("homeEtaWaitActions");
+      if (waitActs) waitActs.style.display = "flex";
+    } else if (warmingActive) {
+      etaStrip.style.display = "flex";
+      const hLo = Math.max(1, Math.round(etaLive.hoursMin));
+      const hHi = Math.max(hLo, Math.round(etaLive.hoursMax));
+      document.getElementById("homeEtaStripTitle").textContent = `⏱️ Arrivo stimato: ${fmtEtaReadyDate(etaLive.hoursMin)} – ${fmtEtaReadyDate(etaLive.hoursMax)}`;
+      document.getElementById("homeEtaStripSub").textContent = `${etaLive.progressPct}% · ~${hLo}–${hHi} ore · ~${etaLive.estCostEur.toFixed(2)} € (${etaLive.rampModeUsed === "fast" ? "Rapido" : "Ottimizzato"})`;
+      const barWrap = document.getElementById("homeEtaBarWrap");
+      const barFill = document.getElementById("homeEtaBarFill");
+      if (barWrap) barWrap.style.display = "block";
+      if (barFill) barFill.style.width = `${Math.max(4, etaLive.progressPct)}%`;
+      const waitActs = document.getElementById("homeEtaWaitActions");
+      if (waitActs) waitActs.style.display = "none";
+    } else {
+      etaStrip.style.display = "none";
+    }
+  }
+
+  const rampBox = document.getElementById("homeComfortRampBox");
+  if (rampBox) {
+    const gapVal = tInLiveNum != null ? (homeTabState.targetTempC - tInLiveNum) : 0;
+    const showRamp = gapVal >= 1.5 || cfgRampModeRaw === "fast" || Boolean(cfgArrivalIso) || homeTabState.rampMode !== "eco";
+    rampBox.style.display = showRamp ? "flex" : "none";
+    if (showRamp) {
+      rampBox.querySelectorAll(".home-ramp-pill").forEach(btn => {
+        btn.classList.toggle("is-active", btn.dataset.rampMode === homeTabState.rampMode);
+      });
+      const rHint = document.getElementById("homeRampHint");
+      const arrCtrl = document.getElementById("homeArrivalPickerRow");
+      const arrInp = document.getElementById("homeArrivalInput");
+      const arrChips = document.getElementById("homeArrivalChips");
+      if (arrCtrl) arrCtrl.style.display = homeTabState.rampMode === "arrival" ? "flex" : "none";
+      if (arrChips) arrChips.style.display = homeTabState.rampMode === "arrival" ? "flex" : "none";
+      if (homeTabState.rampMode === "arrival") {
+        if (arrInp && homeTabState.arrivalTargetIso && document.activeElement !== arrInp) {
+          const dArr = new Date(homeTabState.arrivalTargetIso);
+          if (!isNaN(dArr.getTime())) arrInp.value = toLocalDatetimeInputValue(dArr);
+        }
+        if (arrChips) {
+          const chips = buildArrivalSuggestions(etaLive);
+          arrChips.innerHTML = chips.map(c => `<button type="button" class="home-arrival-chip" data-arrival-iso="${c.iso}">${c.label}</button>`).join("");
+          arrChips.querySelectorAll(".home-arrival-chip").forEach(btn => {
+            btn.addEventListener("click", () => {
+              homeTabState.arrivalTargetIso = btn.dataset.arrivalIso;
+              homeTabState.rampMode = "arrival";
+              homeTabState.comfortEdited = true;
+              renderHomeTab();
+            });
+          });
+        }
+        const v = evaluateArrivalFeasibility(homeTabState.arrivalTargetIso, etaLive);
+        if (rHint) {
+          rHint.className = `home-ramp-hint is-${v.tone}`;
+          rHint.textContent = v.text || "Scegli giorno e ora di arrivo.";
+        }
+      } else if (homeTabState.rampMode === "fast") {
+        if (rHint) {
+          rHint.className = "home-ramp-hint is-fast";
+          rHint.textContent = `⚡ Rampa veloce (~${Math.round(etaLive.fastHoursMin)}–${Math.round(etaLive.fastHoursMax)}h, +${etaLive.extraFastEur.toFixed(2)} € vs Ottimizzato). Torna automatica a target.`;
+        }
+      } else {
+        if (rHint) {
+          rHint.className = "home-ramp-hint is-eco";
+          rHint.textContent = `🌿 Ottimizzato (default): meno defrost (~${Math.round(etaLive.ecoHoursMin)}–${Math.round(etaLive.ecoHoursMax)}h, ~${etaLive.ecoCostEur.toFixed(2)} €).`;
+        }
+      }
+    }
+  }
+
   // Explicit dirty / confirm state for Comfort (when active)
   const roomTempDirty = isComfort && Math.abs(homeTabState.targetTempC - cfgTarget) >= 0.1;
   const dhwToggleDirty = isComfort && Boolean(homeTabState.dhwEnabled) !== cfgDhwEnabled;
   const dhwTempDirty = isComfort && Boolean(homeTabState.dhwEnabled) && Math.round(homeTabState.dhwTempC) !== cfgDhw;
-  const comfortDirty = roomTempDirty || dhwToggleDirty || dhwTempDirty;
+  const rampDirty = isComfort && (homeTabState.rampMode !== cfgRampEffective || (homeTabState.rampMode === "arrival" && (homeTabState.arrivalTargetIso || null) !== (cfgArrivalIso || null)));
+  const comfortDirty = roomTempDirty || dhwToggleDirty || dhwTempDirty || rampDirty;
   const tDirtyTag = document.getElementById("homeComfortTempDirtyTag");
   const dToggleDirtyTag = document.getElementById("homeComfortDhwToggleDirtyTag");
   const dDirtyTag = document.getElementById("homeComfortDhwDirtyTag");
@@ -3791,7 +4246,13 @@ window.computeNextAutoLegionellaNotice = computeNextAutoLegionellaNotice;
     const gfLiveOn = Boolean(s && Number(s.grundfos_pump_active) > 0);
     if (isComfort) {
       const cPh = String((st && st.comfort_phase) || "MAINTAIN");
-      if (cPh === "OVERHEAT_PAUSE") {
+      if (cPh === "SCHEDULED_WAIT") {
+        badge.classList.add("is-pause");
+        badge.textContent = "🗓️ Attesa arrivo";
+      } else if (cPh === "LOW_LOAD_PAUSE") {
+        badge.classList.add("is-pause");
+        badge.textContent = "🌙 Pausa notturna";
+      } else if (cPh === "OVERHEAT_PAUSE") {
         badge.classList.add("is-pause");
         badge.textContent = "☀️ Pausa solare";
       } else if (compLiveOn) {

@@ -12,10 +12,10 @@ const HELP_CATALOG = {
     tip: "Per modificare qualsiasi temperatura usa invece i tasti + e − nelle schede qui sotto e premi poi «✅ Conferma e Invia»."
   },
   home_mode_comfort: {
-    title: "🔥 Riscaldamento Casa & Stima Tempo",
-    what: "Accende il riscaldamento a pavimento 24 ore su 24 portando e mantenendo la casa alla temperatura scelta (consigliato 20.5 – 21.5 °C). Usa solo la pompa di calore ad alta efficienza; la resistenza elettrica resta riservata alle emergenze antigelo e all'antilegionella dell'acqua calda.",
-    impact: "Quando premi «Accendi Riscaldamento», ti chiede anche cosa fare con l'acqua calda (accenderla in automatico 2 ore prima dell'arrivo, subito, o a mano). Qui sotto trovi la stima aggiornata di quante ore servono con il meteo dei prossimi giorni.",
-    tip: "Con casa fredda (~8 °C) servono circa 2 giorni: guarda la stima qui sotto per sapere quando accendere prima di partire!"
+    title: "🔥 Riscaldamento Casa & Guida Temperature",
+    what: "Porta e mantiene la casa alla temperatura scelta H24 usando solo la pompa di calore ad alta efficienza. In rampa puoi lasciare «Ottimizzato» (default: meno defrost e bolletta più bassa), scegliere «Rapido» oppure indicare quando arrivi.",
+    impact: "Sotto trovi una tabellina pratica basata sulla bolletta reale Hera (~0,28 €/kWh variabile) e sui consumi misurati della mansarda senza cappotto, più la stima aggiornata con il meteo dei prossimi giorni.",
+    tip: "Se lasci 15 °C o meno per qualche giorno, tra le 01:30 e le 10:00 con esterno > +0,5 °C la pompa fa una pausa notturna automatica per risparmiare."
   },
   ap_legionella: {
     title: "🦠 Antilegionella Notturna Automatica (60 °C)",
@@ -295,15 +295,15 @@ const HELP_CATALOG = {
   },
   wo1c_cutoff_margin: {
     title: "🛡️ Indicatore Live Anti-Stacco WO1C (7209 / 7204)",
-    what: "Misura in tempo reale la distanza esatta dallo spegnimento automatico del compressore secondo la logica ufficiale del manuale WO1C (pag. 51 / 247–248), prendendo il minimo tra: A) isteresi ritorno 7209 (BUF > Target E EWT > Target + 7209 = +2.0 K) e B) tetto massimo serbatoio 7204 (BUF ≥ 43.0 °C).",
+    what: "Misura in tempo reale la distanza esatta dallo spegnimento automatico del compressore secondo la logica ufficiale del manuale WO1C (pag. 51 / 247–248), usando una media rapida (ultimi 3 campioni) per il target e prendendo il minimo tra: A) isteresi ritorno 7209 (BUF > Target E EWT > Target + 7209 = +2.0 K) e B) tetto massimo serbatoio 7204 (BUF ≥ 43.0 °C).",
     impact: "Quando il Target è basso comanda la soglia sul ritorno EWT (con i minuti residui stimati in base alla velocità di salita di EWT); quando il Target sale verso 39–40 °C può intervenire per primo il limite rigido 7204 (43.0 °C). In pausa mostra il conto alla rovescia verso il riavvio 7203 (BUF ≤ Target − 5.0 K).",
-    tip: "Con 7209 = 20 (+2.0 K) l'inverter ha il margine necessario per frenare dolcemente verso il minimo (39%) dopo sbrinamenti e picchi senza tagli prematuri in OFF."
+    tip: "Con 7209 = 20 (+2.0 K) l'inverter ha il margine necessario per frenare dolcemente verso il minimo (30%) dopo recupero olio o defrost senza tagli prematuri in OFF."
   },
   ap_comfort_strategy: {
-    title: "🔥 Strategia Automatica Riscaldamento Casa H24",
-    what: "Regola automaticamente la curva climatica (Inclinazione 0.6) con legge fisica continua auto-apprendente: Rampa Efficiente per scaldare da freddo, raccordo proporzionale continuo (LWT_eq + 5·ΔT) senza scalini fino al target e Mantenimento auto-bilanciato (Trim ±1 K immune al sole, zero impostazioni manuali per vicini).",
-    impact: "Il BTicino viene tenuto aperto ben sopra la soglia (26 °C con rinnovo ogni 12h e ripristino automatico al tick successivo se toccato a muro) così la Grundfos gira continua e la PdC modula al minimo senza short-cycling, fermandosi solo in Pausa Solare.",
-    tip: "Con casa fredda attorno a 8 °C servono circa 44–56 ore (~2 giorni) per arrivare a 20.5–21 °C: conviene accendere mercoledì pomeriggio per venerdì sera."
+    title: "🔥 Strategia Automatica Riscaldamento Casa H24 (v55)",
+    what: "Regola automaticamente la curva climatica (Inclinazione 0.6) con legge fisica continua calibrata senza vicini sotto (LWT_eq = T_tgt + 0.76·(T_tgt − OAT) − 0.45 + trim_k, pavimento rigido ≥ 24.8 °C). In rampa usa «Ottimizzato» (tetto ~36–37 °C in zona brina) oppure «Rapido» fino a 39.5 °C; Eco Notte si sospende durante la risalita.",
+    impact: "Con target 10.0–15.5 °C e OAT > +0.5 °C, attiva una pausa notturna programmata 01:30–10:00 per evitare marcia al minimo e ripartenze fredde mattutine. Con «Scegli arrivo» avvia la rampa solo al momento ottimale stimato con il meteo.",
+    tip: "Il BTicino viene tenuto aperto a 26 °C (rinnovo ogni 12h) così la Grundfos gira continua finché non è attiva una pausa automatica."
   },
   sync_pat: {
     title: "🔑 GitHub Personal Access Token (PAT)",

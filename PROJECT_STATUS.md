@@ -1,30 +1,32 @@
-# PROJECT STATUS — VITOCAL REMOTE (`v54`)
+# PROJECT STATUS — VITOCAL REMOTE (`v55`)
 
-> **Ultimo aggiornamento:** `15/12/2026` | **Versione PWA/SW:** `vitocal-remote-v54` | **Test Suite:** `72/72 PASS` + `check_web_js.py 100%`
+> **Ultimo aggiornamento:** `22/12/2026` | **Versione PWA/SW:** `vitocal-remote-v55` | **Test Suite:** `75/75 PASS` + `check_web_js.py 100%`
 > **Storico dettagliato `v1–v53`:** archiviato in `docs/PROJECT_STATUS_ARCHIVE_v1_v53.md` per ridurre il consumo di token.
 
 ---
 
 ## Stato Corrente del Sistema
-- **Modalità attiva:** `comfort_home` (`enabled=True`, `T_target=16.0 °C`, `ACS=OFF 10°C`, `d6_err=0`, `cron=5m`, quota Viessmann `~40%`).
+- **Modalità attiva:** `comfort_home` (`enabled=True`, `T_target=18.0 °C`, `ACS=OFF 10°C`, `d6_err=0`, `cron=5m`, quota Viessmann `~43%`).
 - **Impianto hardware verificato (`04–07/12`):** `AWBT-M-E-AC 111.A12`, Puffer **150 L**, Grundfos `ALPHA1 L 25-60 130` (Pressione Costante Radiante), Gewiss `6.5 kW`, `L1` attiva solo `22:20–05:50` (Silent Mode), `Cod.1`: `7204=430, 7209=20, 6040=0, 6008=70, 600D=4, 7902=0`.
 - **Tariffa bolletta configurata:** Hera Ti Tutela Casa EE 24 - V16 (6 kW non res.) → **`0.27973 €/kWh`** variabile + **`37.17 €/mese`** (`1.22 €/g`) fissi IVA/accise incluse.
 
 ---
 
-## Rilascio Corrente: `v54` (`15/12/2026`)
-1. **Audit completo 8 giorni (`07–15/12`) & verifiche fisiche**:
-   - Verificata convergenza `H_tot ≈ 250–310 W/K` (4 finestre indipendenti `16/18/20.5 °C`), modulazione reale fino al **`30%`** (`COP 3.74` @ `16.2 °C`), zero stacchi `7209` (`0` su `192 h`), `heatingRod = +0 s`.
-   - Risolto mistero click relè BTicino notte `11–12/12`: nessun bug di rinnovo (12/13 notti perfette senza drop); interventi manuali a muro (`18.0/17.5/16.0/9.5 °C`) seguiti da `ap_comfort_bticino_reassert` ogni 5 min.
-   - Risolto "overshoot" ACS `12/12 16:01–16:31` (`47.8 °C` su `SP 45 °C`): causato dalla nostra funzione `ACS Pre-Sera` (`15:00–16:30`, `+2 °C → 47 °C`) + `+0.8 °C` inerzia fisiologica serpentina.
-   - Simulazione H24 vs ON/OFF: a casa abitata (`18–20.5 °C`) spegnere di notte costa `+12%..+33%` in più; il vero risparmio a casa vuota è scendere a **`10–12 °C`** (`-35%..-50%`) o `away_antifrost` (`8 °C`).
-2. **Aggiornamenti Codice & PWA (`v54`)**:
-   - **Bolletta Hera reale** (`0.27973 €/kWh` + `37.17 €/mese` fissi) in `web/js/analytics.js`, `web/js/app.js`, `storage/analytics.py`, `scripts/audit_strategy.py`.
-   - **Puffer 150 L** aggiornato ovunque (`synoptic.js`, `charts.js`, `app.js`, `analytics.js`, `help.js`, `storage/analytics.py`, `audit_strategy.py`, `autopilot.py`, `thermal_model.py`, `ui/main_window.py`, `ui/synoptic_widget.py`).
-   - **Setpoint Casa Richiesto (`10.0–25.0 °C`)**: abbassato minimo da `16.0 → 10.0 °C` in `commands.js`, `cloud_commander.py`, `autopilot.py`; salvato campo `target_indoor_temp_c` in `models/telemetry.py` + `cloud_logger.py`; aggiunto canale `_target_indoor_temp_c` nei Grafici (`charts.js`).
-   - **Riconoscimento Picchi Defrost / Recupero Olio**: supporto plateau 2-poll (`6–10 min`, `30→74→75→30%`) + Silent `≥ 62%` + dedup `15 min` + firma `T_suc ≥ 18 °C` per Defrost (allineati Python & JS: 11/11 recuperi olio su 8 giorni!).
-   - **Boot Splash PWA pulito**: rimossa `splash-boot.jpg`, sostituita da sfondo SCADA + **12 pillole rotanti su consumi e utilizzo app** (`index.html`, `styles.css`, `app.js`, `sw.js`).
-   - **Rotazione Log & Riduzione Token**: `MAX_HOT_SAMPLES = 15000` (~52 gg, `< 2 MB` gzip) in `cloud_logger.py`; compattati `AGENTS.md` (`111 → 6 KB`) e `PROJECT_STATUS.md` (`120 → 3 KB`) con archiviazione storica in `docs/`.
+## Rilascio Corrente: `v55` (`22/12/2026`)
+1. **Audit 7 giorni (`15–22/12`, `170 h`, `2.045` campioni)**:
+   - Totali: `198.82 kWhₑ` (`55.62 €` variabili), `670.5 kWhₜ` netti, `COP = 3.37`, `15` cicli (`536 min/avvio`), `55` defrost espliciti + `7` nascosti, `5` recuperi olio, `heatingRod = +0 s`.
+   - Individuati 9 stacchi `7209` (`60–185m`, tutti a `15–16 °C` e 0 a `18 °C`), aggravati dal floor `_solve_shift` non rigido (`23.7–24.3 °C`); `audit_strategy.py` li nascondeva per filtro `< 3600 s`.
+   - Confermata pendenza equilibrio senza vicini sotto `≈ 0.76 K/°C` (vs `0.62` che saturava `trim_k` a `+3/+4 K`), e stallo `Eco Notte` durante la rampa `21/12` (`17.1 °C` per 8h).
+2. **Aggiornamenti Codice & PWA (`v55`)**:
+   - **Termodinamica & Autopilota (`scripts/autopilot.py`, `scripts/cloud_commander.py`)**: pendenza `0.76` + migrazione one-shot `trim_k - 2`; floor rigido **`≥ 24.8 °C`** in `_solve_shift`; bypass `Eco Notte` in risalita attiva e per `≤ 15.5 °C` (`OAT > +0.5 °C`); modalità rampa **`eco` (default, tetto anti-defrost `~36.0–37.2 °C` con margine `≥ +3.5 K` sopra `LWT_eq`)** vs **`fast` (`39.5 °C`, auto-reset a `eco`)**; **`LOW_LOAD_PAUSE`** (`10.0–15.5 °C`, `01:30–10:00`, `OAT > +0.5 °C`); **`SCHEDULED_WAIT`** (arrivo programmato con `hold` o `standby` + auto-accelerazione); step-down rapido `-2 K` uscendo da `PREHEAT_NORMAL` (`app_cd = 15m`).
+   - **Modello ETA & Costo Hera calibrati**: `h_tot=0.265`, `k_rad=0.35`, `C_eff=25..30`, Silent cap `22–06`, `eff_frost_scale ≥ 0.85`, e **COP continuo basato su `LWT`, `OAT` e brina** (Python & JS allineati 1:1).
+   - **Diagnostica (`web/js/synoptic.js`, `scripts/audit_strategy.py`)**: damping rapido `7209` su 3 campioni (`0.75/0.25`), fallback `M1` allineato (`-0.15 + 4.42*`, `eta 0.36/0.355/0.35`), finestra `7209` estesa a `240 min` (`< 14400 s`), fetch cloud live per `config/state/weather`.
+   - **PWA parent-proof (`vitocal-remote-v55`)**: link `📖 Quanti gradi impostare?` con tabellina break-even (`19.5–21 / 18 / 15 / 12 / Away ~8 °C`), strip ETA/costo live (`#homeComfortEtaStrip`), selettore 3 pillole `🌿 Ottimizzato / ⚡ Rapido / 🗓️ Scegli arrivo` visibile solo in risalita (`gap ≥ 1.5 °C`) o pianificazione attiva (sincronizzato con `#comfortArrivalInput` in modale).
+
+---
+
+## Rilascio Precedente: `v54` (`15/12/2026`)
+- Bolletta Hera reale (`0.27973 €/kWh` + `37.17 €/mese`), Puffer `150 L` ovunque, setpoint `10.0–25.0 °C` + canale grafici `_target_indoor_temp_c`, Oil Recovery 2-poll, boot splash con 12 pillole, `MAX_HOT_SAMPLES = 15000` e `git_maintenance.yml`.
 
 ---
 

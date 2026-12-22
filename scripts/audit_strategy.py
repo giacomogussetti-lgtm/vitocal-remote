@@ -74,8 +74,8 @@ def eval_wo1c_7209_sample(
         return None
 
     tgt_inst = _tgt_of(s)
-    prev_tgts = [t for _, ps in prev_samples for t in [_tgt_of(ps)] if t is not None]
-    tgt_eff = (0.45 * tgt_inst + 0.55 * (sum(prev_tgts) / len(prev_tgts))) if (tgt_inst is not None and prev_tgts) else tgt_inst
+    prev_tgts = [t for _, ps in prev_samples[-3:] for t in [_tgt_of(ps)] if t is not None]
+    tgt_eff = (0.75 * tgt_inst + 0.25 * (sum(prev_tgts) / len(prev_tgts))) if (tgt_inst is not None and prev_tgts) else tgt_inst
 
     if buf is None or tgt_eff is None:
         return {"mode": "heating", "tone": "safe", "pct": 25, "margin_off_c": None, "margin_buf": None, "margin_ewt": None}
@@ -275,6 +275,20 @@ def load_json_safe(path: Path) -> dict[str, Any]:
         return {}
 
 
+def load_json_cloud_or_local(filename: str, local_only: bool = False) -> dict[str, Any]:
+    if not local_only:
+        try:
+            url = f"https://raw.githubusercontent.com/{Config.GITHUB_REPO}/main/data/{filename}?t={int(time.time())}"
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                data = json.loads(r.read().decode("utf-8"))
+                if isinstance(data, dict):
+                    return data
+        except Exception:
+            pass
+    return load_json_safe(Config.DATA_DIR / filename)
+
+
 def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         try:
@@ -310,8 +324,8 @@ def main() -> int:
     t_end = window[-1][0].astimezone(CET)
     span_h = max(0.01, (window[-1][0] - window[0][0]).total_seconds() / 3600.0)
 
-    cfg = load_json_safe(Config.DATA_DIR / "autopilot_config.json")
-    st = load_json_safe(Config.DATA_DIR / "autopilot_state.json")
+    cfg = load_json_cloud_or_local("autopilot_config.json", local_only=args.local_only)
+    st = load_json_cloud_or_local("autopilot_state.json", local_only=args.local_only)
 
     print("=" * 78)
     print("  VITOCAL REMOTE - THERMODYNAMIC STRATEGY AUDIT")
@@ -625,7 +639,7 @@ def main() -> int:
         min_me = min((g["margin_ewt"] for g in g_cyc if g["margin_ewt"] is not None), default=None)
         red_cnt = sum(1 for g in g_cyc if g["tone"] == "danger")
         ended_in_active_sched = str(cyc[-1][1].get("active_program") or "standby").lower() != "standby" and (
-            idx < len(cycles) and (cycles[idx][0][0] - cyc[-1][0]).total_seconds() < 3600
+            idx < len(cycles) and (cycles[idx][0][0] - cyc[-1][0]).total_seconds() < 14400
         )
         cutoff_7209 = ended_in_active_sched and tail_max_sat >= 85
         cutoff_max_lwt = ended_in_active_sched and (not cutoff_7209) and (tail_buf_max >= 39.6 or tail_lwt_max >= 41.0)
@@ -811,7 +825,11 @@ def main() -> int:
     c_shift_app = st.get("comfort_applied_shift_k")
     c_lwt_app = st.get("comfort_target_lwt_c")
     c_eta = st.get("comfort_eta") if isinstance(st.get("comfort_eta"), dict) else {}
-    ramp_mode_lbl = "BOOST ⚡ (Resistenza ammessa)" if c_boost_on else f"Normale (No Resistenza, lead=+{c_lead_k:.1f}K)"
+    c_ramp = str(cfg.get("comfort_ramp_mode") or "eco").lower()
+    c_arr = cfg.get("comfort_arrival_target_utc")
+    ramp_mode_lbl = "Rapido ⚡ (LWT fino 39.5°C)" if c_ramp == "fast" else f"Ottimizzato 🌿 (No Resistenza, lead=+{c_lead_k:.1f}K)"
+    if c_arr:
+        ramp_mode_lbl += f" · Arrivo={str(c_arr)[:16].replace('T', ' ')}Z"
     print(
         f"  Modalità Attiva : {ap_mode} (enabled={cfg.get('enabled')}) | Rampa={ramp_mode_lbl} | Fase={c_phase} | "
         f"T_target={c_tgt:.1f}°C | ACS={'ON ' + str(c_dhw_t) + '°C' if c_dhw_on else 'OFF (10°C)'} | "
@@ -928,7 +946,7 @@ def main() -> int:
         pass
 
     # Weather-Aware Dynamic Window & Predictive Plan summary
-    wf_file = load_json_safe(Config.DATA_DIR / "weather_forecast.json")
+    wf_file = load_json_cloud_or_local("weather_forecast.json", local_only=args.local_only)
     wp = st.get("weather_plan") if isinstance(st.get("weather_plan"), dict) else None
     if not wp:
         wp = wf_file.get("plan") if isinstance(wf_file.get("plan"), dict) else None

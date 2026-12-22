@@ -10,13 +10,13 @@
   <title>Vitocal Remote - SCADA Mobile</title>
   
   <!-- PWA Manifest & Icons -->
-  <link rel="manifest" href="manifest.json?v=54">
-  <link rel="icon" type="image/png" sizes="192x192" href="icons/logo-app-192.png?v=54">
-  <link rel="apple-touch-icon" sizes="180x180" href="icons/logo-app-180.png?v=54">
-  <link rel="apple-touch-icon" sizes="192x192" href="icons/logo-app-192.png?v=54">
+  <link rel="manifest" href="manifest.json?v=55">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/logo-app-192.png?v=55">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/logo-app-180.png?v=55">
+  <link rel="apple-touch-icon" sizes="192x192" href="icons/logo-app-192.png?v=55">
 
   <!-- CSS Stylesheet -->
-  <link rel="stylesheet" href="css/styles.css?v=54">
+  <link rel="stylesheet" href="css/styles.css?v=55">
 
   <!-- Chart.js & Continuous Time Date Adapter (Offline First & PWA Ready) -->
   <script src="js/chart.min.js"></script>
@@ -29,7 +29,7 @@
     <div class="app-boot-aurora"></div>
     <div class="app-boot-overlay">
       <div class="app-boot-brand-row">
-        <img src="icons/logo-app-192.png?v=54" alt="Vitocal" class="app-boot-avatar">
+        <img src="icons/logo-app-192.png?v=55" alt="Vitocal" class="app-boot-avatar">
         <div>
           <div class="app-boot-title">VITOCAL REMOTE</div>
           <div class="app-boot-sub">Casa in Montagna · SCADA</div>
@@ -47,12 +47,12 @@
   <!-- Top Navigation Header -->
   <header>
     <div class="brand">
-      <img src="icons/logo-app-192.png?v=54" alt="Logo" class="brand-icon">
+      <img src="icons/logo-app-192.png?v=55" alt="Logo" class="brand-icon">
       <div>
         <div class="brand-title">VITOCAL REMOTE</div>
       </div>
       <span class="brand-badge">SCADA</span>
-      <span class="brand-version-pill" id="appVersionBadge" title="Versione app installata">v54</span>
+      <span class="brand-version-pill" id="appVersionBadge" title="Versione app installata">v55</span>
     </div>
 
     <div class="header-actions">
@@ -186,6 +186,34 @@
                 <span class="home-step-value" id="homeTargetTempVal">21.0 °C</span>
                 <button type="button" class="home-step-btn" id="btnHomeTempPlus" aria-label="Alza temperatura casa">+</button>
               </div>
+            </div>
+
+            <button type="button" class="home-guide-link-btn" data-help-key="home_mode_comfort">📖 Quanti gradi impostare?</button>
+
+            <div class="home-eta-strip" id="homeComfortEtaStrip" style="display: none;">
+              <div class="home-eta-title" id="homeEtaStripTitle"></div>
+              <div class="home-warmup-bar-bg" id="homeEtaBarWrap" style="margin: 4px 0;">
+                <div class="home-warmup-bar-fill" id="homeEtaBarFill" style="width: 4%;"></div>
+              </div>
+              <div class="home-eta-sub" id="homeEtaStripSub"></div>
+              <div class="home-eta-wait-actions" id="homeEtaWaitActions" style="display: none;">
+                <button type="button" class="home-mini-link-btn" id="btnHomeStartScheduledNow">▶️ Avvia subito</button>
+                <button type="button" class="home-mini-link-btn is-danger" id="btnHomeCancelScheduled">✕ Annulla attesa</button>
+              </div>
+            </div>
+
+            <div class="home-ramp-box" id="homeComfortRampBox" style="display: none;">
+              <div class="home-ramp-label">Modalità risalita</div>
+              <div class="home-ramp-pills">
+                <button type="button" class="home-ramp-pill is-active" data-ramp-mode="eco">🌿 Ottimizzato</button>
+                <button type="button" class="home-ramp-pill" data-ramp-mode="fast">⚡ Rapido</button>
+                <button type="button" class="home-ramp-pill" data-ramp-mode="arrival">🗓️ Scegli arrivo</button>
+              </div>
+              <div class="home-arrival-chips" id="homeArrivalChips" style="display: none;"></div>
+              <div class="home-arrival-picker-row" id="homeArrivalPickerRow" style="display: none;">
+                <input type="datetime-local" id="homeArrivalInput" class="form-input">
+              </div>
+              <div class="home-ramp-hint is-eco" id="homeRampHint"></div>
             </div>
           </div>
 
@@ -1522,6 +1550,17 @@
         </label>
       </div>
 
+      <div class="home-ramp-box is-modal" id="comfortModalRampBox" style="display: none; margin-bottom: 10px;">
+        <div class="home-ramp-label">Come vuoi scaldare casa?</div>
+        <div class="home-ramp-pills">
+          <button type="button" class="home-ramp-pill is-active" data-modal-ramp="eco">🌿 Ottimizzato</button>
+          <button type="button" class="home-ramp-pill" data-modal-ramp="fast">⚡ Rapido</button>
+          <button type="button" class="home-ramp-pill" data-modal-ramp="arrival">🗓️ Scegli arrivo</button>
+        </div>
+        <div class="home-arrival-chips" id="comfortModalArrivalChips" style="display: none;"></div>
+        <div class="home-ramp-hint is-eco" id="comfortModalRampHint"></div>
+      </div>
+
       <p id="comfortActRouteHint" class="modal-hint" style="margin-top: 10px; margin-bottom: 12px;"></p>
       <div class="modal-actions">
         <button type="button" class="btn-action btn-secondary" id="btnCancelComfortModal" style="margin-top: 0;">Annulla</button>
@@ -1582,7 +1621,7 @@
       <div class="cmd-subbox" style="margin-bottom: 10px;">
         <p style="margin: 0; font-size: 0.78rem;">Modalità attuale: <strong id="backendStatusBadge" style="color: #38bdf8;">Cloud GitHub (24/7)</strong></p>
         <div class="settings-version-row">
-          <span>Versione app: <strong id="settingsAppVersionBadge" style="color: #10b981;">v53</strong></span>
+          <span>Versione app: <strong id="settingsAppVersionBadge" style="color: #10b981;">v55</strong></span>
           <button type="button" class="btn-mini-tool" id="btnForcePwaReload">↻ Forza aggiornamento</button>
         </div>
       </div>
@@ -1748,12 +1787,12 @@
   <div id="toast"></div>
 
   <!-- Scripts -->
-  <script src="js/synoptic.js?v=54"></script>
-  <script src="js/charts.js?v=54"></script>
-  <script src="js/analytics.js?v=54"></script>
-  <script src="js/commands.js?v=54"></script>
-  <script src="js/help.js?v=54"></script>
-  <script src="js/invite.js?v=54"></script>
-  <script src="js/app.js?v=54"></script>
+  <script src="js/synoptic.js?v=55"></script>
+  <script src="js/charts.js?v=55"></script>
+  <script src="js/analytics.js?v=55"></script>
+  <script src="js/commands.js?v=55"></script>
+  <script src="js/help.js?v=55"></script>
+  <script src="js/invite.js?v=55"></script>
+  <script src="js/app.js?v=55"></script>
 </body>
 </html>

@@ -1070,7 +1070,7 @@ def test_25_comfort_home_three_phases_autotrim_and_overheat(cfg_file: Path, st_f
     assert ph3 == "APPROACH" and lwt3 < lwt2 and lwt3 <= 40.0
 
     ph4, sp4, lwt4, sh4 = autopilot.compute_comfort_desired_shift(t_in_c=21.0, target_temp_c=21.0, oat_c=2.0, cfg=cfg, trim_k=0)
-    assert ph4 == "MAINTAIN" and sp4 == 21 and 31.5 <= lwt4 <= 33.2, f"Expected physics MAINTAIN equilibrium ~32.3 C, got {ph4} {lwt4}"
+    assert ph4 == "MAINTAIN" and sp4 == 21 and 34.0 <= lwt4 <= 35.8, f"Expected v55 physics MAINTAIN equilibrium ~34.6 C, got {ph4} {lwt4}"
 
     ph5, _, _, _ = autopilot.compute_comfort_desired_shift(t_in_c=23.0, target_temp_c=21.0, oat_c=2.0, cfg=cfg, trim_k=0)
     assert ph5 == "OVERHEAT_PAUSE"
@@ -1253,7 +1253,7 @@ def test_28_summer_dhw_and_away_resets_dhw_10c(cfg_file: Path, st_file: Path, wx
 def test_29_comfort_warmup_eta_ranges(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
     eta_cold = autopilot.compute_comfort_warmup_eta(t_in_c=8.0, target_temp_c=21.0, oat_c=2.0, boost_lwt_c=39.5, dhw_temp_c=11.4, dhw_target_c=45.0)
     assert eta_cold["at_target"] is False
-    assert 55.0 <= eta_cold["hours_min"] <= 85.0, f"Unexpected ETA min with calibrated k_rad=0.36: {eta_cold}"
+    assert 90.0 <= eta_cold["hours_min"] <= 135.0, f"Unexpected ETA min with v55 calibrated h_tot=0.265/k_rad=0.35/Silent: {eta_cold}"
     assert eta_cold["hours_max"] >= eta_cold["hours_min"]
 
     eta_warm = autopilot.compute_comfort_warmup_eta(t_in_c=20.8, target_temp_c=21.0, oat_c=2.0)
@@ -2151,7 +2151,7 @@ def test_46_audit_strategy_shows_comfort_ramp_and_pingpong(cfg_file: Path, st_fi
 
 
 def test_47_comfort_approach_no_jump_when_boost_disabled(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
-    cfg_norm = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_boost_enabled=False, comfort_normal_max_lwt_c=39.5)
+    cfg_norm = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_boost_enabled=False, comfort_normal_max_lwt_c=39.5, comfort_ramp_mode="fast")
 
     # 1a) At 19.0 -> 21.0 C (gap=2.0 C > 1.6 C): stays in PREHEAT_NORMAL with direct ramp up to 39.5 C ceiling
     ph_n, _, lwt_n, _ = autopilot.compute_comfort_desired_shift(
@@ -2159,11 +2159,11 @@ def test_47_comfort_approach_no_jump_when_boost_disabled(cfg_file: Path, st_file
     )
     assert ph_n == "PREHEAT_NORMAL" and 37.5 <= lwt_n <= 40.0, f"Expected direct PREHEAT_NORMAL at gap 2.0 C, got {ph_n} {lwt_n}"
 
-    # 1b) At 19.6 -> 21.0 C (gap=1.4 C <= 1.6 C): enters APPROACH under v50 OAT-aware law (not PREHEAT_NORMAL)
+    # 1b) At 19.6 -> 21.0 C (gap=1.4 C <= 1.6 C): enters APPROACH under v55 slope 0.76 OAT-aware law
     ph_app14, _, lwt_app14, _ = autopilot.compute_comfort_desired_shift(
         t_in_c=19.6, target_temp_c=21.0, oat_c=0.0, cfg=cfg_norm, live_lwt_c=38.0, live_buf_c=36.5
     )
-    assert ph_app14 == "APPROACH" and 36.0 <= lwt_app14 < lwt_n, f"Expected APPROACH at gap 1.4 C, got {ph_app14} {lwt_app14}"
+    assert ph_app14 == "APPROACH" and 37.0 <= lwt_app14 <= 39.8, f"Expected APPROACH at gap 1.4 C, got {ph_app14} {lwt_app14}"
 
     # 2) At 14.3 -> 15.0 C (gap=0.7 C <= 0.8 C): enters APPROACH smoothly tapered toward target curve
     ph_15, _, lwt_15, _ = autopilot.compute_comfort_desired_shift(
@@ -2171,11 +2171,11 @@ def test_47_comfort_approach_no_jump_when_boost_disabled(cfg_file: Path, st_file
     )
     assert ph_15 == "APPROACH" and lwt_15 <= 39.6, f"Expected APPROACH for 15C target gap 0.7C, got {ph_15} {lwt_15}"
 
-    # 3) Near arrival (20.6 -> 21.0 C, gap=0.4 C): tapers cleanly along proportional law (33.5..36.5 C) < PREHEAT_NORMAL
+    # 3) Near arrival (20.6 -> 21.0 C, gap=0.4 C): tapers cleanly along proportional law (36.5..39.0 C) < PREHEAT_NORMAL
     ph_arr, _, lwt_arr, _ = autopilot.compute_comfort_desired_shift(
         t_in_c=20.6, target_temp_c=21.0, oat_c=0.0, cfg=cfg_norm, live_lwt_c=35.0, live_buf_c=33.2
     )
-    assert ph_arr == "APPROACH" and 33.5 <= lwt_arr <= 36.5 and lwt_arr < lwt_n, f"Expected smooth proportional taper near target, got {ph_arr} {lwt_arr}"
+    assert ph_arr == "APPROACH" and 36.5 <= lwt_arr <= 39.0 and lwt_arr < lwt_n, f"Expected smooth proportional taper near target, got {ph_arr} {lwt_arr}"
 
 
 def test_48_comfort_hidden_defrost_freezes_shift_and_caps_stepdown(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
@@ -2285,7 +2285,7 @@ def test_48_comfort_hidden_defrost_freezes_shift_and_caps_stepdown(cfg_file: Pat
 
 
 def test_49_comfort_normal_ceiling_395_and_post_off_restart_freeze(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
-    cfg_norm = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_target_temp_c=21.0, comfort_boost_enabled=False, comfort_normal_max_lwt_c=37.5)
+    cfg_norm = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_target_temp_c=21.0, comfort_boost_enabled=False, comfort_normal_max_lwt_c=37.5, comfort_ramp_mode="fast")
     cfg_395 = dict(cfg_norm, comfort_normal_max_lwt_c=39.5)
 
     # 1) Custom 37.5 C ceiling respected when configured; default 39.5 C reaches Shift=+3 (38.7 C) directly
@@ -2474,7 +2474,7 @@ def test_51_comfort_brief_manual_pause_resumes_from_live_tin(cfg_file: Path, st_
     assert res["state"] == "COMFORT_ACTIVE"
     assert abs(float(res["comfort_start_temp_c"]) - 10.5) < 0.05
     assert res["comfort_eta"]["progress_pct"] >= 80
-    assert res["comfort_eta"]["hours_min"] < 22.0
+    assert res["comfort_eta"]["hours_min"] < 40.0
     # 2) Brief 2h pause does NOT trigger Anti-Legionella and clears idle marker once Comfort DHW active
     assert res["legionella_status"] == "idle"
     assert res["dhw_idle_since_utc"] is None
@@ -3029,7 +3029,7 @@ def test_59_v43_continuous_proportional_lwt_zero_cliff_and_exact_half_degree(cfg
     cfg = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_target_temp_c=20.5)
     # 1) Half-degree target 20.5 uses sp_int == 21 (not Python round(20.5) == 20)
     ph_m, sp_m, lwt_m, _ = autopilot.compute_comfort_desired_shift(t_in_c=20.5, target_temp_c=20.5, oat_c=2.0, cfg=cfg)
-    assert sp_m == 21 and ph_m == "MAINTAIN" and 30.8 <= lwt_m <= 32.5, f"Expected SP=21 & ~31.5 C at 20.5/OAT 2C, got SP={sp_m} {ph_m} {lwt_m}"
+    assert sp_m == 21 and ph_m == "MAINTAIN" and 33.8 <= lwt_m <= 35.4, f"Expected SP=21 & ~34.6 C at 20.5/OAT 2C (v55 slope 0.76), got SP={sp_m} {ph_m} {lwt_m}"
 
     # 2) Strictly monotone LWT without cliff across APPROACH -> MAINTAIN (19.3 .. 20.5 C)
     lwts = []
@@ -3666,7 +3666,7 @@ def test_68_v50_oat_aware_approach_anti_defrost_and_solar_pause_buffer_preservat
         t_in_c=19.2, target_temp_c=20.5, oat_c=1.8, cfg=cfg, trim_k=1
     )
     assert sp_eve == 21 and ph_eve == "APPROACH", f"Expected APPROACH at gap=1.3 C, got {ph_eve}"
-    assert 35.8 <= lwt_eve <= 37.0, f"Expected anti-defrost LWT 35.8..37.0 C at 19.2/OAT 1.8C, got {lwt_eve}"
+    assert 37.5 <= lwt_eve <= 39.6, f"Expected v55 OAT-aware APPROACH LWT 37.5..39.6 C at 19.2/OAT 1.8C (slope 0.76), got {lwt_eve}"
 
     # 2) Cold-OAT scaling: at OAT=-2.0 C and -5.0 C (gap=1.2 C), target LWT rises naturally with cold OAT
     _, _, lwt_m2, _ = autopilot.compute_comfort_desired_shift(
@@ -3811,10 +3811,13 @@ def test_69_v51_m1_gewiss_calibration_smart_night_day_and_live_banner(cfg_file: 
     # Parents lower target (18.5 C) -> 17.7 C; 16.2 C -> 15.4 C; ultra-low 10.2 C clamps at 10.0 C floor (v54)
     sp_par = autopilot.compute_comfort_smart_target(18.5, 2.2, t_night, cfg, wx_sunny)
     assert sp_par["regime"] == "night_eco" and sp_par["effective_target_c"] == 17.7
+    # v55: <= 15.5 C with OAT > 0.5 C bypasses Eco Notte (uses LOW_LOAD_PAUSE 01:30-10:00 instead)
     sp_mid = autopilot.compute_comfort_smart_target(16.2, 2.2, t_night, cfg, wx_sunny)
     assert sp_mid["effective_target_c"] == 15.4
-    sp_floor = autopilot.compute_comfort_smart_target(10.2, 2.2, t_night, cfg, wx_sunny)
-    assert sp_floor["effective_target_c"] == 10.0
+    sp_low_byp = autopilot.compute_comfort_smart_target(10.2, 2.2, t_night, cfg, wx_sunny)
+    assert sp_low_byp["effective_target_c"] == 10.2
+    sp_floor_cold = autopilot.compute_comfort_smart_target(10.2, -1.0, t_night, cfg, wx_sunny)
+    assert sp_floor_cold["effective_target_c"] == 10.0
 
     # Cloudy/flat mild tomorrow (+2.0 C, 40 W/m2) -> mild -0.4 C eco
     wx_cloud = _wx_day(t_night, day_max_c=2.0, day_solar=40.0, night_min_c=1.2)
@@ -4026,7 +4029,7 @@ def test_71_v53_predictive_pause_exit_gf_tail_stop_gentle_wakeup_and_all_setpoin
     wx_mild = _wx(t_wake, cur_oat=2.0, nx2_oat=2.5, day_max=5.5, sol=240.0)
     for tgt, exp_wake in [(18.0, 17.4), (20.0, 19.4), (21.5, 20.9)]:
         sp_w = autopilot.compute_comfort_smart_target(
-            tgt, 2.0, t_wake, cfg, wx_mild, t_in_c=tgt - 0.5, slope_c_h=-0.05
+            tgt, 2.0, t_wake, cfg, wx_mild, t_in_c=tgt - 0.2, slope_c_h=-0.05
         )
         assert sp_w["regime"] == "night_eco_wakeup" and sp_w["effective_target_c"] == exp_wake, (
             f"Expected night_eco_wakeup {exp_wake} for base {tgt}, got {sp_w}"
@@ -4216,7 +4219,236 @@ def test_72_v54_hera_bill_150l_low_setpoint_2poll_oil_and_boot_pills(cfg_file: P
     assert "PUFFER 150 L" in syn_src and "PUFFER 200 L" not in syn_src and "Puffer 150L" in ch_src
     assert "_target_indoor_temp_c" in ch_src and "Setpoint Casa Richiesto" in ch_src
     assert "Math.max(10.0, Math.min(24.0" in cmd_src
-    assert "CACHE_NAME = 'vitocal-remote-v54'" in sw_src and 'const APP_VERSION = "v54"' in app_src
+    assert "CACHE_NAME = 'vitocal-remote-v55'" in sw_src and 'const APP_VERSION = "v55"' in app_src
+
+
+def test_73_v55_slope_076_floor_248_eco_bypass_and_ramp_modes(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    tz = _rome_tz()
+    cfg_eco = dict(
+        autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home",
+        comfort_target_temp_c=18.0, comfort_normal_min_lwt_c=24.8,
+        comfort_normal_max_lwt_c=39.5, comfort_ramp_mode="eco",
+    )
+    cfg_fast = dict(cfg_eco, comfort_ramp_mode="fast")
+
+    # 1) Rigid min_floor >= 24.8 C even at mild OAT +8 C & low setpoint 12 C
+    _, _, lwt_low, _ = autopilot.compute_comfort_desired_shift(t_in_c=12.0, target_temp_c=12.0, oat_c=8.0, cfg=cfg_eco)
+    assert lwt_low >= 24.75, f"Rigid min_floor 24.8 C violated: got {lwt_low}"
+
+    # 2) PREHEAT_NORMAL eco cap (~36.0-36.5 C in wet frost zone) vs fast (~39.5 C)
+    ph_e, _, lwt_e, _ = autopilot.compute_comfort_desired_shift(t_in_c=15.0, target_temp_c=18.0, oat_c=2.0, cfg=cfg_eco)
+    ph_f, _, lwt_f, _ = autopilot.compute_comfort_desired_shift(t_in_c=15.0, target_temp_c=18.0, oat_c=2.0, cfg=cfg_fast)
+    assert ph_e == "PREHEAT_NORMAL" and 35.5 <= lwt_e <= 36.8, f"Expected eco ramp ~36 C, got {ph_e} {lwt_e}"
+    assert ph_f == "PREHEAT_NORMAL" and lwt_f >= 38.0, f"Expected fast ramp >=38 C, got {ph_f} {lwt_f}"
+
+    # 3) Eco Notte bypassed during active warm-up (T_in=17.1 vs target 18.0)
+    t_night = datetime(2026, 12, 21, 22, 36, tzinfo=tz)
+    wx_mild = [
+        {"time_local": (t_night + timedelta(hours=h)).strftime("%Y-%m-%dT%H:00"), "temp_raw_c": 4.0, "rh_pct": 80, "solar_wm2": 200 if 10 <= (t_night + timedelta(hours=h)).hour <= 15 else 0}
+        for h in range(24)
+    ]
+    sp_wu = autopilot.compute_comfort_smart_target(18.0, 2.0, t_night, cfg_eco, wx_mild, t_in_c=17.1)
+    assert sp_wu["regime"] == "normal" and sp_wu["effective_target_c"] == 18.0, f"Expected Eco Notte bypass in warmup, got {sp_wu}"
+
+    # 4) One-shot slope migration (-2 trim) & fast->eco auto-reset near target (mocked!)
+    vi_shifts: list[int] = []
+
+    class DummyVi:
+        def connect(self): return None
+        def set_heating_curve(self, slope, shift): vi_shifts.append(int(shift)); return True, "OK"
+        def set_normal_temperature(self, v): return True, "OK"
+        def set_reduced_temperature(self, v): return True, "OK"
+        def set_dhw_temperature(self, v): return True, "OK"
+        def set_mode(self, m): return True, "OK"
+        def set_heating_schedule_simple(self, **kw): return True, "OK"
+
+    class DummyBT:
+        def set_thermostat_setpoint(self, **kw): return True, "OK"
+
+    now_utc = datetime(2026, 12, 22, 12, 0, tzinfo=tz).astimezone(timezone.utc)
+    autopilot.save_config(dict(cfg_fast, comfort_target_temp_c=18.0))
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE, "state": "COMFORT_ACTIVE", "active_mode_profile": "comfort_home",
+        "comfort_started_utc": (now_utc - timedelta(hours=20)).isoformat(),
+        "comfort_phase": "APPROACH", "comfort_trim_k": 3, "comfort_v55_slope_migrated": False,
+        "comfort_last_trim_utc": (now_utc - timedelta(minutes=30)).isoformat(),
+        "comfort_v43_trim_migrated": True, "comfort_schedule_24h_applied": True,
+        "comfort_last_bticino_refresh_utc": now_utc.isoformat(),
+        "comfort_last_curve_write_utc": (now_utc - timedelta(hours=1)).isoformat(),
+    })
+    s_near = {
+        **_sample(now_utc, t_in=17.6, oat=3.0, buf=29.5),
+        "compressor_active": 1, "compressor_modulation_percent": 45.0, "compressor_phase": "heating",
+        "active_mode": "dhwAndHeating", "indoor_setpoint_bticino_c": 26.0, "grundfos_pump_active": 1,
+        "normal_setpoint_c": 18, "reduced_setpoint_c": 18, "dhw_setpoint_c": 10, "heating_curve_shift": 0,
+    }
+    with patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        res_mig = autopilot.run_autopilot_tick(s_near, dry_run=False, now_utc_override=now_utc, weather_cache_file=wx_file)
+    assert res_mig["comfort_v55_slope_migrated"] is True and res_mig["comfort_trim_k"] == 1
+    assert autopilot.load_config()["comfort_ramp_mode"] == "eco", "Expected fast -> eco auto-reset at target - 0.4 C"
+
+    # 5) Faster -2 K step-down exiting PREHEAT_NORMAL -> APPROACH
+    vi_shifts.clear()
+
+    autopilot.save_config(dict(cfg_eco, comfort_target_temp_c=18.0))
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE, "state": "COMFORT_ACTIVE", "active_mode_profile": "comfort_home",
+        "comfort_started_utc": (now_utc - timedelta(hours=10)).isoformat(),
+        "comfort_phase": "PREHEAT_NORMAL", "comfort_trim_k": 0,
+        "comfort_v55_slope_migrated": True, "comfort_v43_trim_migrated": True,
+        "comfort_schedule_24h_applied": True, "comfort_last_bticino_refresh_utc": now_utc.isoformat(),
+        "comfort_last_curve_write_utc": (now_utc - timedelta(minutes=30)).isoformat(),
+        "comfort_last_shift_dir": 1,
+    })
+    s_exit = {
+        **_sample(now_utc, t_in=17.9, oat=4.0, buf=30.0),
+        "compressor_active": 1, "compressor_modulation_percent": 65.0, "compressor_phase": "heating",
+        "active_mode": "dhwAndHeating", "indoor_setpoint_bticino_c": 26.0, "grundfos_pump_active": 1,
+        "normal_setpoint_c": 18, "reduced_setpoint_c": 18, "dhw_setpoint_c": 10, "heating_curve_shift": 6,
+    }
+    with patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        autopilot.run_autopilot_tick(s_exit, dry_run=False, now_utc_override=now_utc, weather_cache_file=wx_file)
+    assert vi_shifts == [4], f"Expected -2 K step-down exiting PREHEAT_NORMAL (6 -> 4), got {vi_shifts}"
+
+
+def test_74_v55_low_load_pause_and_scheduled_arrival(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    tz = _rome_tz()
+    vi_modes: list[str] = []
+    bt_modes: list[str] = []
+
+    class DummyVi:
+        def connect(self): return None
+        def set_mode(self, m): vi_modes.append(m); return True, "OK"
+        def set_dhw_temperature(self, v): return True, "OK"
+        def set_heating_curve(self, **kw): return True, "OK"
+        def set_normal_temperature(self, v): return True, "OK"
+        def set_reduced_temperature(self, v): return True, "OK"
+        def set_heating_schedule_simple(self, **kw): return True, "OK"
+
+    class DummyBT:
+        def set_thermostat_mode(self, m): bt_modes.append(m); return True, "OK"
+        def set_thermostat_setpoint(self, **kw): bt_modes.append(f"sp:{kw.get('temp')}"); return True, "OK"
+
+    # 1) LOW_LOAD_PAUSE enters at 02:00 for 15.0 C with OAT=+3.0 C and exits at 10:05
+    t_02 = datetime(2026, 12, 20, 2, 0, tzinfo=tz).astimezone(timezone.utc)
+    cfg_15 = dict(
+        autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home",
+        comfort_target_temp_c=15.0, comfort_dhw_enabled=False,
+        comfort_low_load_night_pause_enabled=True,
+    )
+    autopilot.save_config(cfg_15)
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE, "state": "COMFORT_ACTIVE", "active_mode_profile": "comfort_home",
+        "comfort_started_utc": (t_02 - timedelta(hours=24)).isoformat(),
+        "comfort_phase": "MAINTAIN", "comfort_v55_slope_migrated": True, "comfort_v43_trim_migrated": True,
+        "comfort_schedule_24h_applied": True, "comfort_last_bticino_refresh_utc": t_02.isoformat(),
+    })
+    s_02 = {
+        **_sample(t_02, t_in=15.0, oat=3.0, buf=22.5),
+        "compressor_active": 1, "compressor_modulation_percent": 32.0, "compressor_phase": "heating",
+        "active_mode": "dhwAndHeating", "indoor_setpoint_bticino_c": 26.0, "grundfos_pump_active": 1,
+        "normal_setpoint_c": 15, "reduced_setpoint_c": 15, "dhw_setpoint_c": 10, "heating_curve_shift": -3,
+    }
+    with patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        r_02 = autopilot.run_autopilot_tick(s_02, dry_run=False, now_utc_override=t_02, weather_cache_file=wx_file)
+    assert r_02["comfort_phase"] == "LOW_LOAD_PAUSE" and "standby" in vi_modes
+    # Tick 2 confirms standby + compressor OFF -> stops Grundfos (hg) safely
+    s_02b = {**s_02, "timestamp_utc": (t_02 + timedelta(minutes=5)).isoformat(), "active_mode": "standby", "compressor_active": 0, "compressor_phase": "off"}
+    with patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        r_02b = autopilot.run_autopilot_tick(s_02b, dry_run=False, now_utc_override=t_02 + timedelta(minutes=5), weather_cache_file=wx_file)
+    assert r_02b["comfort_phase"] == "LOW_LOAD_PAUSE" and "hg" in bt_modes
+
+    t_10 = datetime(2026, 12, 20, 10, 5, tzinfo=tz).astimezone(timezone.utc)
+    vi_modes.clear()
+    bt_modes.clear()
+    with patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        r_10 = autopilot.run_autopilot_tick({**s_02, "timestamp_utc": t_10.isoformat(), "active_mode": "standby", "compressor_active": 0, "grundfos_pump_active": 0, "indoor_temp_bticino_c": 14.5}, dry_run=False, now_utc_override=t_10, weather_cache_file=wx_file)
+    assert r_10["comfort_phase"] != "LOW_LOAD_PAUSE"
+
+    # 2) SCHEDULED_WAIT holds standby when arrival is far in the future, auto-accelerates when deadline is tight
+    t_now = datetime(2026, 12, 22, 12, 0, tzinfo=tz).astimezone(timezone.utc)
+    arr_far = t_now + timedelta(hours=96)
+    cfg_wait = dict(cfg_15, comfort_target_temp_c=18.0, comfort_arrival_target_utc=arr_far.isoformat(), comfort_pre_arrival_hold_c=None)
+    autopilot.save_config(cfg_wait)
+    autopilot.save_state({
+        **autopilot.DEFAULT_STATE, "state": "COMFORT_ACTIVE", "active_mode_profile": "comfort_home",
+        "comfort_started_utc": t_now.isoformat(), "comfort_phase": "SCHEDULED_WAIT",
+        "comfort_v55_slope_migrated": True, "comfort_v43_trim_migrated": True,
+        "comfort_schedule_24h_applied": True, "comfort_last_bticino_refresh_utc": t_now.isoformat(),
+    })
+    vi_modes.clear()
+    bt_modes.clear()
+    s_wait = {
+        **_sample(t_now, t_in=15.0, oat=3.0, buf=18.0),
+        "compressor_active": 0, "compressor_phase": "off", "active_mode": "standby",
+        "indoor_setpoint_bticino_c": 7.0, "grundfos_pump_active": 0,
+        "normal_setpoint_c": 18, "reduced_setpoint_c": 18, "dhw_setpoint_c": 10, "heating_curve_shift": 0,
+    }
+    with patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        r_wait = autopilot.run_autopilot_tick(s_wait, dry_run=False, now_utc_override=t_now, weather_cache_file=wx_file)
+    assert r_wait["comfort_phase"] == "SCHEDULED_WAIT" and r_wait["comfort_scheduled_wait_active"] is True
+
+    # Tight deadline -> clears wait and auto-escalates ramp_mode_active == "fast"
+    arr_tight = t_now + timedelta(hours=20)
+    autopilot.save_config(dict(cfg_wait, comfort_arrival_target_utc=arr_tight.isoformat()))
+    with patch.object(autopilot, "ViessmannConnector", return_value=DummyVi()), \
+         patch.object(autopilot, "BTicinoConnector", return_value=DummyBT()), \
+         patch.object(autopilot, "update_cronjob_frequency", return_value=(True, "OK")):
+        r_tight = autopilot.run_autopilot_tick(s_wait, dry_run=False, now_utc_override=t_now, weather_cache_file=wx_file)
+    assert r_tight["comfort_scheduled_wait_active"] is False and r_tight["comfort_smart_plan"]["ramp_mode_active"] == "fast"
+
+
+def test_75_v55_commander_audit_synoptic_and_pwa_ux(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    from scripts import cloud_commander, audit_strategy
+
+    # 1) Validation accepts eco/fast/arrival ISO and rejects invalid ramp mode
+    ok_act = cloud_commander._validate_command("autopilot_activate_comfort", {
+        "comfort_target_temp_c": 18.0, "comfort_ramp_mode": "eco",
+        "comfort_arrival_target_utc": "2026-12-26T18:00:00Z",
+    })
+    assert ok_act["comfort_ramp_mode"] == "eco" and ok_act["comfort_arrival_target_utc"].startswith("2026-12-26T18:00:00")
+    try:
+        cloud_commander._validate_command("autopilot_update_comfort_targets", {"comfort_ramp_mode": "turbo"})
+        assert False, "Expected ValueError on invalid ramp mode"
+    except ValueError:
+        pass
+
+    # 2) ETA returns both eco and fast estimates + cost
+    eta = autopilot.compute_comfort_warmup_eta(t_in_c=15.0, target_temp_c=18.0, oat_c=2.0, dhw_enabled=False)
+    assert eta["eco_cost_eur"] > 0 and eta["fast_cost_eur"] >= eta["eco_cost_eur"]
+    assert eta["fast_hours_min"] <= eta["eco_hours_min"]
+
+    # 3) Synoptic 3-sample damping + M1 fallback + audit_strategy 240m window
+    syn_src = (BASE_DIR / "web" / "js" / "synoptic.js").read_text(encoding="utf-8")
+    aud_src = (BASE_DIR / "scripts" / "audit_strategy.py").read_text(encoding="utf-8")
+    html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
+    cmd_src = (BASE_DIR / "web" / "js" / "commands.js").read_text(encoding="utf-8")
+    help_src = (BASE_DIR / "web" / "js" / "help.js").read_text(encoding="utf-8")
+    sw_src = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
+    app_src = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
+
+    assert "samplesList.length - 3" in syn_src and "0.75 * inst + 0.25 * mean" in syn_src
+    assert "-0.15 + 4.42 *" in syn_src and "3.10 *" not in syn_src
+    assert "< 14400" in aud_src and "prev_samples[-3:]" in aud_src
+    assert "load_json_cloud_or_local" in aud_src
+
+    # 4) PWA v55 UX markers
+    assert "homeComfortEtaStrip" in html_src and "homeComfortRampBox" in html_src and "comfortModalRampBox" in html_src
+    assert "Quanti gradi impostare?" in html_src and "help-temp-guide-table" in cmd_src
+    assert "LOW_LOAD_PAUSE" in cmd_src and "SCHEDULED_WAIT" in cmd_src
+    assert "v55" in help_src and "vitocal-remote-v55" in sw_src and 'const APP_VERSION = "v55"' in app_src
 
 
 def main() -> int:
@@ -4296,6 +4528,9 @@ def main() -> int:
         ("70. Badge versione app, forza aggiornamento PWA & soft-warn glitch ViCare (v52)", test_70_v52_version_badge_force_reload_and_single_glitch_banner),
         ("71. Pausa predittiva derivata+meteo, stop coda Grundfos & risveglio dolce (v53)", test_71_v53_predictive_pause_exit_gf_tail_stop_gentle_wakeup_and_all_setpoints),
         ("72. Bolletta Hera 0.28+37.17€, Puffer 150L, Setpoint 10C, Oil 2-poll & Pillole Boot (v54)", test_72_v54_hera_bill_150l_low_setpoint_2poll_oil_and_boot_pills),
+        ("73. Slope 0.76, Floor 24.8C, Eco Notte bypass, eco/fast & migrazione (v55)", test_73_v55_slope_076_floor_248_eco_bypass_and_ramp_modes),
+        ("74. Pausa basso carico 01:30-10 & Arrivo programmato SCHEDULED_WAIT (v55)", test_74_v55_low_load_pause_and_scheduled_arrival),
+        ("75. Commander, Audit 240m, Synoptic 3-sample/M1 & PWA UX (v55)", test_75_v55_commander_audit_synoptic_and_pwa_ux),
     ]
     for title, fn in cases:
         _run_case(title, fn)
