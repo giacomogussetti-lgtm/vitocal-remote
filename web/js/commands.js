@@ -2195,6 +2195,10 @@ const homeTabState = {
   dhwTempC: 45,
   dhwEnabled: false,
   summerDhwTempC: 45,
+  nightSchedEnabled: false,
+  nightSchedTempC: 17.0,
+  nightSchedStart: "23:00",
+  nightSchedEnd: "08:00",
   rampMode: "eco",
   arrivalTargetIso: null,
   modalRampMode: "eco",
@@ -2944,6 +2948,16 @@ function initHomeTabUI() {
 
   const stepRoom = (delta) => {
     homeTabState.targetTempC = Math.max(10.0, Math.min(24.0, Number((homeTabState.targetTempC + delta).toFixed(1))));
+    const maxNight = Math.max(10.0, Number((homeTabState.targetTempC - 0.5).toFixed(1)));
+    if (homeTabState.nightSchedTempC > maxNight) {
+      homeTabState.nightSchedTempC = maxNight;
+    }
+    homeTabState.comfortEdited = true;
+    renderHomeTab();
+  };
+  const stepNightTemp = (delta) => {
+    const maxNight = Math.min(23.0, Math.max(10.0, Number((homeTabState.targetTempC - 0.5).toFixed(1))));
+    homeTabState.nightSchedTempC = Math.max(10.0, Math.min(maxNight, Number((homeTabState.nightSchedTempC + delta).toFixed(1))));
     homeTabState.comfortEdited = true;
     renderHomeTab();
   };
@@ -2960,10 +2974,55 @@ function initHomeTabUI() {
 
   document.getElementById("btnHomeTempMinus")?.addEventListener("click", () => stepRoom(-0.5));
   document.getElementById("btnHomeTempPlus")?.addEventListener("click", () => stepRoom(0.5));
+  document.getElementById("btnHomeNightTempMinus")?.addEventListener("click", () => stepNightTemp(-0.5));
+  document.getElementById("btnHomeNightTempPlus")?.addEventListener("click", () => stepNightTemp(0.5));
   document.getElementById("btnHomeDhwMinus")?.addEventListener("click", () => stepDhw(-1));
   document.getElementById("btnHomeDhwPlus")?.addEventListener("click", () => stepDhw(1));
   document.getElementById("btnHomeSummerDhwMinus")?.addEventListener("click", () => stepSummerDhw(-1));
   document.getElementById("btnHomeSummerDhwPlus")?.addEventListener("click", () => stepSummerDhw(1));
+
+  // Populate half-hour selectors for custom night schedule (00:00..23:30)
+  const nightStartSel = document.getElementById("selHomeNightStart");
+  const nightEndSel = document.getElementById("selHomeNightEnd");
+  if (nightStartSel && nightEndSel && nightStartSel.options.length === 0) {
+    const nOpts = [];
+    for (let h = 0; h < 24; h++) {
+      for (const mm of [0, 30]) {
+        const val = `${String(h).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+        nOpts.push(`<option value="${val}">${val}</option>`);
+      }
+    }
+    const nHtml = nOpts.join("");
+    nightStartSel.innerHTML = nHtml;
+    nightEndSel.innerHTML = nHtml;
+    nightStartSel.value = homeTabState.nightSchedStart;
+    nightEndSel.value = homeTabState.nightSchedEnd;
+  }
+  document.getElementById("chkHomeNightSched")?.addEventListener("change", (e) => {
+    homeTabState.nightSchedEnabled = Boolean(e.target.checked);
+    homeTabState.comfortEdited = true;
+    renderHomeTab();
+  });
+  nightStartSel?.addEventListener("change", (e) => {
+    if (e.target.value === homeTabState.nightSchedEnd) {
+      showToast("⚠️ L'orario di inizio e fine notte non possono coincidere.");
+      e.target.value = homeTabState.nightSchedStart;
+      return;
+    }
+    homeTabState.nightSchedStart = e.target.value;
+    homeTabState.comfortEdited = true;
+    renderHomeTab();
+  });
+  nightEndSel?.addEventListener("change", (e) => {
+    if (e.target.value === homeTabState.nightSchedStart) {
+      showToast("⚠️ L'orario di inizio e fine notte non possono coincidere.");
+      e.target.value = homeTabState.nightSchedEnd;
+      return;
+    }
+    homeTabState.nightSchedEnd = e.target.value;
+    homeTabState.comfortEdited = true;
+    renderHomeTab();
+  });
 
   document.getElementById("chkHomeComfortDhw")?.addEventListener("change", (e) => {
     homeTabState.dhwEnabled = Boolean(e.target.checked);
@@ -3035,6 +3094,15 @@ function initHomeTabUI() {
     const dOn = Boolean(homeTabState.dhwEnabled);
     const rampSend = homeTabState.rampMode === "fast" ? "fast" : "eco";
     const arrSend = homeTabState.rampMode === "arrival" ? (homeTabState.arrivalTargetIso || null) : null;
+    const nEn = Boolean(homeTabState.nightSchedEnabled);
+    const nT = Number(homeTabState.nightSchedTempC);
+    const nStart = homeTabState.nightSchedStart || "23:00";
+    const nEnd = homeTabState.nightSchedEnd || "08:00";
+    if (nEn && nStart === nEnd) {
+      showToast("⚠️ L'orario di inizio e fine notte non possono coincidere.");
+      return;
+    }
+    const nightConfirmTxt = nEn ? `, Notte ${nT.toFixed(1)} °C ${nStart}–${nEnd}` : "";
     requestCommandConfirm(
       "autopilot_update_comfort_targets",
       {
@@ -3044,8 +3112,12 @@ function initHomeTabUI() {
         comfort_boost_enabled: false,
         comfort_ramp_mode: rampSend,
         comfort_arrival_target_utc: arrSend,
+        comfort_night_sched_enabled: nEn,
+        comfort_night_sched_temp_c: nT,
+        comfort_night_sched_start: nStart,
+        comfort_night_sched_end: nEnd,
       },
-      `Il Riscaldamento Casa è già attivo.\nVuoi confermare Casa a ${tC.toFixed(1)} °C (${dOn ? `Acqua Calda ${dC} °C` : "Acqua Calda spenta"})?`,
+      `Il Riscaldamento Casa è già attivo.\nVuoi confermare Casa a ${tC.toFixed(1)} °C${nightConfirmTxt} (${dOn ? `Acqua Calda ${dC} °C` : "Acqua Calda spenta"})?`,
       "home_comfort"
     );
   });
@@ -3234,6 +3306,15 @@ function initHomeTabUI() {
     const dOn = Boolean(homeTabState.dhwEnabled);
     const rampSend = homeTabState.rampMode === "fast" ? "fast" : "eco";
     const arrSend = homeTabState.rampMode === "arrival" ? (homeTabState.arrivalTargetIso || null) : null;
+    const nEn = Boolean(homeTabState.nightSchedEnabled);
+    const nT = Number(homeTabState.nightSchedTempC);
+    const nStart = homeTabState.nightSchedStart || "23:00";
+    const nEnd = homeTabState.nightSchedEnd || "08:00";
+    if (nEn && nStart === nEnd) {
+      showToast("⚠️ L'orario di inizio e fine notte non possono coincidere.");
+      return;
+    }
+    const nightLine = nEn ? `\n🌙 Notte: ${nT.toFixed(1)} °C (${nStart}–${nEnd})` : "\n🌙 Notte: SPENTA";
     const acsLine = dOn ? `🚿 Acqua Calda: ACCESA (${dC} °C)` : "🚿 Acqua Calda: SPENTA";
     const rampLine = arrSend
       ? `\n🗓️ Arrivo programmato: ${fmtEtaReadyDate((Date.parse(arrSend) - Date.now()) / 3600000)}`
@@ -3247,8 +3328,12 @@ function initHomeTabUI() {
         comfort_boost_enabled: false,
         comfort_ramp_mode: rampSend,
         comfort_arrival_target_utc: arrSend,
+        comfort_night_sched_enabled: nEn,
+        comfort_night_sched_temp_c: nT,
+        comfort_night_sched_start: nStart,
+        comfort_night_sched_end: nEnd,
       },
-      `Confermare e inviare alla pompa di calore?\n\n🏠 Casa: ${tC.toFixed(1)} °C\n${acsLine}${rampLine}`,
+      `Confermare e inviare alla pompa di calore?\n\n🏠 Casa: ${tC.toFixed(1)} °C${nightLine}\n${acsLine}${rampLine}`,
       "home_comfort"
     );
   });
@@ -3382,10 +3467,12 @@ function buildLivePhaseTechDetailHtml(cfg, st, s) {
     APPROACH: "Avvicinamento OAT-aware",
     MAINTAIN: "Mantenimento Continuo",
     OVERHEAT_PAUSE: "Pausa Solare (Preserva Puffer)",
+    NIGHT_SETBACK_PAUSE: "Pausa Notturna Personalizzata",
     LOW_LOAD_PAUSE: "Pausa Notturna Basso Carico (01:30–10:00)",
     SCHEDULED_WAIT: "Attesa Arrivo Programmato",
   };
   const regMap = {
+    night_custom: "🌙 Fascia Notturna Custom",
     night_eco: "🌙 Eco Notte pieno",
     night_eco_mild: "🌙 Eco Notte dolce (nuvoloso)",
     night_eco_wakeup: "🌅 Risveglio dolce (uscita Eco Notte)",
@@ -3452,6 +3539,11 @@ function buildLivePhaseTechDetailHtml(cfg, st, s) {
   const arrStartLbl = arrStartIso ? ` · avvio ~${formatShortAutoOn(arrStartIso)}` : "";
   const arrRowTxt = hasArrival ? `${arrTargetLbl}${arrStartLbl}` : "";
 
+  const hasNightSched = Boolean(mode === "comfort_home" && sp.night_sched_enabled);
+  const nightSchedRowTxt = hasNightSched
+    ? `${Number(sp.night_sched_temp_c != null ? sp.night_sched_temp_c : 17.0).toFixed(1)} °C (${sp.night_sched_start || "23:00"}–${sp.night_sched_end || "08:00"}) · ${sp.night_sched_bypassed_warmup ? "sospesa per risalita da freddo" : (sp.night_sched_active ? "ATTIVA ora" : "in attesa")}`
+    : "";
+
   const reasonStr = sp.reason || (st && st.last_action_reason) || "Nessuna nota operativa.";
 
   return `
@@ -3460,6 +3552,7 @@ function buildLivePhaseTechDetailHtml(cfg, st, s) {
       <div class="help-tech-grid">
         ${mode === "comfort_home" ? `<div class="help-tech-row"><span>Fase / Strategia</span><strong>${esc(cPhMap[cPh] || cPh)} · ${esc(regLabel)}</strong></div>` : ""}
         <div class="help-tech-row"><span>Obiettivo Casa</span><strong>${esc(tgtCompare)} (ora ${esc(tIn)}, ${esc(slopeH)})</strong></div>
+        ${hasNightSched ? `<div class="help-tech-row"><span>Fascia Notturna</span><strong>${esc(nightSchedRowTxt)}</strong></div>` : ""}
         <div class="help-tech-row"><span>Curva &amp; Trim</span><strong>${esc(curveTxt)}</strong></div>
         <div class="help-tech-row"><span>Acqua &amp; Puffer</span><strong>Mandata ${esc(lwt)} / Rit. ${esc(ewt)} · Puffer ${esc(buf)} · Mod ${esc(mod)}</strong></div>
         <div class="help-tech-row"><span>Assorb. Reale (Gewiss)</span><strong>${esc(pwrTxt)}</strong></div>
@@ -3589,6 +3682,27 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
         },
       };
     }
+    if (cPh === "NIGHT_SETBACK_PAUSE") {
+      const nStart = smartPlan.night_sched_start || (cfg.comfort_night_sched_start || "23:00");
+      const nEnd = smartPlan.night_sched_end || (cfg.comfort_night_sched_end || "08:00");
+      const txt = gfOn
+        ? `🌙 Notte: scarica calore residuo (${tInTxt} / ${cT.toFixed(1)} °C)`
+        : `🌙 Pausa notturna: PdC spenta (${tInTxt} / ${cT.toFixed(1)} °C)`;
+      return {
+        cls: "is-pause-circ",
+        shortText: txt,
+        helpEntry: {
+          title: `🌙 Pausa Notturna (${nStart}–${nEnd})`,
+          what: `La casa è a ${tInTxt} (sopra la soglia notturna ${cT.toFixed(1)} °C): la pompa di calore è spenta così il pavimento si rinfresca e si evitano sbrinamenti notturni.`,
+          impact: gfOn
+            ? `La pompa dei pavimenti sta smaltendo gli ultimi gradi residui nel puffer (${waterTxt}) e si fermerà a breve.`
+            : "Motore e pompa pavimenti sono fermi (consumo quasi zero). Se fuori fa molto freddo e casa scende a " + cT.toFixed(1) + " °C, riaccenderà da sola dolcemente.",
+          tip: `Alle ${nEnd} tornerà automaticamente verso ${baseCT.toFixed(1)} °C.`,
+          liveStats,
+          detailHtml,
+        },
+      };
+    }
     if (cPh === "LOW_LOAD_PAUSE") {
       return {
         cls: "is-pause-circ",
@@ -3631,7 +3745,11 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
         : `🔥 Riscaldamento acceso${powerHint} · Scalda verso ${cT.toFixed(1)} °C`;
       let whatTxt = `Casa ora è a ${tInTxt} e la pompa di calore sta lavorando con acqua ai pavimenti a ${waterTxt} per portarla e mantenerla a ${cT.toFixed(1)} °C.`;
       let impactTxt = "La resistenza elettrica resta spenta: il motore regola la potenza dolcemente al minimo necessario per consumare poco.";
-      if (reg === "night_eco" || reg === "night_eco_mild") {
+      if (reg === "night_custom") {
+        lbl = `🌙 Fascia Notturna${powerHint} · Mantiene ${cT.toFixed(1)} °C`;
+        whatTxt = `È attiva la fascia notturna personalizzata (${smartPlan.night_sched_start || "23:00"}–${smartPlan.night_sched_end || "08:00"}): casa mantiene dolcemente ${cT.toFixed(1)} °C invece di ${baseCT.toFixed(1)} °C.`;
+        impactTxt = "Si spegne automaticamente se la casa torna sopra soglia e riparte da sola verso la temperatura giorno a fine fascia.";
+      } else if (reg === "night_eco" || reg === "night_eco_mild") {
         lbl = `🌙 Eco Notte${powerHint} · Riposo dolce ${cT.toFixed(1)} °C`;
         whatTxt = `È notte (casa ora a ${tInTxt}): invece di spingere forte al freddo per i ${baseCT.toFixed(1)} °C, manteniamo un tepore dolce da riposo a ${cT.toFixed(1)} °C.`;
         impactTxt = "Consumi elettrici e sbrinamenti notturni calano molto, e al mattino torna da solo a regime.";
@@ -3770,6 +3888,10 @@ function renderHomeTab() {
   const cfgDhw = cfg.comfort_dhw_temp_c != null ? Math.round(Number(cfg.comfort_dhw_temp_c)) : 45;
   const cfgDhwEnabled = Boolean(cfg.comfort_dhw_enabled);
   const cfgAutoOnIso = cfg.comfort_dhw_auto_on_utc || null;
+  const cfgNightEnabled = Boolean(cfg.comfort_night_sched_enabled);
+  const cfgNightTemp = cfg.comfort_night_sched_temp_c != null ? Number(cfg.comfort_night_sched_temp_c) : 17.0;
+  const cfgNightStart = String(cfg.comfort_night_sched_start || "23:00");
+  const cfgNightEnd = String(cfg.comfort_night_sched_end || "08:00");
   const cfgRampModeRaw = String(cfg.comfort_ramp_mode || "eco").toLowerCase() === "fast" ? "fast" : "eco";
   const cfgArrivalIso = cfg.comfort_arrival_target_utc || null;
   const cfgRampEffective = cfgArrivalIso ? "arrival" : cfgRampModeRaw;
@@ -3778,6 +3900,10 @@ function renderHomeTab() {
     homeTabState.targetTempC = cfgTarget;
     homeTabState.dhwTempC = cfgDhw;
     homeTabState.dhwEnabled = cfgDhwEnabled;
+    homeTabState.nightSchedEnabled = cfgNightEnabled;
+    homeTabState.nightSchedTempC = cfgNightTemp;
+    homeTabState.nightSchedStart = cfgNightStart;
+    homeTabState.nightSchedEnd = cfgNightEnd;
     homeTabState.rampMode = cfgRampEffective;
     homeTabState.arrivalTargetIso = cfgArrivalIso;
   }
@@ -3806,7 +3932,12 @@ function renderHomeTab() {
   if (tinReqEl) {
     tinReqEl.className = "home-read-target";
     if (isComfort) {
-      tinReqEl.textContent = `${cfgTarget.toFixed(1)}°`;
+      const spDash = (st && st.comfort_smart_plan) || {};
+      if (spDash.regime === "night_custom" && spDash.effective_target_c != null) {
+        tinReqEl.textContent = `${Number(spDash.effective_target_c).toFixed(1)}° 🌙`;
+      } else {
+        tinReqEl.textContent = `${cfgTarget.toFixed(1)}°`;
+      }
       tinReqEl.classList.add("is-active-tgt");
     } else if (isAway) {
       tinReqEl.textContent = "Antigelo";
@@ -3838,7 +3969,9 @@ function renderHomeTab() {
   const tValEl = document.getElementById("homeTargetTempVal");
   const dValEl = document.getElementById("homeDhwTempVal");
   const sValEl = document.getElementById("homeSummerDhwTempVal");
+  const nValEl = document.getElementById("homeNightTempVal");
   if (tValEl) tValEl.textContent = `${homeTabState.targetTempC.toFixed(1)} °C`;
+  if (nValEl) nValEl.textContent = `${homeTabState.nightSchedTempC.toFixed(1)} °C`;
   if (dValEl) dValEl.textContent = `${homeTabState.dhwTempC} °C`;
   if (sValEl) sValEl.textContent = `${homeTabState.summerDhwTempC} °C`;
 
@@ -3910,9 +4043,41 @@ function renderHomeTab() {
     cardComfort.classList.toggle("is-seasonal-collapsed", comSec && secondaryIsCollapsed);
   }
 
-  // Comfort active panel (DHW checkbox + auto-ON timer + DHW temp + dirty bar)
+  // Comfort active panel (Night schedule + DHW checkbox + auto-ON timer + DHW temp + dirty bar)
   const comfortActivePanel = document.getElementById("homeComfortActivePanel");
   if (comfortActivePanel) comfortActivePanel.style.display = isComfort ? "flex" : "none";
+
+  const chkNight = document.getElementById("chkHomeNightSched");
+  const nightCard = document.getElementById("homeNightCheckCard");
+  const nightHint = document.getElementById("homeNightSubHint");
+  const nightPanel = document.getElementById("homeNightConfigPanel");
+  const selNightStart = document.getElementById("selHomeNightStart");
+  const selNightEnd = document.getElementById("selHomeNightEnd");
+  const nightInfoHint = document.getElementById("homeNightInfoHint");
+  if (chkNight) chkNight.checked = Boolean(homeTabState.nightSchedEnabled);
+  if (nightCard) nightCard.classList.toggle("is-on", Boolean(homeTabState.nightSchedEnabled));
+  if (nightPanel) nightPanel.style.display = homeTabState.nightSchedEnabled ? "flex" : "none";
+  if (selNightStart && document.activeElement !== selNightStart) selNightStart.value = homeTabState.nightSchedStart || "23:00";
+  if (selNightEnd && document.activeElement !== selNightEnd) selNightEnd.value = homeTabState.nightSchedEnd || "08:00";
+  if (nightHint) {
+    if (homeTabState.nightSchedEnabled) {
+      const spN = (st && st.comfort_smart_plan) || {};
+      const liveTag = (cfgNightEnabled && spN.night_sched_bypassed_warmup)
+        ? " · sospesa in risalita"
+        : (cfgNightEnabled && spN.night_sched_active ? " · attiva ora" : "");
+      nightHint.textContent = `${homeTabState.nightSchedTempC.toFixed(1)} °C dalle ${homeTabState.nightSchedStart} alle ${homeTabState.nightSchedEnd}${liveTag}`;
+    } else {
+      nightHint.textContent = cfgNightEnabled
+        ? "Sarà spenta (premi Conferma e Invia)"
+        : "Spenta — segue la temperatura giorno";
+    }
+  }
+  if (nightInfoHint && homeTabState.nightSchedEnabled) {
+    const spN2 = (st && st.comfort_smart_plan) || {};
+    nightInfoHint.textContent = (cfgNightEnabled && spN2.night_sched_bypassed_warmup)
+      ? "🔥 Casa fredda in risalita: la fascia notturna resta sospesa finché non arrivate a regime."
+      : "Spegne la PdC finché casa scende alla T notte; si sospende da sola se casa è fredda in risalita.";
+  }
 
   const chkDhw = document.getElementById("chkHomeComfortDhw");
   const checkCard = document.getElementById("homeDhwCheckCard");
@@ -4132,7 +4297,11 @@ window.computeNextAutoLegionellaNotice = computeNextAutoLegionellaNotice;
   const etaStrip = document.getElementById("homeComfortEtaStrip");
   if (etaStrip) {
     const waitActive = isComfort && Boolean(st.comfort_scheduled_wait_active);
-    const warmingActive = isComfort && !etaLive.atTarget && tInLiveNum != null && tInLiveNum < cfgTarget - 0.4;
+    const nightPauseUi = isComfort && (
+      String(st.comfort_phase || "") === "NIGHT_SETBACK_PAUSE"
+      || Boolean(st.comfort_smart_plan && st.comfort_smart_plan.regime === "night_custom")
+    );
+    const warmingActive = isComfort && !nightPauseUi && !etaLive.atTarget && tInLiveNum != null && tInLiveNum < cfgTarget - 0.4;
     if (waitActive) {
       const startIso = st.comfort_scheduled_start_est_utc || (st.comfort_smart_plan && st.comfort_smart_plan.scheduled_start_est_utc);
       const startTxt = startIso ? formatShortAutoOn(startIso) : "momento ideale";
@@ -4216,18 +4385,29 @@ window.computeNextAutoLegionellaNotice = computeNextAutoLegionellaNotice;
 
   // Explicit dirty / confirm state for Comfort (when active)
   const roomTempDirty = isComfort && Math.abs(homeTabState.targetTempC - cfgTarget) >= 0.1;
+  const nightDirty = isComfort && (
+    Boolean(homeTabState.nightSchedEnabled) !== cfgNightEnabled
+    || (Boolean(homeTabState.nightSchedEnabled) && (
+      Math.abs(homeTabState.nightSchedTempC - cfgNightTemp) >= 0.1
+      || (homeTabState.nightSchedStart || "23:00") !== cfgNightStart
+      || (homeTabState.nightSchedEnd || "08:00") !== cfgNightEnd
+    ))
+  );
   const dhwToggleDirty = isComfort && Boolean(homeTabState.dhwEnabled) !== cfgDhwEnabled;
   const dhwTempDirty = isComfort && Boolean(homeTabState.dhwEnabled) && Math.round(homeTabState.dhwTempC) !== cfgDhw;
   const rampDirty = isComfort && (homeTabState.rampMode !== cfgRampEffective || (homeTabState.rampMode === "arrival" && (homeTabState.arrivalTargetIso || null) !== (cfgArrivalIso || null)));
-  const comfortDirty = roomTempDirty || dhwToggleDirty || dhwTempDirty || rampDirty;
+  const comfortDirty = roomTempDirty || nightDirty || dhwToggleDirty || dhwTempDirty || rampDirty;
   const tDirtyTag = document.getElementById("homeComfortTempDirtyTag");
+  const nDirtyTag = document.getElementById("homeNightDirtyTag");
   const dToggleDirtyTag = document.getElementById("homeComfortDhwToggleDirtyTag");
   const dDirtyTag = document.getElementById("homeComfortDhwDirtyTag");
   const comfortDirtyBar = document.getElementById("homeComfortDirtyBar");
   if (tDirtyTag) tDirtyTag.style.display = roomTempDirty ? "inline-flex" : "none";
+  if (nDirtyTag) nDirtyTag.style.display = nightDirty ? "inline-flex" : "none";
   if (dToggleDirtyTag) dToggleDirtyTag.style.display = dhwToggleDirty ? "inline-flex" : "none";
   if (dDirtyTag) dDirtyTag.style.display = dhwTempDirty ? "inline-flex" : "none";
   if (tValEl) tValEl.classList.toggle("is-dirty", roomTempDirty);
+  if (nValEl) nValEl.classList.toggle("is-dirty", nightDirty);
   if (dValEl) dValEl.classList.toggle("is-dirty", dhwTempDirty);
   if (comfortDirtyBar) comfortDirtyBar.style.display = comfortDirty ? "grid" : "none";
 
@@ -4257,6 +4437,9 @@ window.computeNextAutoLegionellaNotice = computeNextAutoLegionellaNotice;
       if (cPh === "SCHEDULED_WAIT") {
         badge.classList.add("is-pause");
         badge.textContent = "🗓️ Attesa arrivo";
+      } else if (cPh === "NIGHT_SETBACK_PAUSE") {
+        badge.classList.add("is-pause");
+        badge.textContent = "🌙 Pausa notturna";
       } else if (cPh === "LOW_LOAD_PAUSE") {
         badge.classList.add("is-pause");
         badge.textContent = "🌙 Pausa notturna";

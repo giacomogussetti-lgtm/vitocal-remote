@@ -100,6 +100,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "comfort_arrival_target_utc": None,
     "comfort_pre_arrival_hold_c": None,
     "comfort_low_load_night_pause_enabled": True,
+    "comfort_night_sched_enabled": False,
+    "comfort_night_sched_temp_c": 17.0,
+    "comfort_night_sched_start": "23:00",
+    "comfort_night_sched_end": "08:00",
     "comfort_base_shift_k": -5,
     "comfort_trim_cooldown_minutes": 180,
     "comfort_bticino_force_on_temp_c": 26.0,
@@ -204,6 +208,8 @@ DEFAULT_STATE: dict[str, Any] = {
     "comfort_scheduled_wait_active": False,
     "comfort_scheduled_start_est_utc": None,
     "comfort_low_load_pause_since_utc": None,
+    "comfort_night_sched_latched": False,
+    "comfort_night_pause_since_utc": None,
     "comfort_smart_plan": None,
     "comfort_dhw_pre_evening_active": False,
     "comfort_dhw_pre_evening_date": None,
@@ -832,6 +838,88 @@ def compute_rolling_24h_viessmann_calls(st: dict[str, Any], now_utc: Optional[da
     if matched_any:
         return total_ev
     return int(usage.get("viessmann_reads") or 0) + int(usage.get("viessmann_writes") or 0)
+
+
+def eval_comfort_custom_night_schedule(
+    base_target_c: float,
+    t_in_c: Optional[float],
+    now_local: datetime,
+    cfg: dict[str, Any],
+    prev_latched: bool = False,
+    prev_phase: Optional[str] = None,
+    ramp_mode_eff: str = "eco",
+    scheduled_wait_active: bool = False,
+    arrival_active_ramp: bool = False,
+) -> dict[str, Any]:
+    """
+    Evaluates the user-configurable custom night temperature schedule (v57, e.g. 23:00-08:00 -> 17.0 C).
+      - Opt-in (`comfort_night_sched_enabled`), default window 23:00-08:00 and 17.0 C.
+      - Never raises target above `base_target_c`.
+      - Warm-up guard ("heating up spinto"): bypasses setback whenever the house is in cold recovery
+        (scheduled wait, arrival ramp, fast ramp, PREHEAT_NORMAL, or unlatched T_in < base_target - 0.8 C).
+      - Latch (`prev_latched`): once engaged while house is warm, stays latched through the night window
+        so intentional night cooling (e.g. 17.3 C vs 18.0 C) never falsely triggers warm-up bypass.
+    """
+    enabled = bool(cfg.get("comfort_night_sched_enabled", False))
+    start_str = str(cfg.get("comfort_night_sched_start") or "23:00")
+    end_str = str(cfg.get("comfort_night_sched_end") or "08:00")
+    raw_nt = float(cfg.get("comfort_night_sched_temp_c") if cfg.get("comfort_night_sched_temp_c") is not None else 17.0)
+    night_t = round(max(10.0, min(23.0, raw_nt)) * 2.0) / 2.0
+    base_r = round(float(base_target_c), 1)
+    eff_night_t = min(base_r, night_t)
+
+    start_m = _safe_hhmm_to_minutes(start_str, 23 * 60)
+    end_m = _safe_hhmm_to_minutes(end_str, 8 * 60)
+    now_m = now_local.hour * 60 + now_local.minute
+    if start_m == end_m:
+        in_window = False
+    elif start_m > end_m:
+        in_window = (now_m >= start_m) or (now_m < end_m)
+    else:
+        in_window = (start_m <= now_m < end_m)
+
+    if (not enabled) or (not in_window) or (eff_night_t >= base_r - 0.1):
+        return {
+            "active": False,
+            "latched": False,
+            "bypassed_warmup": False,
+            "in_window": in_window,
+            "night_target_c": eff_night_t,
+            "start_hhmm": start_str,
+            "end_hhmm": end_str,
+            "reason": None,
+        }
+
+    warmup_bypass = bool(
+        scheduled_wait_active
+        or arrival_active_ramp
+        or ramp_mode_eff == "fast"
+        or prev_phase == "PREHEAT_NORMAL"
+        or ((not prev_latched) and (t_in_c is not None) and (float(t_in_c) < base_r - 0.8))
+    )
+    if warmup_bypass:
+        t_txt = f"{float(t_in_c):.1f}°C → " if t_in_c is not None else ""
+        return {
+            "active": False,
+            "latched": False,
+            "bypassed_warmup": True,
+            "in_window": True,
+            "night_target_c": eff_night_t,
+            "start_hhmm": start_str,
+            "end_hhmm": end_str,
+            "reason": f"🔥 Riscaldamento casa fredda in corso ({t_txt}{base_r:.1f}°C): riduzione notturna sospesa fino a regime.",
+        }
+
+    return {
+        "active": True,
+        "latched": True,
+        "bypassed_warmup": False,
+        "in_window": True,
+        "night_target_c": eff_night_t,
+        "start_hhmm": start_str,
+        "end_hhmm": end_str,
+        "reason": f"🌙 Fascia Notturna ({start_str}–{end_str}): obiettivo {eff_night_t:.1f}°C (giorno {base_r:.1f}°C).",
+    }
 
 
 def compute_comfort_smart_target(
@@ -1846,6 +1934,20 @@ def _run_comfort_home_tick(
         )
         valid_1h = n_1h >= 3
     slope_pause = min(float(slope_c_h), float(slope_1h)) if valid_1h else float(slope_c_h)
+    night_sched = eval_comfort_custom_night_schedule(
+        base_target_c=base_target_eval,
+        t_in_c=t_in_f,
+        now_local=now_local,
+        cfg=cfg_eval,
+        prev_latched=bool(st.get("comfort_night_sched_latched")),
+        prev_phase=st.get("comfort_phase"),
+        ramp_mode_eff=ramp_mode_eff,
+        scheduled_wait_active=scheduled_wait_active,
+        arrival_active_ramp=arrival_active_ramp,
+    )
+    st["comfort_night_sched_latched"] = bool(night_sched["latched"])
+    if bool(cfg_eval.get("comfort_night_sched_enabled", False)):
+        cfg_eval["comfort_night_eco_enabled"] = False
     smart_plan = compute_comfort_smart_target(
         base_target_c=base_target_eval,
         oat_c=float(oat),
@@ -1857,6 +1959,21 @@ def _run_comfort_home_tick(
         slope_c_h=slope_pause,
     )
     eff_target_t = float(smart_plan["effective_target_c"])
+    if night_sched["active"]:
+        eff_target_t = float(night_sched["night_target_c"])
+        smart_plan["effective_target_c"] = eff_target_t
+        smart_plan["offset_c"] = round(eff_target_t - float(base_target_eval), 1)
+        smart_plan["regime"] = "night_custom"
+        smart_plan["reason"] = night_sched["reason"]
+        smart_plan["in_night_window"] = True
+    elif night_sched["bypassed_warmup"]:
+        smart_plan["reason"] = night_sched["reason"]
+    smart_plan["night_sched_enabled"] = bool(cfg.get("comfort_night_sched_enabled", False))
+    smart_plan["night_sched_active"] = bool(night_sched["active"])
+    smart_plan["night_sched_bypassed_warmup"] = bool(night_sched["bypassed_warmup"])
+    smart_plan["night_sched_temp_c"] = float(night_sched["night_target_c"])
+    smart_plan["night_sched_start"] = str(night_sched["start_hhmm"])
+    smart_plan["night_sched_end"] = str(night_sched["end_hhmm"])
 
     now_min = now_local.hour * 60 + now_local.minute
     today_str = now_local.strftime("%Y-%m-%d")
@@ -1945,7 +2062,7 @@ def _run_comfort_home_tick(
     smart_plan["scheduled_start_est_utc"] = scheduled_start_est_utc
     st["comfort_smart_plan"] = smart_plan
 
-    if prev_phase not in ("OVERHEAT_PAUSE", "LOW_LOAD_PAUSE", "SCHEDULED_WAIT") and hours_running >= 1.0 and trim_cd_ok:
+    if prev_phase not in ("OVERHEAT_PAUSE", "LOW_LOAD_PAUSE", "NIGHT_SETBACK_PAUSE", "SCHEDULED_WAIT") and hours_running >= 1.0 and trim_cd_ok:
         if (
             t_in_f >= max(base_target_eval, eff_target_t) + 0.35
             and slope_c_h >= -0.05
@@ -2022,11 +2139,48 @@ def _run_comfort_home_tick(
             next_2h_oat_c=smart_plan.get("next_2h_oat_c"),
         )
 
+    # v57: NIGHT_SETBACK_PAUSE (custom night schedule, true PdC pause + puffer drain + GF off)
+    night_pause_active = False
+    night_pause_dt = _parse_iso(st.get("comfort_night_pause_since_utc"))
+    if night_sched["active"] and phase not in ("OVERHEAT_PAUSE", "SCHEDULED_WAIT"):
+        if prev_phase == "NIGHT_SETBACK_PAUSE":
+            elapsed_np_min = ((now_utc - night_pause_dt).total_seconds() / 60.0) if night_pause_dt is not None else None
+            np_min_hold_ok = (elapsed_np_min is None) or (float(elapsed_np_min) >= 30.0)
+            lwt_night_eq = eff_target_t + 0.76 * max(0.0, eff_target_t - float(oat)) - 0.45 + float(trim_k)
+            np_buf_def = max(0.0, (lwt_night_eq - 2.0) - float(buf_live)) if buf_live is not None else 0.0
+            np_lead_h = 0.50 + min(0.50, 0.08 * np_buf_def)
+            np_nx2 = smart_plan.get("next_2h_oat_c")
+            if (np_nx2 is not None and float(np_nx2) <= float(oat) - 1.5) or float(oat) <= 0.0:
+                np_lead_h = min(1.25, np_lead_h + 0.25)
+            np_slope_neg = min(0.0, float(slope_pause))
+            np_t_proj = t_in_f + np_slope_neg * np_lead_h
+            np_predictive_exit = (
+                np_min_hold_ok
+                and np_slope_neg <= -0.15
+                and t_in_f <= eff_target_t + 0.35
+                and np_t_proj <= eff_target_t + 0.05
+            )
+            np_exit = (
+                (t_in_f <= eff_target_t - 0.2)
+                or (t_in_f <= eff_target_t + 0.1 and np_min_hold_ok)
+                or np_predictive_exit
+            )
+            night_pause_active = not np_exit
+        else:
+            night_pause_active = (t_in_f >= eff_target_t + 0.2)
+    if night_pause_active:
+        phase = "NIGHT_SETBACK_PAUSE"
+        if prev_phase != "NIGHT_SETBACK_PAUSE" or not st.get("comfort_night_pause_since_utc"):
+            st["comfort_night_pause_since_utc"] = now_iso
+    else:
+        st["comfort_night_pause_since_utc"] = None
+
     # v55: LOW_LOAD_PAUSE (01:30-10:00) for 10.0-15.5 C steady hold when OAT > 0.5 C
     low_load_pause_active = False
     low_load_en = bool(cfg.get("comfort_low_load_night_pause_enabled", True))
     if (
-        phase not in ("OVERHEAT_PAUSE", "SCHEDULED_WAIT")
+        phase not in ("OVERHEAT_PAUSE", "NIGHT_SETBACK_PAUSE", "SCHEDULED_WAIT")
+        and not night_sched["active"]
         and not arrival_active_ramp
         and low_load_en
         and base_target_eval <= 15.5
@@ -2056,6 +2210,7 @@ def _run_comfort_home_tick(
     smart_plan["pause_lead_h"] = round(lead_h_diag, 2)
     smart_plan["pause_t_proj_c"] = round(t_proj_diag, 2)
     smart_plan["low_load_pause"] = bool(low_load_pause_active)
+    smart_plan["night_setback_pause"] = bool(night_pause_active)
     st["comfort_smart_plan"] = smart_plan
     if phase == "OVERHEAT_PAUSE":
         if prev_phase != "OVERHEAT_PAUSE" or not st.get("comfort_solar_pause_since_utc"):
@@ -2071,7 +2226,10 @@ def _run_comfort_home_tick(
         and (desired_shift < live_shift)
         and ((slope_c_h >= 0.40) or (comp_active != 1 and t_in_f >= eff_target_t - 0.4))
     )
-    from_solar_pause = (prev_phase in ("OVERHEAT_PAUSE", "LOW_LOAD_PAUSE", "SCHEDULED_WAIT") and phase not in ("OVERHEAT_PAUSE", "LOW_LOAD_PAUSE", "SCHEDULED_WAIT"))
+    from_solar_pause = (
+        prev_phase in ("OVERHEAT_PAUSE", "LOW_LOAD_PAUSE", "NIGHT_SETBACK_PAUSE", "SCHEDULED_WAIT")
+        and phase not in ("OVERHEAT_PAUSE", "LOW_LOAD_PAUSE", "NIGHT_SETBACK_PAUSE", "SCHEDULED_WAIT")
+    )
 
     if phase == "PREHEAT_NORMAL" and not is_mode_switch and desired_shift < live_shift:
         desired_shift = max(desired_shift, live_shift - 1)
@@ -2170,12 +2328,16 @@ def _run_comfort_home_tick(
     v_writes = 0
     v_ops: list[str] = []
 
-    if phase in ("OVERHEAT_PAUSE", "LOW_LOAD_PAUSE", "SCHEDULED_WAIT"):
+    if phase in ("OVERHEAT_PAUSE", "LOW_LOAD_PAUSE", "NIGHT_SETBACK_PAUSE", "SCHEDULED_WAIT"):
         desired_pause_mode = "dhw" if dhw_enabled else "standby"
         pause_name = (
             "Attesa arrivo"
             if phase == "SCHEDULED_WAIT"
-            else ("Pausa notturna basso carico" if phase == "LOW_LOAD_PAUSE" else "Pausa solare")
+            else (
+                "Pausa notturna"
+                if phase == "NIGHT_SETBACK_PAUSE"
+                else ("Pausa notturna basso carico" if phase == "LOW_LOAD_PAUSE" else "Pausa solare")
+            )
         )
         pdc_confirmed_paused = (active_mode == desired_pause_mode)
         if active_mode != desired_pause_mode or dhw_auto_triggered:
@@ -2210,9 +2372,13 @@ def _run_comfort_home_tick(
             puffer_hot_again = False
         else:
             pause_since_dt = (
-                _parse_iso(st.get("comfort_low_load_pause_since_utc"))
-                if phase == "LOW_LOAD_PAUSE"
-                else solar_pause_dt
+                _parse_iso(st.get("comfort_night_pause_since_utc"))
+                if phase == "NIGHT_SETBACK_PAUSE"
+                else (
+                    _parse_iso(st.get("comfort_low_load_pause_since_utc"))
+                    if phase == "LOW_LOAD_PAUSE"
+                    else solar_pause_dt
+                )
             )
             pause_elapsed_min = ((now_utc - pause_since_dt).total_seconds() / 60.0) if pause_since_dt is not None else None
             tail_done = (
@@ -2268,7 +2434,7 @@ def _run_comfort_home_tick(
                 bt_note = " · Ripristinato relè Grundfos BTicino" if bt_tampered else " · Rinnovo 24h BTicino"
     else:
         exiting_solar_gf = bool(st.get("comfort_solar_gf_paused")) or (
-            prev_phase in ("OVERHEAT_PAUSE", "LOW_LOAD_PAUSE", "SCHEDULED_WAIT")
+            prev_phase in ("OVERHEAT_PAUSE", "LOW_LOAD_PAUSE", "NIGHT_SETBACK_PAUSE", "SCHEDULED_WAIT")
             and ((gf_active == 0) or (bt_sp_live is not None and float(bt_sp_live) < force_temp - 0.5))
         )
         reopen_dt = _parse_iso(st.get("comfort_solar_gf_reopened_utc"))
@@ -2316,7 +2482,7 @@ def _run_comfort_home_tick(
         need_mode = (active_mode != "dhwAndHeating") and (not hold_pdc_for_gf)
         need_sp = (live_norm is None or int(round(float(live_norm))) != sp_int) or (live_red is None or int(round(float(live_red))) != sp_int)
         need_dhw = (live_dhw is not None and int(round(float(live_dhw))) != effective_dhw_target)
-        need_h24_sched = (not bool(st.get("comfort_schedule_24h_applied"))) and (prev_phase not in ("OVERHEAT_PAUSE", "LOW_LOAD_PAUSE", "SCHEDULED_WAIT"))
+        need_h24_sched = (not bool(st.get("comfort_schedule_24h_applied"))) and (prev_phase not in ("OVERHEAT_PAUSE", "LOW_LOAD_PAUSE", "NIGHT_SETBACK_PAUSE", "SCHEDULED_WAIT"))
         need_curve = (live_shift != desired_shift) and curve_cd_ok
         if need_curve and phase == "PREHEAT_NORMAL" and prev_phase == "PREHEAT_NORMAL" and desired_shift > live_shift and (desired_shift - live_shift) == 1:
             if curve_elapsed_min < 90.0 or (buf_live is not None and float(buf_live) < desired_lwt - 2.5):
@@ -2401,12 +2567,17 @@ def _run_comfort_home_tick(
         "APPROACH": f"Avvicinamento Dolce (LWT {desired_lwt:.1f}°C, Trim {trim_k:+d}K)",
         "MAINTAIN": f"Mantenimento Efficiente (LWT {desired_lwt:.1f}°C, Trim {trim_k:+d}K)",
         "OVERHEAT_PAUSE": f"Pausa Solare (PdC {pause_mode_lbl} · {pause_gf_lbl})",
+        "NIGHT_SETBACK_PAUSE": f"Pausa Notturna {eff_target_t:.1f}°C (PdC {pause_mode_lbl} · {pause_gf_lbl})",
         "LOW_LOAD_PAUSE": f"Pausa Notturna Basso Carico (PdC {pause_mode_lbl} · {pause_gf_lbl})",
         "SCHEDULED_WAIT": f"Attesa Arrivo Programmato (PdC {pause_mode_lbl} · Grundfos OFF)",
     }
     acs_tag = f"ACS ON {effective_dhw_target}°C" if dhw_enabled else "ACS OFF (10°C)"
     regime_note = ""
-    if smart_plan["regime"] in ("night_eco", "night_eco_mild"):
+    if smart_plan["regime"] == "night_custom":
+        regime_note = f" [🌙 Notte {smart_plan['night_sched_start']}–{smart_plan['night_sched_end']} {eff_target_t:.1f}°C]"
+    elif smart_plan.get("night_sched_bypassed_warmup"):
+        regime_note = " [🔥 Risalita in corso: notte sospesa]"
+    elif smart_plan["regime"] in ("night_eco", "night_eco_mild"):
         regime_note = f" [🌙 Eco Notte {eff_target_t:.1f}°C]"
     elif smart_plan["regime"] == "night_eco_wakeup":
         regime_note = f" [🌅 Risveglio {eff_target_t:.1f}°C]"

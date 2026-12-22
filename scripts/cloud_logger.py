@@ -237,6 +237,20 @@ def log_sample(run_autopilot: bool = True) -> bool:
                 ap_mode = str(ap_cfg.get("mode") or "away_antifrost")
                 if ap_mode == "comfort_home" and ap_cfg.get("comfort_target_temp_c") is not None:
                     target_indoor_temp_c = round(float(ap_cfg["comfort_target_temp_c"]), 1)
+                    try:
+                        ap_st_file = Config.DATA_DIR / "autopilot_state.json"
+                        if ap_st_file.exists():
+                            with open(ap_st_file, "r", encoding="utf-8") as sf:
+                                ap_st = json.load(sf)
+                            sp = ap_st.get("comfort_smart_plan") if isinstance(ap_st, dict) else None
+                            if (
+                                isinstance(sp, dict)
+                                and sp.get("regime") == "night_custom"
+                                and sp.get("effective_target_c") is not None
+                            ):
+                                target_indoor_temp_c = round(float(sp["effective_target_c"]), 1)
+                    except Exception:
+                        pass
                 elif ap_mode == "away_antifrost" and ap_cfg.get("t_min_c") is not None:
                     target_indoor_temp_c = round(float(ap_cfg["t_min_c"]), 1)
     except Exception:

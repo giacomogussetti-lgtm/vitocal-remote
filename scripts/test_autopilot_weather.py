@@ -4219,7 +4219,7 @@ def test_72_v54_hera_bill_150l_low_setpoint_2poll_oil_and_boot_pills(cfg_file: P
     assert "PUFFER 150 L" in syn_src and "PUFFER 200 L" not in syn_src and "Puffer 150L" in ch_src
     assert "_target_indoor_temp_c" in ch_src and "Setpoint Casa Richiesto" in ch_src
     assert "Math.max(10.0, Math.min(24.0" in cmd_src
-    assert "CACHE_NAME = 'vitocal-remote-v56'" in sw_src and 'const APP_VERSION = "v56"' in app_src
+    assert "CACHE_NAME = 'vitocal-remote-v" in sw_src and 'const APP_VERSION = "v' in app_src
 
 
 def test_73_v55_slope_076_floor_248_eco_bypass_and_ramp_modes(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
@@ -4448,7 +4448,7 @@ def test_75_v55_commander_audit_synoptic_and_pwa_ux(cfg_file: Path, st_file: Pat
     assert "homeComfortEtaStrip" in html_src and "homeComfortRampBox" in html_src and "comfortModalRampBox" in html_src
     assert "Quanti gradi impostare?" in html_src and "help-temp-guide-table" in cmd_src
     assert "LOW_LOAD_PAUSE" in cmd_src and "SCHEDULED_WAIT" in cmd_src
-    assert "v55" in help_src and "vitocal-remote-v56" in sw_src and 'const APP_VERSION = "v56"' in app_src
+    assert "v55" in help_src and "vitocal-remote-v" in sw_src and 'const APP_VERSION = "v' in app_src
 
 
 def test_76_v56_scrollable_modals_and_ios_accessibility_layout(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
@@ -4492,8 +4492,270 @@ def test_76_v56_scrollable_modals_and_ios_accessibility_layout(cfg_file: Path, s
     pt_pos = css_src.find(".home-phase-text {")
     assert pt_pos >= 0 and "white-space: normal;" in css_src[pt_pos:pt_pos + 180]
 
-    # 5) Version sync v56
-    assert 'const APP_VERSION = "v56"' in app_js and "CACHE_NAME = 'vitocal-remote-v56'" in sw_js
+    # 5) Version sync
+    assert 'const APP_VERSION = "v' in app_js and "CACHE_NAME = 'vitocal-remote-v" in sw_js
+
+
+def test_77_v57_custom_night_schedule_true_pause_and_warmup_guard(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    tz = _rome_tz()
+    cfg = dict(
+        autopilot.DEFAULT_CONFIG,
+        enabled=True,
+        mode="comfort_home",
+        comfort_target_temp_c=18.0,
+        comfort_dhw_enabled=False,
+        comfort_night_eco_enabled=True,
+        comfort_night_sched_enabled=True,
+        comfort_night_sched_temp_c=17.0,
+        comfort_night_sched_start="23:00",
+        comfort_night_sched_end="08:00",
+    )
+    cfg_file.write_text(json.dumps(cfg), encoding="utf-8")
+
+    def _run_tick(dt_loc: datetime, st_dict: dict[str, Any], t_in: float, oat: float = 2.0, buf: float = 31.0, active_mode: str = "dhwAndHeating", gf: int = 1, comp: int = 1):
+        now_u = dt_loc.astimezone(timezone.utc)
+        sample = {
+            "timestamp_utc": now_u.isoformat(),
+            "indoor_temp_bticino_c": t_in,
+            "indoor_setpoint_bticino_c": 26.0 if gf == 1 else 7.0,
+            "external_temp_c": oat,
+            "buffer_temp_c": buf,
+            "pdc_supply_temp_c": buf + 1.0,
+            "pdc_return_temp_c": buf - 1.0,
+            "heating_curve_slope": 0.6,
+            "heating_curve_shift": 0,
+            "normal_setpoint_c": 18.0,
+            "reduced_setpoint_c": 18.0,
+            "dhw_setpoint_c": 10.0,
+            "active_mode": active_mode,
+            "active_program": "normal",
+            "grundfos_pump_active": gf,
+            "compressor_active": comp,
+            "compressor_modulation_percent": 40 if comp else 0,
+            "compressor_phase": "heating" if comp else "off",
+        }
+        return autopilot._run_comfort_home_tick(
+            cfg=dict(cfg),
+            st=dict(st_dict),
+            sample=sample,
+            t_in_f=t_in,
+            oat=oat,
+            curve_slope=0.6,
+            curve_shift=0,
+            slope_c_h=-0.10,
+            gf_active=gf,
+            now_utc=now_u,
+            dry_run=True,
+            recent_samples=[sample],
+            now_local=dt_loc,
+            weather_hourly=[],
+            oat_bias_c=0.0,
+        )
+
+    base_st = dict(
+        autopilot.DEFAULT_STATE,
+        state="COMFORT_ACTIVE",
+        comfort_started_utc="2026-12-20T08:00:00+00:00",
+        comfort_phase="MAINTAIN",
+        comfort_trim_k=2,
+        comfort_schedule_24h_applied=True,
+        comfort_v43_trim_migrated=True,
+        comfort_v55_slope_migrated=True,
+    )
+
+    # 1) 22:30 -> outside 23:00-08:00, automatic Eco Notte suppressed so custom schedule owns night
+    s1 = _run_tick(datetime(2026, 12, 22, 22, 30, tzinfo=tz), base_st, t_in=17.8)
+    assert s1["comfort_phase"] == "MAINTAIN"
+    assert s1["comfort_night_sched_latched"] is False
+    assert s1["comfort_smart_plan"]["regime"] != "night_eco"
+    assert s1["comfort_smart_plan"]["effective_target_c"] == 18.0
+
+    # 2) 23:10 warm house (17.8 C) -> latches ON, enters NIGHT_SETBACK_PAUSE (true pause + trim frozen)
+    s2 = _run_tick(datetime(2026, 12, 22, 23, 10, tzinfo=tz), s1, t_in=17.8, buf=31.0)
+    assert s2["comfort_night_sched_latched"] is True
+    assert s2["comfort_phase"] == "NIGHT_SETBACK_PAUSE"
+    assert s2["comfort_smart_plan"]["regime"] == "night_custom"
+    assert s2["comfort_smart_plan"]["effective_target_c"] == 17.0
+    assert s2["comfort_night_pause_since_utc"] is not None
+    assert s2["comfort_trim_k"] == 2
+    assert "Pausa Notturna" in s2["last_action_reason"]
+
+    # 3) 02:00 mid-night cooled to 17.15 C (< 18.0 - 0.8 = 17.2!) -> latch prevents false warmup bypass!
+    s3 = _run_tick(datetime(2026, 12, 23, 2, 0, tzinfo=tz), s2, t_in=17.15, buf=22.0, active_mode="standby", gf=1, comp=0)
+    assert s3["comfort_night_sched_latched"] is True
+    assert s3["comfort_phase"] == "NIGHT_SETBACK_PAUSE"
+    assert s3["comfort_smart_plan"]["effective_target_c"] == 17.0
+    assert s3["comfort_solar_gf_paused"] is True  # puffer drained -> GF OFF
+
+    # 4) 05:30 reached 17.0 C -> exits NIGHT_SETBACK_PAUSE, stays latched on 17.0 C (not 18.0!)
+    s4 = _run_tick(datetime(2026, 12, 23, 5, 30, tzinfo=tz), s3, t_in=16.95, buf=20.0, active_mode="standby", gf=0, comp=0)
+    assert s4["comfort_night_sched_latched"] is True
+    assert s4["comfort_phase"] == "MAINTAIN"
+    assert s4["comfort_smart_plan"]["effective_target_c"] == 17.0
+    assert s4["comfort_night_pause_since_utc"] is None
+    assert s4["comfort_solar_gf_paused"] is False  # pre-opened Grundfos
+
+    # 5) 08:05 morning -> unlatches cleanly and returns to 18.0 C APPROACH
+    s5 = _run_tick(datetime(2026, 12, 23, 8, 5, tzinfo=tz), s4, t_in=17.0, buf=28.0, active_mode="dhwAndHeating", gf=1, comp=1)
+    assert s5["comfort_night_sched_latched"] is False
+    assert s5["comfort_smart_plan"]["effective_target_c"] == 18.0
+    assert s5["comfort_phase"] == "APPROACH"
+
+    # 6) Warm-up guard ("heating up spinto") cases at 23:30: ALL bypass night setback
+    res_cold = autopilot.eval_comfort_custom_night_schedule(18.0, 12.0, datetime(2026, 12, 22, 23, 30, tzinfo=tz), cfg, prev_latched=False, prev_phase="PREHEAT_NORMAL")
+    assert res_cold["active"] is False and res_cold["bypassed_warmup"] is True and res_cold["latched"] is False
+    res_gap = autopilot.eval_comfort_custom_night_schedule(18.0, 16.8, datetime(2026, 12, 22, 23, 30, tzinfo=tz), cfg, prev_latched=False, prev_phase="APPROACH")
+    assert res_gap["active"] is False and res_gap["bypassed_warmup"] is True
+    res_fast = autopilot.eval_comfort_custom_night_schedule(18.0, 17.8, datetime(2026, 12, 22, 23, 30, tzinfo=tz), cfg, prev_latched=False, prev_phase="MAINTAIN", ramp_mode_eff="fast")
+    assert res_fast["active"] is False and res_fast["bypassed_warmup"] is True
+    res_arr = autopilot.eval_comfort_custom_night_schedule(18.0, 17.8, datetime(2026, 12, 22, 23, 30, tzinfo=tz), cfg, prev_latched=False, prev_phase="MAINTAIN", scheduled_wait_active=True)
+    assert res_arr["active"] is False and res_arr["bypassed_warmup"] is True
+    res_aramp = autopilot.eval_comfort_custom_night_schedule(18.0, 17.8, datetime(2026, 12, 22, 23, 30, tzinfo=tz), cfg, prev_latched=False, prev_phase="MAINTAIN", arrival_active_ramp=True)
+    assert res_aramp["active"] is False and res_aramp["bypassed_warmup"] is True
+
+    # 7) Never raises target above base_target_c
+    cfg_hi = dict(cfg, comfort_night_sched_temp_c=20.0)
+    res_hi = autopilot.eval_comfort_custom_night_schedule(18.0, 18.0, datetime(2026, 12, 22, 23, 30, tzinfo=tz), cfg_hi)
+    assert res_hi["active"] is False and res_hi["night_target_c"] == 18.0
+
+
+def test_78_v57_night_commander_logger_and_pwa_ui(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    from scripts import cloud_commander as cc
+
+    # 1) Validation checks
+    clean = cc._validate_command(
+        "autopilot_update_comfort_targets",
+        {
+            "comfort_target_temp_c": 18.0,
+            "comfort_night_sched_enabled": True,
+            "comfort_night_sched_temp_c": 17.0,
+            "comfort_night_sched_start": "23:00",
+            "comfort_night_sched_end": "08:00",
+        },
+    )
+    assert clean["comfort_night_sched_enabled"] is True and clean["comfort_night_sched_temp_c"] == 17.0
+    assert clean["comfort_night_sched_start"] == "23:00" and clean["comfort_night_sched_end"] == "08:00"
+
+    for bad_params in [
+        {"comfort_night_sched_temp_c": 9.0},
+        {"comfort_night_sched_temp_c": 24.0},
+        {"comfort_night_sched_start": "23:00", "comfort_night_sched_end": "23:00"},
+    ]:
+        raised = False
+        try:
+            cc._validate_command("autopilot_update_comfort_targets", bad_params)
+        except ValueError:
+            raised = True
+        assert raised, f"Expected ValueError for {bad_params}"
+
+    # 2) Immediate commander transition to NIGHT_SETBACK_PAUSE at 00:45 CET
+    class _FakeV:
+        def __init__(self):
+            self.modes = []
+        def connect(self):
+            return True
+        def get_telemetry(self):
+            return {"outside_temp_c": 1.5, "pdc_supply_temp_c": 31.0, "buffer_temp_c": 24.0, "active_mode": "dhwAndHeating", "dhw_storage_temp_c": 16.0}
+        def set_heating_curve(self, slope, shift):
+            return True, "ok"
+        def set_normal_temperature(self, v):
+            return True, "ok"
+        def set_reduced_temperature(self, v):
+            return True, "ok"
+        def set_dhw_temperature(self, v):
+            return True, "ok"
+        def set_mode(self, m):
+            self.modes.append(m)
+            return True, f"mode={m}"
+
+    class _FakeB:
+        def __init__(self):
+            self.modes = []
+        def get_status(self):
+            return {"indoor_temp_c": 17.8}
+        def set_thermostat_mode(self, m):
+            self.modes.append(m)
+            return True, f"bt={m}"
+        def set_thermostat_setpoint(self, temp, mode="manual", duration_minutes=1440):
+            self.modes.append((mode, temp))
+            return True, "bt_sp"
+
+    cfg_init = dict(
+        autopilot.DEFAULT_CONFIG,
+        enabled=True,
+        mode="comfort_home",
+        comfort_target_temp_c=18.0,
+        comfort_dhw_enabled=False,
+    )
+    st_init = dict(autopilot.DEFAULT_STATE, state="COMFORT_ACTIVE", comfort_phase="MAINTAIN")
+    cfg_file.write_text(json.dumps(cfg_init), encoding="utf-8")
+    st_file.write_text(json.dumps(st_init), encoding="utf-8")
+
+    fake_v = _FakeV()
+    fake_b = _FakeB()
+    fake_now_utc = datetime(2026, 12, 22, 23, 45, tzinfo=timezone.utc)  # 00:45 CET
+
+    class _FixedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fake_now_utc if tz is timezone.utc else fake_now_utc.astimezone(tz)
+
+    with patch.object(cc, "ViessmannConnector", return_value=fake_v), \
+         patch.object(cc, "BTicinoConnector", return_value=fake_b), \
+         patch.object(cc, "datetime", _FixedDatetime), \
+         patch.object(cc, "log_sample", return_value=True):
+        ok_res = cc.execute_command(
+            "autopilot_update_comfort_targets",
+            {
+                "comfort_target_temp_c": 18.0,
+                "comfort_night_sched_enabled": True,
+                "comfort_night_sched_temp_c": 17.0,
+                "comfort_night_sched_start": "23:00",
+                "comfort_night_sched_end": "08:00",
+            },
+            write_receipt_file=False,
+        )
+    assert ok_res["success"] is True
+    assert fake_v.modes == ["standby"] and fake_b.modes == ["hg"]
+    st_after = json.loads(st_file.read_text(encoding="utf-8"))
+    assert st_after["comfort_phase"] == "NIGHT_SETBACK_PAUSE"
+    assert st_after["comfort_night_sched_latched"] is True
+    assert st_after["comfort_smart_plan"]["regime"] == "night_custom"
+    assert st_after["comfort_smart_plan"]["effective_target_c"] == 17.0
+
+    # Raising daytime target by +2.0 C resets latch and exits pause immediately (warmup guard!)
+    fake_v2 = _FakeV()
+    fake_b2 = _FakeB()
+    with patch.object(cc, "ViessmannConnector", return_value=fake_v2), \
+         patch.object(cc, "BTicinoConnector", return_value=fake_b2), \
+         patch.object(cc, "datetime", _FixedDatetime), \
+         patch.object(cc, "log_sample", return_value=True):
+        ok_res2 = cc.execute_command(
+            "autopilot_update_comfort_targets",
+            {"comfort_target_temp_c": 20.0},
+            write_receipt_file=False,
+        )
+    assert ok_res2["success"] is True
+    st_after2 = json.loads(st_file.read_text(encoding="utf-8"))
+    assert st_after2["comfort_night_sched_latched"] is False
+    assert st_after2["comfort_phase"] != "NIGHT_SETBACK_PAUSE"
+
+    # 3) PWA v57 markers & logger integration
+    html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
+    css_src = (BASE_DIR / "web" / "css" / "styles.css").read_text(encoding="utf-8")
+    cmd_js = (BASE_DIR / "web" / "js" / "commands.js").read_text(encoding="utf-8")
+    help_js = (BASE_DIR / "web" / "js" / "help.js").read_text(encoding="utf-8")
+    app_js = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    sw_js = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
+    logger_py = (BASE_DIR / "scripts" / "cloud_logger.py").read_text(encoding="utf-8")
+
+    for marker in ("chkHomeNightSched", "homeNightConfigPanel", "btnHomeNightTempMinus", "btnHomeNightTempPlus", "selHomeNightStart", "selHomeNightEnd", "home_comfort_night"):
+        assert marker in html_src, f"Missing {marker} in index.html"
+    assert "home_comfort_night" in help_js
+    assert "NIGHT_SETBACK_PAUSE" in cmd_js and "comfort_night_sched_enabled" in cmd_js and "night_custom" in cmd_js
+    assert ".home-night-subblock" in css_src and ".home-night-hours-row" in css_src
+    assert 'night_custom' in logger_py and 'autopilot_state.json' in logger_py
+    assert 'const APP_VERSION = "v57"' in app_js and "CACHE_NAME = 'vitocal-remote-v57'" in sw_js
 
 
 def main() -> int:
@@ -4577,6 +4839,8 @@ def main() -> int:
         ("74. Pausa basso carico 01:30-10 & Arrivo programmato SCHEDULED_WAIT (v55)", test_74_v55_low_load_pause_and_scheduled_arrival),
         ("75. Commander, Audit 240m, Synoptic 3-sample/M1 & PWA UX (v55)", test_75_v55_commander_audit_synoptic_and_pwa_ux),
         ("76. Modali scrollabili con Chiudi fisso & layout caratteri giganti iOS (v56)", test_76_v56_scrollable_modals_and_ios_accessibility_layout),
+        ("77. Fascia notturna custom 23-08 con pausa reale & guardia risalita (v57)", test_77_v57_custom_night_schedule_true_pause_and_warmup_guard),
+        ("78. Commander, logger & PWA Temperatura Notturna (v57)", test_78_v57_night_commander_logger_and_pwa_ui),
     ]
     for title, fn in cases:
         _run_case(title, fn)

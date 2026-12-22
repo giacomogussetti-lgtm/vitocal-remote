@@ -5522,3 +5522,71 @@ nav.bottom-nav {
   font-size: 0.73rem;
   color: #e2e8f0;
 }
+
+/* v57: Custom Night Temperature Schedule (main Heating tab) */
+.home-night-subblock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.home-dhw-after-night {
+  border-top: 1px dashed rgba(148, 163, 184, 0.18);
+  padding-top: 10px;
+}
+.home-night-check-card.is-on {
+  border-color: rgba(129, 140, 248, 0.78);
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.24), rgba(67, 56, 202, 0.12));
+}
+.home-night-check-card.is-on .home-dhw-subbtn-hint {
+  color: #c7d2fe;
+}
+.home-night-checkbox {
+  accent-color: #818cf8;
+}
+.home-night-config-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 2px 2px;
+}
+.home-night-step-btn {
+  border-color: rgba(129, 140, 248, 0.45);
+}
+#homeNightTempVal {
+  color: #a5b4fc;
+}
+.home-night-hours-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-top: 4px;
+}
+.home-night-time-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #cbd5e1;
+  flex: 1 1 120px;
+  min-width: 0;
+}
+.home-night-time-select {
+  flex: 1;
+  min-width: 82px;
+  min-height: 36px;
+  padding: 4px 8px;
+  border-radius: 9px;
+  border: 1px solid rgba(129, 140, 248, 0.45);
+  background: rgba(15, 23, 42, 0.92);
+  color: #e0e7ff;
+  font-size: 0.88rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.home-night-info-hint {
+  font-size: 0.7rem;
+  color: #94a3b8;
+  line-height: 1.35;
+}

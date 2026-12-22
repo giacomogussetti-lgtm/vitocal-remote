@@ -44,23 +44,25 @@
    - Mai committare `.env`, token, `data/netatmo_token.json` o `data/vicare_token.json`.
    - Prima di ogni tuning strategico eseguire `git pull --rebase origin main` + `python scripts/audit_strategy.py --hours 168`.
    - Mai abilitare `L1` di giorno con PdC all'86% (`4.0 + 3.0 > 6.5 kW` Gewiss). Antilegionella solo notturna (`03:00`, cutoff `05:40`).
-   - Validare sempre JS (`python scripts/check_web_js.py`) e test (`python scripts/test_autopilot_weather.py` — 76/76 PASS) dopo ogni modifica.
+   - Validare sempre JS (`python scripts/check_web_js.py`) e test (`python scripts/test_autopilot_weather.py` — 78/78 PASS) dopo ogni modifica.
 
 ---
 
-## 4. ARCHITETTURA ATTIVA (`v56` — `22/12/2026`)
+## 4. ARCHITETTURA ATTIVA (`v57` — `23/12/2026`)
 - **Cloud Logging, Rotazione & Auto-Pulizia Git (`scripts/cloud_logger.py`, `.github/workflows/git_maintenance.yml`)**: campionamento 5 min via `cron-job.org` → GitHub Actions `telemetry_logger.yml`. Registra `target_indoor_temp_c` su ogni campione. Buffer hot `cloud_telemetry.jsonl`: **`MAX_HOT_SAMPLES = 15000`** (~52 gg, `< 2 MB` gzip su 4G smartphone), rotazione a `15600` in `data/archive/telemetry_YYYY-MM.jsonl.gz`. Controllo settimanale `git_maintenance.yml` (domenica `03:17 UTC`): se `.git ≥ 550 MB`, compatta la storia con `--force-with-lease` preservando 100% file e archivi. La saponetta 4G in casa fa solo upload Viessmann+BTicino (`< 100 MB/mese`).
 - **Autopilota (`scripts/autopilot.py`)**:
   - `away_antifrost`: finestra COP `11:00–17:00`, `Target LWT 24.5–26.5 °C`, `T_min 7.5 / T_max 8.8 / Emerg 6.8 °C`, scarico puffer `35m` (`≤ 13.8 °C`), `Clean-End Guard` (`T_suc ≤ -5.5 °C`).
   - `comfort_home` (`10.0–25.0 °C`, stepper PWA `10.0–24.0 °C`):
     - **Legge continua calibrata (`v55`)**: `LWT_eq = T_tgt_eff + 0.76*max(0, T_tgt_eff-OAT) - 0.45 + trim_k` (migrazione one-shot `trim_k - 2`), **floor rigido `≥ 24.8 °C`** dentro `_solve_shift`.
     - **Rampa `eco` (default) vs `fast` + Arrivo Programmato (`SCHEDULED_WAIT`)**: `eco` limita `PREHEAT_NORMAL` a `~36.0–37.2 °C` in `-2..+6 °C` (garantendo sempre `≥ +3.5 K` sopra `LWT_eq`), `fast` spinge fino a `39.5 °C` (auto-reset a `eco` a `target - 0.5 °C`); `SCHEDULED_WAIT` attende (in `standby` o `comfort_pre_arrival_hold_c`) e avvia la rampa al momento ottimale stimato con meteo + Silent cap (`h_tot=0.265, k_rad=0.35, C_eff=25..30, COP(LWT, OAT, frost)`).
-    - **Bypass `Eco Notte` (`22:30–06:30`)**: sospeso automaticamente durante risalita attiva (`T_in < base_t - 0.4`) e per target `≤ 15.5 °C` con `OAT > +0.5 °C`.
+    - **Bypass `Eco Notte` (`22:30–06:30`)**: sospeso automaticamente durante risalita attiva (`T_in < base_t - 0.4`), per target `≤ 15.5 °C` con `OAT > +0.5 °C`, e quando è attiva la fascia notturna personalizzabile (`v57`).
+    - **Fascia Notturna Personalizzabile `NIGHT_SETBACK_PAUSE` (`v57`)**: opt-in in tab principale (`🌙 Temperatura Notturna`, default `23:00–08:00`, `17.0 °C`), spegne davvero la PdC (`standby`/`dhw` + scarico puffer `20m/+8.5K` + Grundfos OFF) finché `T_in` scende al target notte; usa **latch** per non falsare il bypass raffreddandosi e **guardia risalita a freddo** (`SCHEDULED_WAIT`, `arrival_active_ramp`, `fast`, `PREHEAT_NORMAL`, o `T_in < base_t - 0.8` non latched) per sospendersi automaticamente durante gli *heating up* spinti.
     - **Pausa Notturna Basso Carico (`LOW_LOAD_PAUSE`)**: per `10.0–15.5 °C` in `01:30–10:00` con `OAT > +0.5 °C`, evita marcia al minimo e ripartenze fredde mattutine (rientro auto se `T_in ≤ tgt - 0.8` o `OAT ≤ -0.5`).
     - **Step-down rapido `-2 K`** uscendo da `PREHEAT_NORMAL → APPROACH` (`app_cd = 15m`), `Pre-carica Diurna` (`12:30–16:30`, `+0.3 °C`), `ACS Pre-Sera` (`15:00–16:30`, `+2 °C` ≤ `50 °C`), `Pausa Solare` predittiva (`+0.5 °C`, stop GF coda `20m`/`+8.5K`).
 - **Diagnostica & Audit (`web/js/synoptic.js`, `scripts/audit_strategy.py`)**: damping rapido `7209` su **3 campioni (`0.75/0.25`)**, fallback `M1` aggiornato (`-0.15 + 4.42*`, `eta 0.36/0.355/0.35`), finestra `7209` estesa a **240 min (`< 14400 s`)**, fetch live da GitHub anche per `autopilot_config/state` e `weather_forecast`.
-- **PWA SCADA (`web/`, SW `vitocal-remote-v56`)**:
+- **PWA SCADA (`web/`, SW `vitocal-remote-v57`)**:
   - Bolletta Hera reale (`0.27973 €/kWh` + `37.17 €/mese` fissi) in Home, Energia e Analisi.
   - Puffer **`150 L`** ovunque; canale grafici `Setpoint Casa Richiesto` (`_target_indoor_temp_c`); rilevamento Defrost (`T_suc ≥ 18 °C`) & Recupero Olio 2-poll (6–10m); boot splash con pillole rotanti.
   - **UX `v55` parent-proof**: trigger compatto `📖 Quanti gradi impostare?` con tabellina break-even (`19.5–21 / 18 / 15 / 12 / Away ~8 °C`), strip ETA/costo live (`#homeComfortEtaStrip`), selettore 3 pillole `🌿 Ottimizzato / ⚡ Rapido / 🗓️ Scegli arrivo` visibile solo in risalita (`gap ≥ 1.5 °C`) o pianificazione attiva (riusa `#comfortArrivalInput` nella modale di accensione).
   - **Accessibilità & Modali `v56`**: `has-scroll-body` + `.modal-scroll-body` (`100dvh`, scroll reset e `body.modal-open` lock) con header/footer fissi e pillola `✕ Chiudi` rossa ben visibile su `#helpInfoModal`, `#comfortActivateModal` e `#settingsModal`; rimosso `user-scalable=no`; wrapping/clamp fluidi su header, bottom nav, stepper, pillole rampa e `.help-table-scroll` per caratteri giganti iOS.
+  - **Temperatura Notturna `v57`**: toggle indaco `🌙 Temperatura Notturna` in `#homeComfortActivePanel` con stepper (`10.0–23.0 °C`), selettori `Dalle/Alle` (`00:00–23:30`, default `23:00–08:00`), help `home_comfort_night`, badge fase `NIGHT_SETBACK_PAUSE`, target effettivo notturno in `cloud_logger.py` (`target_indoor_temp_c`).

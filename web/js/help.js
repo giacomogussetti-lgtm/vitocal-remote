@@ -29,6 +29,12 @@ const HELP_CATALOG = {
     impact: "Una volta che il puffer è sceso a BUF ≤ T_casa + 5.0 °C, spegne anche il circolatore Grundfos per conservare il calore residuo nel puffer ed evitare perdite verso il box freddo. Quando la casa rientra (T_casa ≤ target + 0.2 °C dopo almeno 45 min, o prima se il puffer si è raffreddato sotto LWT_eq − 5.5 K), riapre la Grundfos 1 ciclo prima e riavvia la PdC con mandata dolce anti-defrost.",
     tip: "Preserva l'inerzia termica evitando lo svuotamento completo del puffer e i picchi serali all'88% di modulazione."
   },
+  home_comfort_night: {
+    title: "🌙 Temperatura Notturna Personalizzabile",
+    what: "Imposta una seconda temperatura più fresca per la notte (es. 17,0 °C dalle 23:00 alle 08:00). Finché la casa è sopra questa soglia, la pompa di calore si spegne davvero (pausa reale + scarico puffer e poi stop Grundfos) così il pavimento si rinfresca e si evitano sbrinamenti notturni.",
+    impact: "Con il fresco notturno dormite meglio e la PdC non consuma al buio in fascia umida. Se fuori fa molto freddo e la casa scende fino alla temperatura notturna, riaccende automaticamente e dolcemente per non farvi svegliare al freddo.",
+    tip: "Se la casa è ancora fredda in risalita dopo un'assenza, la riduzione notturna si sospende da sola finché non arrivate a regime. Quando sei pronto, premi «✅ Conferma e Invia»."
+  },
   home_comfort_dhw: {
     title: "🚿 Acqua Calda (Docce & Sanitari)",
     what: "La spunta accende o spegne il bollitore dell'acqua calda mentre il riscaldamento della casa è attivo. Se è spenta, puoi comunque programmare l'ora di arrivo e farla partire da sola 2 ore prima.",
