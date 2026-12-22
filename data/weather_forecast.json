@@ -1853,16 +1853,16 @@
     }
   ],
   "calibration": {
-    "oat_samples_matched": 107,
-    "oat_bias_c": 0.72,
-    "oat_raw_mae_c": 0.75,
+    "oat_samples_matched": 108,
+    "oat_bias_c": 0.68,
+    "oat_raw_mae_c": 0.74,
     "oat_mae_c": 0.47,
-    "oat_max_abs_err_c": 1.58,
-    "frost_active_hours_matched": 89,
+    "oat_max_abs_err_c": 1.62,
+    "frost_active_hours_matched": 90,
     "frost_penalty_scale": 0.6,
     "tin_proj_samples_matched": 0,
     "tin_projection_mae_c": null,
-    "calibrated_utc": "2026-12-22T09:55:47.977152+00:00"
+    "calibrated_utc": "2026-12-22T10:01:25.332123+00:00"
   },
   "calibration_history": [
     {
@@ -3446,13 +3446,6 @@
   ],
   "recent_oat_checks": [
     {
-      "time_local": "2026-12-21T23:00",
-      "forecast_raw_c": 2.6,
-      "forecast_corr_c": 3.3,
-      "actual_oat_c": 3.4,
-      "err_corr_c": 0.1
-    },
-    {
       "time_local": "2026-12-22T00:00",
       "forecast_raw_c": 2.5,
       "forecast_corr_c": 3.2,
@@ -3528,6 +3521,13 @@
       "forecast_corr_c": 2.8,
       "actual_oat_c": 2.9,
       "err_corr_c": 0.1
+    },
+    {
+      "time_local": "2026-12-22T11:00",
+      "forecast_raw_c": 3.2,
+      "forecast_corr_c": 3.9,
+      "actual_oat_c": 3.4,
+      "err_corr_c": -0.5
     }
   ],
   "prediction_history": [
@@ -3966,21 +3966,6 @@
   ],
   "hourly_preview": [
     {
-      "time_local": "2026-12-22T10:00",
-      "hh": "10:00",
-      "day_tag": "Oggi",
-      "icon": "☁️",
-      "temp_c": 2.8,
-      "rh_pct": 77,
-      "cop_net": 4.42,
-      "frost_risk": "BASSO",
-      "precip_mm": 0.0,
-      "solar_wm2": 119.0,
-      "tin_proj_c": 17.1,
-      "tin_mode": "now",
-      "in_window": false
-    },
-    {
       "time_local": "2026-12-22T11:00",
       "hh": "11:00",
       "day_tag": "Oggi",
@@ -3991,8 +3976,8 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 210.0,
-      "tin_proj_c": 16.99,
-      "tin_mode": "cool",
+      "tin_proj_c": 17.2,
+      "tin_mode": "now",
       "in_window": true
     },
     {
@@ -4006,7 +3991,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 226.0,
-      "tin_proj_c": 16.89,
+      "tin_proj_c": 17.1,
       "tin_mode": "cool",
       "in_window": true
     },
@@ -4021,7 +4006,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 256.0,
-      "tin_proj_c": 16.79,
+      "tin_proj_c": 16.99,
       "tin_mode": "cool",
       "in_window": true
     },
@@ -4036,7 +4021,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 222.0,
-      "tin_proj_c": 16.69,
+      "tin_proj_c": 16.89,
       "tin_mode": "cool",
       "in_window": true
     },
@@ -4051,7 +4036,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 170.0,
-      "tin_proj_c": 16.59,
+      "tin_proj_c": 16.79,
       "tin_mode": "cool",
       "in_window": true
     },
@@ -4066,7 +4051,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 90.0,
-      "tin_proj_c": 16.49,
+      "tin_proj_c": 16.69,
       "tin_mode": "cool",
       "in_window": false
     },
@@ -4081,7 +4066,7 @@
       "frost_risk": "MEDIO",
       "precip_mm": 0.0,
       "solar_wm2": 11.0,
-      "tin_proj_c": 16.37,
+      "tin_proj_c": 16.57,
       "tin_mode": "cool",
       "in_window": false
     },
@@ -4096,7 +4081,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 0.0,
-      "tin_proj_c": 16.26,
+      "tin_proj_c": 16.45,
       "tin_mode": "cool",
       "in_window": false
     },
@@ -4111,7 +4096,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 0.0,
-      "tin_proj_c": 16.14,
+      "tin_proj_c": 16.34,
       "tin_mode": "cool",
       "in_window": false
     },
@@ -4126,7 +4111,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 0.0,
-      "tin_proj_c": 16.03,
+      "tin_proj_c": 16.22,
       "tin_mode": "cool",
       "in_window": false
     },
@@ -4141,7 +4126,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 0.0,
-      "tin_proj_c": 15.92,
+      "tin_proj_c": 16.11,
       "tin_mode": "cool",
       "in_window": false
     },
@@ -4156,7 +4141,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 0.0,
-      "tin_proj_c": 15.8,
+      "tin_proj_c": 15.99,
       "tin_mode": "cool",
       "in_window": false
     },
@@ -4171,7 +4156,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 0.0,
-      "tin_proj_c": 15.69,
+      "tin_proj_c": 15.88,
       "tin_mode": "cool",
       "in_window": false
     },
@@ -4186,7 +4171,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 0.0,
-      "tin_proj_c": 15.58,
+      "tin_proj_c": 15.76,
       "tin_mode": "cool",
       "in_window": false
     },
@@ -4201,7 +4186,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 0.0,
-      "tin_proj_c": 15.47,
+      "tin_proj_c": 15.65,
       "tin_mode": "cool",
       "in_window": false
     },
@@ -4216,7 +4201,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 0.0,
-      "tin_proj_c": 15.35,
+      "tin_proj_c": 15.54,
       "tin_mode": "cool",
       "in_window": false
     },
@@ -4231,7 +4216,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 0.0,
-      "tin_proj_c": 15.25,
+      "tin_proj_c": 15.43,
       "tin_mode": "cool",
       "in_window": false
     },
@@ -4246,7 +4231,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 0.0,
-      "tin_proj_c": 15.14,
+      "tin_proj_c": 15.32,
       "tin_mode": "cool",
       "in_window": false
     },
@@ -4261,7 +4246,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 0.0,
-      "tin_proj_c": 15.03,
+      "tin_proj_c": 15.21,
       "tin_mode": "cool",
       "in_window": false
     },
@@ -4276,7 +4261,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 0.0,
-      "tin_proj_c": 14.93,
+      "tin_proj_c": 15.1,
       "tin_mode": "cool",
       "in_window": false
     },
@@ -4291,7 +4276,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 0.0,
-      "tin_proj_c": 14.83,
+      "tin_proj_c": 15.0,
       "tin_mode": "cool",
       "in_window": false
     },
@@ -4306,7 +4291,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 0.0,
-      "tin_proj_c": 14.73,
+      "tin_proj_c": 14.9,
       "tin_mode": "cool",
       "in_window": false
     },
@@ -4321,7 +4306,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 38.0,
-      "tin_proj_c": 14.63,
+      "tin_proj_c": 14.8,
       "tin_mode": "cool",
       "in_window": false
     },
@@ -4336,7 +4321,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 148.0,
-      "tin_proj_c": 14.54,
+      "tin_proj_c": 14.71,
       "tin_mode": "cool",
       "in_window": false
     },
@@ -4351,7 +4336,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 236.0,
-      "tin_proj_c": 14.47,
+      "tin_proj_c": 14.64,
       "tin_mode": "cool",
       "in_window": true
     },
@@ -4366,7 +4351,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 274.0,
-      "tin_proj_c": 14.4,
+      "tin_proj_c": 14.57,
       "tin_mode": "cool",
       "in_window": true
     },
@@ -4381,7 +4366,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 262.0,
-      "tin_proj_c": 14.33,
+      "tin_proj_c": 14.49,
       "tin_mode": "cool",
       "in_window": true
     },
@@ -4396,7 +4381,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 213.0,
-      "tin_proj_c": 14.25,
+      "tin_proj_c": 14.42,
       "tin_mode": "cool",
       "in_window": true
     },
@@ -4411,25 +4396,40 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 145.0,
-      "tin_proj_c": 14.18,
+      "tin_proj_c": 14.34,
       "tin_mode": "cool",
       "in_window": true
+    },
+    {
+      "time_local": "2026-12-23T16:00",
+      "hh": "16:00",
+      "day_tag": "Dom",
+      "icon": "☁️",
+      "temp_c": 4.0,
+      "rh_pct": 68,
+      "cop_net": 4.7,
+      "frost_risk": "BASSO",
+      "precip_mm": 0.0,
+      "solar_wm2": 86.0,
+      "tin_proj_c": 14.26,
+      "tin_mode": "cool",
+      "in_window": false
     }
   ],
   "plan": {
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "22/12 10:55",
+    "evaluated_local": "22/12 11:01",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
     "was_postponed_now": false,
     "committed_window_start": "11:00",
     "committed_window_end": "16:00",
-    "in_window_now": false,
+    "in_window_now": true,
     "next_target_day": "today",
-    "remaining_window_min": 0,
+    "remaining_window_min": 299,
     "next_hour_cop_net": 4.69,
     "next_hour_label": "Oggi 11:00",
     "today_window": {
@@ -4471,10 +4471,10 @@
       "is_dynamic_shifted": false
     },
     "projection_to_tomorrow": {
-      "start_tin_c": 17.1,
-      "min_tin_c": 14.18,
-      "end_tin_c": 14.18,
-      "hours_simulated": 24.1,
+      "start_tin_c": 17.2,
+      "min_tin_c": 14.28,
+      "end_tin_c": 14.28,
+      "hours_simulated": 24.0,
       "target_local": "23/12 11:00",
       "first_below_tmin_local": null,
       "first_below_safe_local": null
@@ -4485,11 +4485,11 @@
     "prearm_reason": null,
     "defer_recommended": false,
     "defer_reason": null,
-    "decision_summary": "🕒 Fuori finestra (11:00–16:00): attesa ora migliore o emergenza ≤ 6.8°C",
+    "decision_summary": "☀️ In finestra COP attiva (11:00–16:00, restano 299m)",
     "decision_trace": [
       "Finestra Oggi: 11:00–16:00 (COP netto stimato 4.66, OAT +4.1°C, RH 82%, Brina BASSO, allineata a statica).",
       "Finestra Domani: 11:00–16:00 (COP netto 5.07, OAT +5.1°C, RH 54%, Brina BASSO).",
-      "Proiezione prudenziale sicurezza fino a domani 11:00 (24.1h, UA×1.15=0.220): 17.1°C → 14.2°C (min 14.2°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
+      "Proiezione prudenziale sicurezza fino a domani 11:00 (24.0h, UA×1.15=0.220): 17.2°C → 14.3°C (min 14.3°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
     ],
     "assumptions": {
       "ua_raw_c_24h_k": 0.191,
@@ -4501,11 +4501,11 @@
       "safe_floor_c": 7.2,
       "min_cycle_minutes": 120,
       "arbitrage_cop_delta": 0.25,
-      "oat_bias_c": 0.72,
-      "oat_raw_mae_c": 0.75,
+      "oat_bias_c": 0.68,
+      "oat_raw_mae_c": 0.74,
       "oat_mae_c": 0.47,
-      "oat_max_abs_err_c": 1.58,
-      "oat_samples_matched": 107,
+      "oat_max_abs_err_c": 1.62,
+      "oat_samples_matched": 108,
       "frost_penalty_scale": 0.6,
       "tin_projection_mae_c": null
     }
