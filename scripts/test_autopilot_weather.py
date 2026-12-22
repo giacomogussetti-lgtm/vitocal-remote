@@ -4219,7 +4219,7 @@ def test_72_v54_hera_bill_150l_low_setpoint_2poll_oil_and_boot_pills(cfg_file: P
     assert "PUFFER 150 L" in syn_src and "PUFFER 200 L" not in syn_src and "Puffer 150L" in ch_src
     assert "_target_indoor_temp_c" in ch_src and "Setpoint Casa Richiesto" in ch_src
     assert "Math.max(10.0, Math.min(24.0" in cmd_src
-    assert "CACHE_NAME = 'vitocal-remote-v55'" in sw_src and 'const APP_VERSION = "v55"' in app_src
+    assert "CACHE_NAME = 'vitocal-remote-v56'" in sw_src and 'const APP_VERSION = "v56"' in app_src
 
 
 def test_73_v55_slope_076_floor_248_eco_bypass_and_ramp_modes(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
@@ -4448,7 +4448,52 @@ def test_75_v55_commander_audit_synoptic_and_pwa_ux(cfg_file: Path, st_file: Pat
     assert "homeComfortEtaStrip" in html_src and "homeComfortRampBox" in html_src and "comfortModalRampBox" in html_src
     assert "Quanti gradi impostare?" in html_src and "help-temp-guide-table" in cmd_src
     assert "LOW_LOAD_PAUSE" in cmd_src and "SCHEDULED_WAIT" in cmd_src
-    assert "v55" in help_src and "vitocal-remote-v55" in sw_src and 'const APP_VERSION = "v55"' in app_src
+    assert "v55" in help_src and "vitocal-remote-v56" in sw_src and 'const APP_VERSION = "v56"' in app_src
+
+
+def test_76_v56_scrollable_modals_and_ios_accessibility_layout(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
+    css_src = (BASE_DIR / "web" / "css" / "styles.css").read_text(encoding="utf-8")
+    help_js = (BASE_DIR / "web" / "js" / "help.js").read_text(encoding="utf-8")
+    cmd_js = (BASE_DIR / "web" / "js" / "commands.js").read_text(encoding="utf-8")
+    app_js = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    sw_js = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
+
+    # 1) Viewport allows accessibility zoom
+    assert "user-scalable=no" not in html_src and "maximum-scale=1.0" not in html_src
+
+    # 2) Scrollable modal shell with fixed header/footer & clear Chiudi pill on help/comfort/settings
+    for modal_id, scroll_id in [
+        ("helpInfoModal", "helpModalScrollBody"),
+        ("comfortActivateModal", "comfortModalScrollBody"),
+        ("settingsModal", "settingsModalScrollBody"),
+    ]:
+        pos = html_src.find(f'id="{modal_id}"')
+        assert pos >= 0, f"Missing {modal_id}"
+        chunk = html_src[pos:pos + 900]
+        assert "has-scroll-body" in chunk and f'id="{scroll_id}"' in chunk and "modal-close-pill" in chunk, (
+            f"{modal_id} missing scrollable body or modal-close-pill"
+        )
+    assert "Chiudi guida" in html_src
+
+    # 3) Scroll reset & body scroll lock + table horizontal wrapper
+    assert "helpModalScrollBody" in help_js and "modal-open" in help_js
+    assert "comfortModalScrollBody" in cmd_js and "help-table-scroll" in cmd_js
+
+    # 4) CSS 100dvh, wrapping steppers/pills, no nowrap trap on ramp pills or phase text
+    assert "100dvh" in css_src and "body.modal-open" in css_src and ".modal-card.has-scroll-body" in css_src
+    assert "text-size-adjust: 100%" in css_src and ".help-table-scroll" in css_src
+    sr_pos = css_src.find(".home-stepper-row {")
+    assert sr_pos >= 0 and "flex-wrap: wrap;" in css_src[sr_pos:sr_pos + 160]
+    rp_pos = css_src.find(".home-ramp-pills {")
+    assert rp_pos >= 0 and "auto-fit" in css_src[rp_pos:rp_pos + 140]
+    rpill_pos = css_src.find(".home-ramp-pill {")
+    assert rpill_pos >= 0 and "white-space: normal;" in css_src[rpill_pos:rpill_pos + 280]
+    pt_pos = css_src.find(".home-phase-text {")
+    assert pt_pos >= 0 and "white-space: normal;" in css_src[pt_pos:pt_pos + 180]
+
+    # 5) Version sync v56
+    assert 'const APP_VERSION = "v56"' in app_js and "CACHE_NAME = 'vitocal-remote-v56'" in sw_js
 
 
 def main() -> int:
@@ -4531,6 +4576,7 @@ def main() -> int:
         ("73. Slope 0.76, Floor 24.8C, Eco Notte bypass, eco/fast & migrazione (v55)", test_73_v55_slope_076_floor_248_eco_bypass_and_ramp_modes),
         ("74. Pausa basso carico 01:30-10 & Arrivo programmato SCHEDULED_WAIT (v55)", test_74_v55_low_load_pause_and_scheduled_arrival),
         ("75. Commander, Audit 240m, Synoptic 3-sample/M1 & PWA UX (v55)", test_75_v55_commander_audit_synoptic_and_pwa_ux),
+        ("76. Modali scrollabili con Chiudi fisso & layout caratteri giganti iOS (v56)", test_76_v56_scrollable_modals_and_ios_accessibility_layout),
     ]
     for title, fn in cases:
         _run_case(title, fn)

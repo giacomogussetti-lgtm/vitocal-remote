@@ -2745,6 +2745,7 @@ function renderHomeWarmupIntoHelp(containerEl) {
   );
 
   let html = `<span class="help-modal-label">📊 Quanti gradi impostare? (Guida rapida)</span>
+    <div class="help-table-scroll">
     <table class="help-temp-guide-table">
       <thead><tr><th>Situazione</th><th>Consiglio</th><th>Perché</th></tr></thead>
       <tbody>
@@ -2755,6 +2756,7 @@ function renderHomeWarmupIntoHelp(containerEl) {
         <tr><td><strong>Assenza ≥ 10 gg</strong></td><td>Casa Vuota (~8 °C)</td><td>Solo ore miti (~60 €/mese meno)</td></tr>
       </tbody>
     </table>
+    </div>
     <div class="help-temp-guide-note">Stime calibrate su bolletta reale Hera (~0,28 €/kWh variabile) e mansarda senza cappotto (~265 W/K).</div>`;
 
   html += `<span class="help-modal-label" style="margin-top:10px;display:block;">⏱️ Stima tempo &amp; costo adesso</span>`;
@@ -2894,8 +2896,11 @@ function openComfortActivateModal() {
   const autoRadio = document.querySelector('input[name="comfortDhwChoice"][value="auto"]');
   if (autoRadio) autoRadio.checked = true;
   updateComfortModalDynamicUI();
+  const sb = document.getElementById("comfortModalScrollBody");
+  if (sb) sb.scrollTop = 0;
   modal.classList.add("open");
   modal.setAttribute("aria-hidden", "false");
+  document.body.classList.add("modal-open");
 }
 
 function closeComfortActivateModal() {
@@ -2903,6 +2908,9 @@ function closeComfortActivateModal() {
   if (!modal) return;
   modal.classList.remove("open");
   modal.setAttribute("aria-hidden", "true");
+  if (!document.querySelector(".modal-overlay.open")) {
+    document.body.classList.remove("modal-open");
+  }
 }
 
 function openDhwTimerModal() {

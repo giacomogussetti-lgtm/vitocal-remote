@@ -2,7 +2,7 @@
 <html lang="it">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#0c1322">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -10,13 +10,13 @@
   <title>Vitocal Remote - SCADA Mobile</title>
   
   <!-- PWA Manifest & Icons -->
-  <link rel="manifest" href="manifest.json?v=55">
-  <link rel="icon" type="image/png" sizes="192x192" href="icons/logo-app-192.png?v=55">
-  <link rel="apple-touch-icon" sizes="180x180" href="icons/logo-app-180.png?v=55">
-  <link rel="apple-touch-icon" sizes="192x192" href="icons/logo-app-192.png?v=55">
+  <link rel="manifest" href="manifest.json?v=56">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/logo-app-192.png?v=56">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/logo-app-180.png?v=56">
+  <link rel="apple-touch-icon" sizes="192x192" href="icons/logo-app-192.png?v=56">
 
   <!-- CSS Stylesheet -->
-  <link rel="stylesheet" href="css/styles.css?v=55">
+  <link rel="stylesheet" href="css/styles.css?v=56">
 
   <!-- Chart.js & Continuous Time Date Adapter (Offline First & PWA Ready) -->
   <script src="js/chart.min.js"></script>
@@ -29,7 +29,7 @@
     <div class="app-boot-aurora"></div>
     <div class="app-boot-overlay">
       <div class="app-boot-brand-row">
-        <img src="icons/logo-app-192.png?v=55" alt="Vitocal" class="app-boot-avatar">
+        <img src="icons/logo-app-192.png?v=56" alt="Vitocal" class="app-boot-avatar">
         <div>
           <div class="app-boot-title">VITOCAL REMOTE</div>
           <div class="app-boot-sub">Casa in Montagna · SCADA</div>
@@ -47,12 +47,12 @@
   <!-- Top Navigation Header -->
   <header>
     <div class="brand">
-      <img src="icons/logo-app-192.png?v=55" alt="Logo" class="brand-icon">
+      <img src="icons/logo-app-192.png?v=56" alt="Logo" class="brand-icon">
       <div>
         <div class="brand-title">VITOCAL REMOTE</div>
       </div>
       <span class="brand-badge">SCADA</span>
-      <span class="brand-version-pill" id="appVersionBadge" title="Versione app installata">v55</span>
+      <span class="brand-version-pill" id="appVersionBadge" title="Versione app installata">v56</span>
     </div>
 
     <div class="header-actions">
@@ -1481,87 +1481,91 @@
 
   <!-- Contextual Help Modal -->
   <div id="helpInfoModal" class="modal-overlay" aria-hidden="true">
-    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="helpModalTitle">
+    <div class="modal-card has-scroll-body" role="dialog" aria-modal="true" aria-labelledby="helpModalTitle">
       <div class="modal-header">
         <h4 id="helpModalTitle">ℹ️ Guida Parametro</h4>
-        <button type="button" class="modal-close-btn" id="btnCloseHelpModal" aria-label="Chiudi">✕</button>
+        <button type="button" class="modal-close-btn modal-close-pill" id="btnCloseHelpModal" aria-label="Chiudi">✕ Chiudi</button>
       </div>
-      <div id="helpModalLiveStrip" class="help-live-stats-strip" style="display: none;"></div>
-      <div class="help-modal-section">
-        <span class="help-modal-label">Cos'è</span>
-        <p id="helpModalWhat"></p>
+      <div class="modal-scroll-body" id="helpModalScrollBody">
+        <div id="helpModalLiveStrip" class="help-live-stats-strip" style="display: none;"></div>
+        <div class="help-modal-section">
+          <span class="help-modal-label">Cos'è</span>
+          <p id="helpModalWhat"></p>
+        </div>
+        <div class="help-modal-section">
+          <span class="help-modal-label">Effetto sull'impianto</span>
+          <p id="helpModalImpact"></p>
+        </div>
+        <div class="help-modal-section help-modal-tip">
+          <span class="help-modal-label">💡 Consiglio pratico</span>
+          <p id="helpModalTip"></p>
+        </div>
+        <div id="helpModalDynamicBox" class="help-modal-section help-modal-dynamic" style="display: none;"></div>
       </div>
-      <div class="help-modal-section">
-        <span class="help-modal-label">Effetto sull'impianto</span>
-        <p id="helpModalImpact"></p>
-      </div>
-      <div class="help-modal-section help-modal-tip">
-        <span class="help-modal-label">💡 Consiglio pratico</span>
-        <p id="helpModalTip"></p>
-      </div>
-      <div id="helpModalDynamicBox" class="help-modal-section help-modal-dynamic" style="display: none;"></div>
       <div class="modal-actions">
-        <button type="button" class="btn-action btn-primary" id="btnOkHelpModal">Ho capito</button>
+        <button type="button" class="btn-action btn-primary" id="btnOkHelpModal">✕ Chiudi guida</button>
       </div>
     </div>
   </div>
 
   <!-- Guided Heating Activation Modal (with automatic DHW arrival scheduler) -->
   <div id="comfortActivateModal" class="modal-overlay" aria-hidden="true">
-    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="comfortActTitle">
+    <div class="modal-card has-scroll-body" role="dialog" aria-modal="true" aria-labelledby="comfortActTitle">
       <div class="modal-header">
         <h4 id="comfortActTitle">🔥 Accendi Riscaldamento Casa</h4>
-        <button type="button" class="modal-close-btn" id="btnCloseComfortModal" aria-label="Chiudi">✕</button>
+        <button type="button" class="modal-close-btn modal-close-pill" id="btnCloseComfortModal" aria-label="Chiudi">✕ Chiudi</button>
       </div>
-      <p id="comfortActRoomRecap" class="modal-hint" style="color: #fdba74; font-weight: 700; margin-bottom: 10px;"></p>
-      <p class="modal-hint" style="color: var(--text-main); font-size: 0.84rem; font-weight: 700; margin-bottom: 8px;">
-        🚿 Vuoi scaldare già anche l'acqua calda (docce)?
-      </p>
+      <div class="modal-scroll-body" id="comfortModalScrollBody">
+        <p id="comfortActRoomRecap" class="modal-hint" style="color: #fdba74; font-weight: 700; margin-bottom: 10px;"></p>
+        <p class="modal-hint" style="color: var(--text-main); font-size: 0.84rem; font-weight: 700; margin-bottom: 8px;">
+          🚿 Vuoi scaldare già anche l'acqua calda (docce)?
+        </p>
 
-      <div class="comfort-dhw-choices">
-        <label class="comfort-choice-card is-selected" data-choice="auto">
-          <input type="radio" name="comfortDhwChoice" value="auto" checked>
-          <div class="comfort-choice-body">
-            <span class="comfort-choice-title">⏰ Accendila da sola prima dell'arrivo <span class="comfort-rec-badge">Consigliato</span></span>
-            <span class="comfort-choice-desc">Risparmi energia mentre la casa si scalda e trovi l'acqua pronta.</span>
-            <div class="comfort-arrival-box" id="comfortArrivalBox">
-              <label for="comfortArrivalInput">Quando arrivate in montagna?</label>
-              <input type="datetime-local" id="comfortArrivalInput" class="form-input">
-              <span id="comfortAutoCalcHint" class="comfort-auto-hint"></span>
+        <div class="comfort-dhw-choices">
+          <label class="comfort-choice-card is-selected" data-choice="auto">
+            <input type="radio" name="comfortDhwChoice" value="auto" checked>
+            <div class="comfort-choice-body">
+              <span class="comfort-choice-title">⏰ Accendila da sola prima dell'arrivo <span class="comfort-rec-badge">Consigliato</span></span>
+              <span class="comfort-choice-desc">Risparmi energia mentre la casa si scalda e trovi l'acqua pronta.</span>
+              <div class="comfort-arrival-box" id="comfortArrivalBox">
+                <label for="comfortArrivalInput">Quando arrivate in montagna?</label>
+                <input type="datetime-local" id="comfortArrivalInput" class="form-input">
+                <span id="comfortAutoCalcHint" class="comfort-auto-hint"></span>
+              </div>
             </div>
-          </div>
-        </label>
+          </label>
 
-        <label class="comfort-choice-card" data-choice="now">
-          <input type="radio" name="comfortDhwChoice" value="now">
-          <div class="comfort-choice-body">
-            <span class="comfort-choice-title">🚿 Sì, accendila subito (<span id="comfortChoiceDhwTemp">45</span> °C)</span>
-            <span class="comfort-choice-desc">Scalda subito anche il bollitore dell'acqua sanitaria.</span>
-          </div>
-        </label>
+          <label class="comfort-choice-card" data-choice="now">
+            <input type="radio" name="comfortDhwChoice" value="now">
+            <div class="comfort-choice-body">
+              <span class="comfort-choice-title">🚿 Sì, accendila subito (<span id="comfortChoiceDhwTemp">45</span> °C)</span>
+              <span class="comfort-choice-desc">Scalda subito anche il bollitore dell'acqua sanitaria.</span>
+            </div>
+          </label>
 
-        <label class="comfort-choice-card" data-choice="manual">
-          <input type="radio" name="comfortDhwChoice" value="manual">
-          <div class="comfort-choice-body">
-            <span class="comfort-choice-title">⏸️ No, la accenderò io a mano</span>
-            <span class="comfort-choice-desc">L'acqua calda resta spenta finché non spunti «Acqua Calda».</span>
-            <button type="button" class="btn-mini-tool" id="btnComfortDownloadIcs" style="margin-top: 6px; display: none;">📅 Salva promemoria in Calendario</button>
-          </div>
-        </label>
-      </div>
-
-      <div class="home-ramp-box is-modal" id="comfortModalRampBox" style="display: none; margin-bottom: 10px;">
-        <div class="home-ramp-label">Come vuoi scaldare casa?</div>
-        <div class="home-ramp-pills">
-          <button type="button" class="home-ramp-pill is-active" data-modal-ramp="eco">🌿 Ottimizzato</button>
-          <button type="button" class="home-ramp-pill" data-modal-ramp="fast">⚡ Rapido</button>
-          <button type="button" class="home-ramp-pill" data-modal-ramp="arrival">🗓️ Scegli arrivo</button>
+          <label class="comfort-choice-card" data-choice="manual">
+            <input type="radio" name="comfortDhwChoice" value="manual">
+            <div class="comfort-choice-body">
+              <span class="comfort-choice-title">⏸️ No, la accenderò io a mano</span>
+              <span class="comfort-choice-desc">L'acqua calda resta spenta finché non spunti «Acqua Calda».</span>
+              <button type="button" class="btn-mini-tool" id="btnComfortDownloadIcs" style="margin-top: 6px; display: none;">📅 Salva promemoria in Calendario</button>
+            </div>
+          </label>
         </div>
-        <div class="home-arrival-chips" id="comfortModalArrivalChips" style="display: none;"></div>
-        <div class="home-ramp-hint is-eco" id="comfortModalRampHint"></div>
-      </div>
 
-      <p id="comfortActRouteHint" class="modal-hint" style="margin-top: 10px; margin-bottom: 12px;"></p>
+        <div class="home-ramp-box is-modal" id="comfortModalRampBox" style="display: none; margin-bottom: 10px;">
+          <div class="home-ramp-label">Come vuoi scaldare casa?</div>
+          <div class="home-ramp-pills">
+            <button type="button" class="home-ramp-pill is-active" data-modal-ramp="eco">🌿 Ottimizzato</button>
+            <button type="button" class="home-ramp-pill" data-modal-ramp="fast">⚡ Rapido</button>
+            <button type="button" class="home-ramp-pill" data-modal-ramp="arrival">🗓️ Scegli arrivo</button>
+          </div>
+          <div class="home-arrival-chips" id="comfortModalArrivalChips" style="display: none;"></div>
+          <div class="home-ramp-hint is-eco" id="comfortModalRampHint"></div>
+        </div>
+
+        <p id="comfortActRouteHint" class="modal-hint" style="margin-top: 10px; margin-bottom: 0;"></p>
+      </div>
       <div class="modal-actions">
         <button type="button" class="btn-action btn-secondary" id="btnCancelComfortModal" style="margin-top: 0;">Annulla</button>
         <button type="button" class="btn-action btn-primary" id="btnConfirmComfortModal">✅ Conferma e Accendi</button>
@@ -1612,16 +1616,17 @@
 
   <!-- Settings, Sync & API Quota Modal -->
   <div id="settingsModal" class="modal-overlay" aria-hidden="true">
-    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div class="modal-card has-scroll-body" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
       <div class="modal-header">
         <h4 id="settingsModalTitle">⚙️ Sync, Token &amp; Quote API</h4>
-        <button type="button" class="modal-close-btn" id="btnCloseSettingsModal" aria-label="Chiudi">✕</button>
+        <button type="button" class="modal-close-btn modal-close-pill" id="btnCloseSettingsModal" aria-label="Chiudi">✕ Chiudi</button>
       </div>
+      <div class="modal-scroll-body" id="settingsModalScrollBody">
 
       <div class="cmd-subbox" style="margin-bottom: 10px;">
         <p style="margin: 0; font-size: 0.78rem;">Modalità attuale: <strong id="backendStatusBadge" style="color: #38bdf8;">Cloud GitHub (24/7)</strong></p>
         <div class="settings-version-row">
-          <span>Versione app: <strong id="settingsAppVersionBadge" style="color: #10b981;">v55</strong></span>
+          <span>Versione app: <strong id="settingsAppVersionBadge" style="color: #10b981;">v56</strong></span>
           <button type="button" class="btn-mini-tool" id="btnForcePwaReload">↻ Forza aggiornamento</button>
         </div>
       </div>
@@ -1694,6 +1699,7 @@
           <input type="password" id="settingToken" class="form-input" placeholder="ghp_xxxxxxxxxxxxxxxxx">
         </div>
         <button type="button" class="btn-action btn-secondary" id="btnSaveSettings" style="margin-top: 0;">💾 Salva Impostazioni</button>
+      </div>
       </div>
     </div>
   </div>
@@ -1787,12 +1793,12 @@
   <div id="toast"></div>
 
   <!-- Scripts -->
-  <script src="js/synoptic.js?v=55"></script>
-  <script src="js/charts.js?v=55"></script>
-  <script src="js/analytics.js?v=55"></script>
-  <script src="js/commands.js?v=55"></script>
-  <script src="js/help.js?v=55"></script>
-  <script src="js/invite.js?v=55"></script>
-  <script src="js/app.js?v=55"></script>
+  <script src="js/synoptic.js?v=56"></script>
+  <script src="js/charts.js?v=56"></script>
+  <script src="js/analytics.js?v=56"></script>
+  <script src="js/commands.js?v=56"></script>
+  <script src="js/help.js?v=56"></script>
+  <script src="js/invite.js?v=56"></script>
+  <script src="js/app.js?v=56"></script>
 </body>
 </html>

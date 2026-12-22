@@ -355,8 +355,11 @@ function showCustomHelpModal(entry) {
       dynEl.innerHTML = "";
     }
   }
+  const sb = document.getElementById("helpModalScrollBody");
+  if (sb) sb.scrollTop = 0;
   modal.classList.add("open");
   modal.setAttribute("aria-hidden", "false");
+  document.body.classList.add("modal-open");
 }
 
 function openHelpModal(helpKey) {
@@ -388,8 +391,11 @@ function openHelpModal(helpKey) {
     }
   }
 
+  const sb = document.getElementById("helpModalScrollBody");
+  if (sb) sb.scrollTop = 0;
   modal.classList.add("open");
   modal.setAttribute("aria-hidden", "false");
+  document.body.classList.add("modal-open");
 }
 
 function closeHelpModal() {
@@ -397,6 +403,9 @@ function closeHelpModal() {
   if (!modal) return;
   modal.classList.remove("open");
   modal.setAttribute("aria-hidden", "true");
+  if (!document.querySelector(".modal-overlay.open")) {
+    document.body.classList.remove("modal-open");
+  }
 }
 
 function initHelpSystem() {

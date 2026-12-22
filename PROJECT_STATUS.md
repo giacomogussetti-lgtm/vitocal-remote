@@ -1,6 +1,6 @@
-# PROJECT STATUS — VITOCAL REMOTE (`v55`)
+# PROJECT STATUS — VITOCAL REMOTE (`v56`)
 
-> **Ultimo aggiornamento:** `22/12/2026` | **Versione PWA/SW:** `vitocal-remote-v55` | **Test Suite:** `75/75 PASS` + `check_web_js.py 100%`
+> **Ultimo aggiornamento:** `22/12/2026` | **Versione PWA/SW:** `vitocal-remote-v56` | **Test Suite:** `76/76 PASS` + `check_web_js.py 100%`
 > **Storico dettagliato `v1–v53`:** archiviato in `docs/PROJECT_STATUS_ARCHIVE_v1_v53.md` per ridurre il consumo di token.
 
 ---
@@ -12,7 +12,13 @@
 
 ---
 
-## Rilascio Corrente: `v55` (`22/12/2026`)
+## Rilascio Corrente: `v56` (`22/12/2026`)
+- **Modali scrollabili con chiusura sempre visibile (`web/index.html`, `web/css/styles.css`, `web/js/help.js`, `web/js/commands.js`)**: `#helpInfoModal`, `#comfortActivateModal` e `#settingsModal` passano a layout flex `has-scroll-body` (`max-height: calc(100dvh - ...)`), header e footer fissi, `.modal-scroll-body` indipendente (reset `scrollTop = 0`, blocco scroll sotto con `body.modal-open`), pillola rossa **`✕ Chiudi`** ben visibile e footer **`✕ Chiudi guida`**.
+- **Accessibilità iPhone caratteri giganti**: rimosso `maximum-scale=1.0, user-scalable=no`, aggiunto `-webkit-text-size-adjust: 100%`, header/bottom-nav/badge/stepper/pillole rampa e card Energia resi fluidi con `flex-wrap`, `auto-fit`, `clamp(...)` e `.help-table-scroll` (zero overflow orizzontale su display stretti).
+
+---
+
+## Rilascio Precedente: `v55` (`22/12/2026`)
 1. **Audit 7 giorni (`15–22/12`, `170 h`, `2.045` campioni)**:
    - Totali: `198.82 kWhₑ` (`55.62 €` variabili), `670.5 kWhₜ` netti, `COP = 3.37`, `15` cicli (`536 min/avvio`), `55` defrost espliciti + `7` nascosti, `5` recuperi olio, `heatingRod = +0 s`.
    - Individuati 9 stacchi `7209` (`60–185m`, tutti a `15–16 °C` e 0 a `18 °C`), aggravati dal floor `_solve_shift` non rigido (`23.7–24.3 °C`); `audit_strategy.py` li nascondeva per filtro `< 3600 s`.
