@@ -1,6 +1,6 @@
-# PROJECT STATUS — VITOCAL REMOTE (`v65`)
+# PROJECT STATUS — VITOCAL REMOTE (`v67`)
 
-> **Ultimo aggiornamento:** `23/12/2026` | **Versione PWA/SW:** `vitocal-remote-v65` | **Test Suite:** `85/85 PASS` + `check_web_js.py 100%`
+> **Ultimo aggiornamento:** `23/12/2026` | **Versione PWA/SW:** `vitocal-remote-v67` | **Test Suite:** `86/86 PASS` + `check_web_js.py 100%`
 > **Storico dettagliato `v1–v53`:** archiviato in `docs/PROJECT_STATUS_ARCHIVE_v1_v53.md` per ridurre il consumo di token.
 
 ---
@@ -12,7 +12,20 @@
 
 ---
 
-## Rilascio Corrente: `v65` (`23/12/2026`)
+## Rilascio Corrente: `v67` (`23/12/2026`)
+- **"Donatina Meter" — 10 ritratti espressivi in base al setpoint & popup di conferma giudicanti**:
+  - Generati con Nano Banana 3 (`gemini-nano-banana-3`) partendo dalle foto reali locali (ora escluse da Git via `.gitignore`: `immagini per popup/`) **10 ritratti coerenti `320×320` WebP** (`web/icons/mood/mood-01-saint.webp` … `mood-10-inferno.webp`, **`170.8 KB` totali**) dalla beatitudine con aureola (`≤ 14.5 °C`) alla soglia felice (`18.0 °C`), side-eye (`18.5 °C`), occhiali abbassati (`19.0 °C`), nuvoletta (`19.5 °C`), fumo (`20.0–20.5 °C`) fino al **drago sputa-fiamme (`≥ 21.0 °C`)**.
+  - **Termostato Home (`#homeMamaStage`)**: sopra il dial di `#cardHomeComfort`, avatar reattivo con animazioni dedicate (`pop` / `warn` / `rage` / glow inferno), fumetto ironico cliccabile per cambiare battuta e badge fascia `#homeTempMoodBadge` preservato. Preload automatico di tutte le 10 immagini.
+  - **Popup di conferma giudicanti (`#cmdConfirmMamaBox`, `#comfortActMamaBox`)**: mostrano l'espressione e la battuta di Donatina (con frasi extra se stai *alzando* a `≥ 18.5 °C`) in `#commandConfirmModal` e `#comfortActivateModal`. Rimossa inoltre la card ridondante `Consumi & Rendimento` (`#homeEnergyQuickCard`) in fondo a `#tab-home` (già coperta dal tab `Energia`). Bump SW **`vitocal-remote-v67`** (tutti i 10 WebP in precache).
+
+---
+
+## Rilascio Precedente: `v66` (`23/12/2026`)
+- **Barra di conferma contestuale inline in `RISCALDAMENTO CASA`**: rimosso `#homeComfortDirtyBar.is-floating` dal fondo dello schermo e introdotti 3 slot `.home-dirty-slot` (`#homeComfortTempDirtySlot`, `#homeComfortNightDirtySlot`, `#homeComfortDhwDirtySlot`) così `↺ Annulla / ✅ Conferma e Invia` compaiono subito sotto il controllo appena modificato (termostato/rampa, riduzione notturna o acqua calda), con riepilogo compatto (`#homeComfortDirtySummary`) solo quando ci sono modifiche multiple. Stile unificato anche su `#homeSummerDirtyBar`. Bump SW **`vitocal-remote-v66`**.
+
+---
+
+## Rilascio Precedente: `v65` (`23/12/2026`)
 - Aggiornata etichetta badge fascia `17.0–18.5 °C` (`getHomeTempMood`) in **`🏡 Clima mite · Assenza 1–2 giorni (ideale SOLO per Donatina)`** + bump SW **`vitocal-remote-v65`**.
 
 ---

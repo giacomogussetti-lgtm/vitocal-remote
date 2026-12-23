@@ -3,7 +3,7 @@
  * Manages GitHub Sync, Direct API requests, PWA lifecycle, and UI navigation.
  */
 
-const APP_VERSION = "v65";
+const APP_VERSION = "v67";
 window.APP_VERSION = APP_VERSION;
 
 const BOOT_TIPS = [
@@ -352,34 +352,6 @@ function setSemiGauge(arcId, pct, strokeColor) {
   arc.style.strokeDashoffset = String((100 - clamped).toFixed(1));
   if (strokeColor) arc.style.stroke = strokeColor;
 }
-
-function updateHomeEnergyQuickCard() {
-  if (typeof computePeriodAnalytics !== "function") return;
-  const todayRes = computePeriodAnalytics(state.samples, "today");
-  const live = todayRes.livePower || { pElecKw: 0, liveCop: 0, isRunning: false, gfOn: false };
-
-  const elLive = document.getElementById("homeEnergyLiveKw");
-  const elToday = document.getElementById("homeEnergyTodayCost");
-  const elCop = document.getElementById("homeEnergyTodayCop");
-
-  if (elLive) {
-    if (!live.isRunning) {
-      elLive.textContent = live.gfOn ? "0.05 kW" : "0.0 kW";
-      elLive.style.color = "#34d399";
-    } else {
-      elLive.textContent = `${live.pElecKw.toFixed(2)} kW`;
-      elLive.style.color = live.pElecKw > 3.0 ? "#f87171" : "#facc15";
-    }
-  }
-  if (elToday) {
-    elToday.textContent = `${todayRes.estimatedCostEur.toFixed(2)} € (${todayRes.totalElecKwh.toFixed(1)} kWh · +1,22€ fissi/g)`;
-  }
-  if (elCop) {
-    const copVal = todayRes.realNetCop > 0 ? `${todayRes.realNetCop.toFixed(1)}×` : "--";
-    elCop.textContent = copVal;
-  }
-}
-window.updateHomeEnergyQuickCard = updateHomeEnergyQuickCard;
 
 function updateAnalyticsUI(hours) {
   if (typeof computePeriodAnalytics !== "function") return;
@@ -1076,9 +1048,8 @@ function updateUI() {
     lastUpdateSpan.textContent = `Ultimo: ${h}:${m}`;
   }
 
-  // 7. Update Energia / Analytics & Home Energy Quick Card
+  // 7. Update Energia / Analytics
   updateAnalyticsUI(state.analyticsHours || "today");
-  updateHomeEnergyQuickCard();
 
   // 8. Sync Bidirectional Commands Controls & Home Tab
   if (typeof syncCommandsFromTelemetry === "function") {

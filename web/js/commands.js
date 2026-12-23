@@ -924,6 +924,39 @@ function requestCommandConfirm(command, params, summaryText, dirtyKey) {
       : "☁️ Canale: GitHub Actions (apply_command.yml, esecuzione ~25–35 s).";
   }
 
+  // Show Donatina judging banner for heating target changes & away antifrost
+  const mamaConfirmBox = document.getElementById("cmdConfirmMamaBox");
+  if (mamaConfirmBox) {
+    const hasTemp = params && params.comfort_target_temp_c != null;
+    const isAwayCmd = command === "autopilot_activate_away";
+    if (hasTemp || isAwayCmd) {
+      const nextT = isAwayCmd ? 10.0 : Number(params.comfort_target_temp_c);
+      const mood = getMamaTempMood(nextT);
+      const prevCfgT = (cmdState.lastAutopilotConfig && cmdState.lastAutopilotConfig.comfort_target_temp_c != null)
+        ? Number(cmdState.lastAutopilotConfig.comfort_target_temp_c)
+        : null;
+      const isRaising = !isAwayCmd && prevCfgT != null && nextT > prevCfgT + 0.05 && nextT >= 18.5;
+      let qText = mood.confirmQuotes[0];
+      if (isAwayCmd) {
+        qText = "«Casa vuota e minimo consumo? Bravi, finalmente qualcuno che usa la testa!»";
+      } else if (isRaising && mood.raiseQuotes && mood.raiseQuotes.length) {
+        qText = mood.raiseQuotes[Math.floor(Math.random() * mood.raiseQuotes.length)];
+      } else if (mood.confirmQuotes && mood.confirmQuotes.length) {
+        qText = mood.confirmQuotes[Math.floor(Math.random() * mood.confirmQuotes.length)];
+      }
+      const tagText = isAwayCmd
+        ? "😇 Donatina approva!"
+        : (nextT >= 21.0
+          ? "🔥 ALLARME BOLLETTA! Donatina ti fulmina"
+          : (nextT >= 19.5
+            ? "😤 Donatina ti sta giudicando male"
+            : (nextT >= 18.5 ? "🤨 Donatina controlla il contatore" : "💚 Donatina approva la scelta")));
+      applyConfirmMamaBanner("cmdConfirmMama", mood, qText, tagText, true);
+    } else {
+      mamaConfirmBox.style.display = "none";
+    }
+  }
+
   if (modal) {
     modal.classList.add("open");
     modal.setAttribute("aria-hidden", "false");
@@ -979,11 +1012,13 @@ function clearDirtyFlag(dirtyKey) {
   if (!dirtyKey) return;
   if (dirtyKey === "home_targets") {
     homeTabState.comfortEdited = false;
+    homeTabState.lastComfortEditAnchor = "thermostat";
     homeTabState.summerEdited = false;
     return;
   }
   if (dirtyKey === "home_comfort") {
     homeTabState.comfortEdited = false;
+    homeTabState.lastComfortEditAnchor = "thermostat";
     return;
   }
   if (dirtyKey === "home_summer") {
@@ -993,6 +1028,7 @@ function clearDirtyFlag(dirtyKey) {
   if (dirtyKey === "all") {
     cmdState.dirty = { mode: false, curve: false, temps: false, bticino: false };
     homeTabState.comfortEdited = false;
+    homeTabState.lastComfortEditAnchor = "thermostat";
     homeTabState.summerEdited = false;
   } else if (dirtyKey in cmdState.dirty) {
     cmdState.dirty[dirtyKey] = false;
@@ -2222,10 +2258,13 @@ const homeTabState = {
   modalRampMode: "eco",
   modalArrivalIso: null,
   comfortEdited: false,
+  lastComfortEditAnchor: "thermostat",
   summerEdited: false,
   seasonMode: "winter",
   collapsedManualOverride: null,
   resultTimer: null,
+  lastMamaTier: null,
+  mamaQuoteIdx: 0,
   initialized: false,
 };
 
@@ -2834,6 +2873,7 @@ function renderHomeWarmupIntoHelp(containerEl) {
       const maxNight = Math.max(10.0, Number((homeTabState.targetTempC - 0.5).toFixed(1)));
       if (homeTabState.nightSchedTempC > maxNight) homeTabState.nightSchedTempC = maxNight;
       homeTabState.comfortEdited = true;
+      homeTabState.lastComfortEditAnchor = "thermostat";
       closeTempGuideModal();
       renderHomeTab();
       showToast(`🌡️ Impostati ${picked.toFixed(1)} °C — premi «Conferma e Invia» per inviare.`);
@@ -2957,6 +2997,16 @@ function openComfortActivateModal() {
       ? "🔌 Invio diretto Wi-Fi (~3 sec)."
       : "☁️ Invio remoto alla PdC (~35 sec per la conferma).";
   }
+  const actMood = getMamaTempMood(tC);
+  const actTag = tC >= 21.0
+    ? "🔥 ALLARME BOLLETTA! Ci ripensi?"
+    : (tC >= 19.5
+      ? "😤 Donatina ti tiene d'occhio"
+      : (tC >= 18.5 ? "🤨 Occhio ai consumi…" : "💚 Donatina approva!"));
+  const actQuote = (actMood.confirmQuotes && actMood.confirmQuotes.length)
+    ? actMood.confirmQuotes[0]
+    : actMood.quotes[0];
+  applyConfirmMamaBanner("comfortActMama", actMood, actQuote, actTag, true);
   homeTabState.modalRampMode = homeTabState.rampMode || "eco";
   const defArr = homeTabState.arrivalTargetIso ? new Date(homeTabState.arrivalTargetIso) : getDefaultArrivalDate(null);
   if (arrInp && !isNaN(defArr.getTime())) arrInp.value = toLocalDatetimeInputValue(defArr);
@@ -3019,6 +3069,254 @@ function getHomeTempMood(t) {
   return { cls: "is-warm", text: "☀️ Caldo intenso" };
 }
 
+const MAMA_MOOD_TIERS = [
+  {
+    tier: 0,
+    key: "saint",
+    cls: "is-mood-saint",
+    img: "icons/mood/mood-01-saint.webp?v=67",
+    badge: "😇",
+    anim: "pop",
+    quotes: [
+      "«Sia lodato il risparmio energetico! Vi faccio il brodo caldo.»",
+      "«Miracolo! Il contatore gira al contrario, quasi quasi piango.»",
+      "«Una felpa pesante e via: così si diventa santi!»",
+    ],
+    confirmQuotes: [
+      "«Sììì! Manda subito, che questa la incornicio in salotto!»",
+      "«Che benedizione: la bolletta di Hera ringrazia commossa.»",
+    ],
+    raiseQuotes: [],
+  },
+  {
+    tier: 1,
+    key: "ecstatic",
+    cls: "is-mood-ecstatic",
+    img: "icons/mood/mood-02-ecstatic.webp?v=67",
+    badge: "🤩",
+    anim: "pop",
+    quotes: [
+      "«Bravissimi! Con il maglione di lana si sta da Dio!»",
+      "«Finalmente una soddisfazione in questa famiglia!»",
+      "«Perfetto! Con quello che risparmiamo vi offro la pizza.»",
+    ],
+    confirmQuotes: [
+      "«Approvo al 100%! Pollice in su e zero sensi di colpa.»",
+      "«Così mi piace: aria fresca, testa lucida e portafoglio salvo!»",
+    ],
+    raiseQuotes: [],
+  },
+  {
+    tier: 2,
+    key: "proud",
+    cls: "is-mood-proud",
+    img: "icons/mood/mood-03-proud.webp?v=67",
+    badge: "😉",
+    anim: "pop",
+    quotes: [
+      "«Mamma fiera! Un bel plaid sul divano e siamo a posto.»",
+      "«Occhiolino meritato: state diventando responsabili.»",
+      "«17 gradi e mezzo? Ottimo compromesso, non esagerate però!»",
+    ],
+    confirmQuotes: [
+      "«Conferma pure! Mi fate quasi venir voglia di fare i complimenti.»",
+      "«Bravi, questa temperatura è proprio da persone perbene.»",
+    ],
+    raiseQuotes: [],
+  },
+  {
+    tier: 3,
+    key: "happy",
+    cls: "is-mood-happy",
+    img: "icons/mood/mood-04-happy.webp?v=67",
+    badge: "😊",
+    anim: "pop",
+    quotes: [
+      "«18 gradi precisi? Così sì che si ragiona!»",
+      "«Perfetto, né troppo né poco: bravi ragazzi.»",
+      "«Soglia santa dei 18 °C: vietato salire oltre!»",
+    ],
+    confirmQuotes: [
+      "«18 gradi approvati col sorriso. Non osate toccarlo dopo!»",
+      "«Va benissimo così, confermate pure con la mia benedizione.»",
+    ],
+    raiseQuotes: [],
+  },
+  {
+    tier: 4,
+    key: "sideeye",
+    cls: "is-mood-sideeye",
+    img: "icons/mood/mood-05-sideeye.webp?v=67",
+    badge: "😏",
+    anim: "warn",
+    quotes: [
+      "«18 e mezzo… faccio finta di niente, ma vi sto guardando.»",
+      "«Mezzo grado in più? Avete proprio dimenticato dove stanno i maglioni?»",
+      "«Mmh… va bene stavolta, ma tengo gli occhi aperti.»",
+    ],
+    confirmQuotes: [
+      "«Sicuri che quel mezzo grado vi cambi la vita? Vi osservo…»",
+      "«Stavolta passa, ma il prossimo mezzo grado lo discutiamo.»",
+    ],
+    raiseQuotes: [
+      "«Eccoci, si comincia a salire! Quel mezzo grado lo pago io, vero?»",
+    ],
+  },
+  {
+    tier: 5,
+    key: "skeptic",
+    cls: "is-mood-skeptic",
+    img: "icons/mood/mood-06-skeptic.webp?v=67",
+    badge: "🤨",
+    anim: "warn",
+    quotes: [
+      "«Vi vedo eh… mettersi un golfino costa zero!»",
+      "«19 gradi in montagna? E la bolletta chi la paga, Babbo Natale?»",
+      "«Da sopra gli occhiali vi dico: ripensateci subito.»",
+    ],
+    confirmQuotes: [
+      "«Guardatemi bene negli occhi prima di premere Conferma…»",
+      "«Vi siete almeno messi le calze pesanti prima di osare 19 °C?»",
+    ],
+    raiseQuotes: [
+      "«Ah, lo alzate pure?! Fermi tutti: mettetevi una felpa prima!»",
+    ],
+  },
+  {
+    tier: 6,
+    key: "annoyed",
+    cls: "is-mood-annoyed",
+    img: "icons/mood/mood-07-annoyed.webp?v=67",
+    badge: "😒",
+    anim: "warn",
+    quotes: [
+      "«Ma cosa siete diventati, dei lucertoloni tropicali?»",
+      "«Ho già la nuvoletta sopra la testa al pensiero dei kWh.»",
+      "«19 e mezzo?! Qua si bruciano i risparmi della famiglia!»",
+    ],
+    confirmQuotes: [
+      "«Io mi dissocio ufficialmente. Poi non lamentatevi quando arriva la bolletta!»",
+      "«Pensateci bene: vi costa meno comprare un piumino nuovo.»",
+    ],
+    raiseQuotes: [
+      "«Pure più su di prima?! State testando la mia pazienza…»",
+    ],
+  },
+  {
+    tier: 7,
+    key: "angry",
+    cls: "is-mood-angry",
+    img: "icons/mood/mood-08-angry.webp?v=67",
+    badge: "😠",
+    anim: "rage",
+    quotes: [
+      "«VENTI GRADI?! Ma vogliamo girare in canottiera a dicembre?!»",
+      "«Adesso mi esce il fumo dalle orecchie: ABBASSATE SUBITO!»",
+      "«Io con 20 gradi spengo tutto e vi mando a spaccare legna!»",
+    ],
+    confirmQuotes: [
+      "«ULTIMO AVVISO: giù le mani da quel tasto o vi taglio la paghetta!»",
+      "«Stai davvero per mandarmi 20 °C?! Guardami bene, hai coraggio!»",
+    ],
+    raiseQuotes: [
+      "«NO! ALZARLO A 20 °C NO! Giuro che cambio la password del Wi-Fi!»",
+    ],
+  },
+  {
+    tier: 8,
+    key: "furious",
+    cls: "is-mood-furious",
+    img: "icons/mood/mood-09-furious.webp?v=67",
+    badge: "🤬",
+    anim: "rage",
+    quotes: [
+      "«OH MA SIETE IMPAZZITI?! Senti il fischio delle mie orecchie?!»",
+      "«20 e mezzo è una provocazione bella e buona! VERGOGNA!»",
+      "«Mi state facendo esplodere insieme al contatore Gewiss!»",
+    ],
+    confirmQuotes: [
+      "«PREMI ANNULLA! Non hai idea di cosa succederà stasera a cena!»",
+      "«Chiamate i pompieri perché sono ufficialmente andata in ebollizione!»",
+    ],
+    raiseQuotes: [
+      "«L'HAI ALZATO ANCORA?! Io adesso sradico il termostato dal muro!»",
+    ],
+  },
+  {
+    tier: 9,
+    key: "inferno",
+    cls: "is-mood-inferno",
+    img: "icons/mood/mood-10-inferno.webp?v=67",
+    badge: "🔥",
+    anim: "rage",
+    quotes: [
+      "«AAAARGH!! NON SERVE LA PDC, VI SCALDO IO A FIAMMATE!!»",
+      "«21 GRADI?! SIETE AI CARAIBI O IN MONTAGNA?! VI MALEDICO!»",
+      "«FUOCO E FIAMME! È SCATTATA LA MODALITÀ DRAGO DELLA BOLLETTA!»",
+    ],
+    confirmQuotes: [
+      "«COSA STAI FACENDO?! Se premi Conferma incenerisco il contatore e pure te!»",
+      "«SECONDA CASA AI TROPICI? Pensaci dieci volte prima di scatenare l'inferno!»",
+    ],
+    raiseQuotes: [
+      "«HAI OSATO ALZARE ANCORA?! CHE LE FIAMME TI AVVOLGANO (ma almeno spegni poi)!»",
+    ],
+  },
+];
+
+function getMamaTempMood(t) {
+  const v = Number(t);
+  if (isNaN(v)) return MAMA_MOOD_TIERS[3];
+  if (v <= 14.5) return MAMA_MOOD_TIERS[0];
+  if (v <= 16.5) return MAMA_MOOD_TIERS[1];
+  if (v <= 17.5) return MAMA_MOOD_TIERS[2];
+  if (v <= 18.0) return MAMA_MOOD_TIERS[3];
+  if (v <= 18.5) return MAMA_MOOD_TIERS[4];
+  if (v <= 19.0) return MAMA_MOOD_TIERS[5];
+  if (v <= 19.5) return MAMA_MOOD_TIERS[6];
+  if (v <= 20.0) return MAMA_MOOD_TIERS[7];
+  if (v <= 20.5) return MAMA_MOOD_TIERS[8];
+  return MAMA_MOOD_TIERS[9];
+}
+
+let mamaMoodPreloaded = false;
+function preloadMamaMoodAssets() {
+  if (mamaMoodPreloaded) return;
+  mamaMoodPreloaded = true;
+  MAMA_MOOD_TIERS.forEach(m => {
+    const img = new Image();
+    img.src = m.img;
+  });
+}
+
+function triggerMamaAvatarAnim(el, animName) {
+  if (!el) return;
+  el.classList.remove("is-anim-pop", "is-anim-warn", "is-anim-rage");
+  void el.offsetWidth;
+  if (animName) el.classList.add(`is-anim-${animName}`);
+}
+
+function applyConfirmMamaBanner(prefix, mood, quoteText, tagText, show) {
+  const box = document.getElementById(`${prefix}Box`);
+  const img = document.getElementById(`${prefix}Img`);
+  const tag = document.getElementById(`${prefix}Tag`);
+  const qEl = document.getElementById(`${prefix}Quote`);
+  if (!box) return;
+  if (!show || !mood) {
+    box.style.display = "none";
+    return;
+  }
+  box.style.display = "flex";
+  MAMA_MOOD_TIERS.forEach(m => box.classList.remove(m.cls));
+  box.classList.add(mood.cls);
+  if (img) {
+    if (img.getAttribute("src") !== mood.img) img.setAttribute("src", mood.img);
+    triggerMamaAvatarAnim(img, mood.anim);
+  }
+  if (tag) tag.textContent = tagText || "👀 Il giudizio di Donatina";
+  if (qEl) qEl.textContent = quoteText || "";
+}
+
 function openNightSchedModal() {
   const modal = document.getElementById("nightSchedModal");
   if (!modal) return;
@@ -3051,17 +3349,20 @@ function initHomeTabUI() {
       homeTabState.nightSchedTempC = maxNight;
     }
     homeTabState.comfortEdited = true;
+    homeTabState.lastComfortEditAnchor = "thermostat";
     renderHomeTab();
   };
   const stepNightTemp = (delta) => {
     const maxNight = Math.min(23.0, Math.max(10.0, Number((homeTabState.targetTempC - 0.5).toFixed(1))));
     homeTabState.nightSchedTempC = Math.max(10.0, Math.min(maxNight, Number((homeTabState.nightSchedTempC + delta).toFixed(1))));
     homeTabState.comfortEdited = true;
+    homeTabState.lastComfortEditAnchor = "night";
     renderHomeTab();
   };
   const stepDhw = (delta) => {
     homeTabState.dhwTempC = Math.max(40, Math.min(52, Math.round(homeTabState.dhwTempC + delta)));
     homeTabState.comfortEdited = true;
+    homeTabState.lastComfortEditAnchor = "dhw";
     renderHomeTab();
   };
   const stepSummerDhw = (delta) => {
@@ -3072,6 +3373,14 @@ function initHomeTabUI() {
 
   document.getElementById("btnHomeTempMinus")?.addEventListener("click", () => stepRoom(-0.5));
   document.getElementById("btnHomeTempPlus")?.addEventListener("click", () => stepRoom(0.5));
+  preloadMamaMoodAssets();
+  document.getElementById("homeMamaAvatarBtn")?.addEventListener("click", () => {
+    const mood = getMamaTempMood(homeTabState.targetTempC);
+    homeTabState.mamaQuoteIdx = (homeTabState.mamaQuoteIdx + 1) % mood.quotes.length;
+    const qEl = document.getElementById("homeMamaQuoteText");
+    if (qEl) qEl.textContent = mood.quotes[homeTabState.mamaQuoteIdx];
+    triggerMamaAvatarAnim(document.getElementById("homeMamaAvatarImg"), mood.anim);
+  });
   document.getElementById("btnHomeNightTempMinus")?.addEventListener("click", () => stepNightTemp(-0.5));
   document.getElementById("btnHomeNightTempPlus")?.addEventListener("click", () => stepNightTemp(0.5));
   document.getElementById("btnHomeDhwMinus")?.addEventListener("click", () => stepDhw(-1));
@@ -3129,6 +3438,7 @@ function initHomeTabUI() {
         homeTabState.nightSchedMode = "auto";
       }
       homeTabState.comfortEdited = true;
+      homeTabState.lastComfortEditAnchor = "night";
       renderHomeTab();
     });
   });
@@ -3140,6 +3450,7 @@ function initHomeTabUI() {
     }
     homeTabState.nightSchedStart = e.target.value;
     homeTabState.comfortEdited = true;
+    homeTabState.lastComfortEditAnchor = "night";
     renderHomeTab();
   });
   nightEndSel?.addEventListener("change", (e) => {
@@ -3150,12 +3461,14 @@ function initHomeTabUI() {
     }
     homeTabState.nightSchedEnd = e.target.value;
     homeTabState.comfortEdited = true;
+    homeTabState.lastComfortEditAnchor = "night";
     renderHomeTab();
   });
 
   document.getElementById("chkHomeComfortDhw")?.addEventListener("change", (e) => {
     homeTabState.dhwEnabled = Boolean(e.target.checked);
     homeTabState.comfortEdited = true;
+    homeTabState.lastComfortEditAnchor = "dhw";
     renderHomeTab();
   });
 
@@ -3189,11 +3502,6 @@ function initHomeTabUI() {
     }
   });
 
-  document.getElementById("homeEnergyQuickCard")?.addEventListener("click", () => {
-    const navBtn = document.querySelector('.nav-item[data-tab="tab-analytics"]');
-    if (navBtn) navBtn.click();
-  });
-
   document.getElementById("btnCloseHomeResult")?.addEventListener("click", () => {
     const b = document.getElementById("homeResultBanner");
     if (b) b.style.display = "none";
@@ -3201,6 +3509,7 @@ function initHomeTabUI() {
 
   document.getElementById("btnHomeCancelComfortTargets")?.addEventListener("click", () => {
     homeTabState.comfortEdited = false;
+    homeTabState.lastComfortEditAnchor = "thermostat";
     renderHomeTab();
     showToast("↺ Modifica annullata: ripristinati i valori della PdC");
   });
@@ -3240,6 +3549,7 @@ function initHomeTabUI() {
         homeTabState.arrivalTargetIso = null;
       }
       homeTabState.comfortEdited = true;
+      homeTabState.lastComfortEditAnchor = "thermostat";
       renderHomeTab();
     });
   });
@@ -3249,6 +3559,7 @@ function initHomeTabUI() {
       homeTabState.arrivalTargetIso = new Date(val).toISOString();
       homeTabState.rampMode = "arrival";
       homeTabState.comfortEdited = true;
+      homeTabState.lastComfortEditAnchor = "thermostat";
       renderHomeTab();
     }
   });
@@ -4212,6 +4523,34 @@ function renderHomeTab() {
     moodBadgeEl.textContent = mood.text;
   }
 
+  // Expressive Donatina Meter avatar + speech bubble
+  const mamaStageEl = document.getElementById("homeMamaStage");
+  if (mamaStageEl) {
+    const mm = getMamaTempMood(homeTabState.targetTempC);
+    const tierChanged = homeTabState.lastMamaTier !== null && homeTabState.lastMamaTier !== mm.tier;
+    if (tierChanged) {
+      homeTabState.mamaQuoteIdx = Math.floor(Math.random() * mm.quotes.length);
+    } else if (homeTabState.lastMamaTier === null) {
+      homeTabState.mamaQuoteIdx = 0;
+    }
+    homeTabState.lastMamaTier = mm.tier;
+    mamaStageEl.className = `home-mama-stage ${mm.cls}`;
+    const mamaImgEl = document.getElementById("homeMamaAvatarImg");
+    const mamaLvlEl = document.getElementById("homeMamaLevelBadge");
+    const mamaQuoteEl = document.getElementById("homeMamaQuoteText");
+    if (mamaImgEl && mamaImgEl.getAttribute("src") !== mm.img) {
+      mamaImgEl.setAttribute("src", mm.img);
+    }
+    if (mamaLvlEl) mamaLvlEl.textContent = mm.badge;
+    if (mamaQuoteEl) {
+      const qIdx = homeTabState.mamaQuoteIdx % mm.quotes.length;
+      mamaQuoteEl.textContent = mm.quotes[qIdx];
+    }
+    if (tierChanged) {
+      triggerMamaAvatarAnim(mamaImgEl, mm.anim);
+    }
+  }
+
   if (pillComfort) pillComfort.textContent = isComfort ? "● ATTIVO" : "SPENTO";
   if (pillAway) pillAway.textContent = isAway ? "● ATTIVO" : "SPENTO";
   if (pillSummer) pillSummer.textContent = isSummer ? "● ATTIVO" : "SPENTO";
@@ -4640,6 +4979,7 @@ window.computeNextAutoLegionellaNotice = computeNextAutoLegionellaNotice;
               homeTabState.arrivalTargetIso = btn.dataset.arrivalIso;
               homeTabState.rampMode = "arrival";
               homeTabState.comfortEdited = true;
+              homeTabState.lastComfortEditAnchor = "thermostat";
               renderHomeTab();
             });
           });
@@ -4685,6 +5025,12 @@ window.computeNextAutoLegionellaNotice = computeNextAutoLegionellaNotice;
   const dToggleDirtyTag = document.getElementById("homeComfortDhwToggleDirtyTag");
   const dDirtyTag = document.getElementById("homeComfortDhwDirtyTag");
   const comfortDirtyBar = document.getElementById("homeComfortDirtyBar");
+  const comfortDirtySummary = document.getElementById("homeComfortDirtySummary");
+  const dirtySlots = {
+    thermostat: document.getElementById("homeComfortTempDirtySlot"),
+    night: document.getElementById("homeComfortNightDirtySlot"),
+    dhw: document.getElementById("homeComfortDhwDirtySlot"),
+  };
   if (tDirtyTag) tDirtyTag.style.display = roomTempDirty ? "inline-flex" : "none";
   if (nDirtyTag) nDirtyTag.style.display = nightDirty ? "inline-flex" : "none";
   if (dToggleDirtyTag) dToggleDirtyTag.style.display = dhwToggleDirty ? "inline-flex" : "none";
@@ -4692,6 +5038,54 @@ window.computeNextAutoLegionellaNotice = computeNextAutoLegionellaNotice;
   if (tValEl) tValEl.classList.toggle("is-dirty", roomTempDirty);
   if (nValEl) nValEl.classList.toggle("is-dirty", nightDirty);
   if (dValEl) dValEl.classList.toggle("is-dirty", dhwTempDirty);
+  const tempOrRampDirty = roomTempDirty || rampDirty;
+  const nightSectionDirty = nightDirty;
+  const dhwSectionDirty = dhwToggleDirty || dhwTempDirty;
+  const sectionDirtyMap = {
+    thermostat: tempOrRampDirty,
+    night: nightSectionDirty,
+    dhw: dhwSectionDirty,
+  };
+  let anchorKey = homeTabState.lastComfortEditAnchor;
+  if (!sectionDirtyMap[anchorKey]) {
+    anchorKey = tempOrRampDirty ? "thermostat" : (dhwSectionDirty ? "dhw" : "night");
+  }
+  const targetSlot = dirtySlots[anchorKey] || dirtySlots.thermostat;
+  if (comfortDirtyBar && targetSlot && comfortDirty && comfortDirtyBar.parentElement !== targetSlot) {
+    targetSlot.appendChild(comfortDirtyBar);
+  }
+  Object.keys(dirtySlots).forEach(key => {
+    const slot = dirtySlots[key];
+    if (slot) slot.style.display = (comfortDirty && key === anchorKey) ? "block" : "none";
+  });
+  if (comfortDirtySummary) {
+    const dirtyParts = [];
+    if (tempOrRampDirty) {
+      if (roomTempDirty) {
+        dirtyParts.push(`Casa ${homeTabState.targetTempC.toFixed(1)} °C`);
+      } else {
+        const rampLbl = homeTabState.rampMode === "arrival"
+          ? "Arrivo programmato"
+          : (homeTabState.rampMode === "fast" ? "Rampa rapida" : "Rampa ottimizzata");
+        dirtyParts.push(`Casa ${homeTabState.targetTempC.toFixed(1)} °C (${rampLbl})`);
+      }
+    }
+    if (nightSectionDirty) {
+      const nightTxt = !homeTabState.nightSchedEnabled
+        ? "come giorno"
+        : (nightModeEff === "auto" ? "Automatica" : `${homeTabState.nightSchedTempC.toFixed(1)} °C`);
+      dirtyParts.push(`Notte ${nightTxt}`);
+    }
+    if (dhwSectionDirty) {
+      dirtyParts.push(`Acqua calda ${homeTabState.dhwEnabled ? `${homeTabState.dhwTempC} °C` : "spenta"}`);
+    }
+    if (comfortDirty && dirtyParts.length > 1) {
+      comfortDirtySummary.style.display = "block";
+      comfortDirtySummary.textContent = `Modifiche pronte: ${dirtyParts.join(" · ")}`;
+    } else {
+      comfortDirtySummary.style.display = "none";
+    }
+  }
   if (comfortDirtyBar) comfortDirtyBar.style.display = comfortDirty ? "grid" : "none";
   const btnApplyNightModal = document.getElementById("btnApplyNightModal");
   const btnCancelNightModal = document.getElementById("btnCancelNightModal");

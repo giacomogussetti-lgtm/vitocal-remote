@@ -29,3 +29,6 @@ data/dumps/
 # Temporary export folders
 github_ready/
 
+# Raw local family reference photos (never commit)
+immagini per popup/
+

@@ -4842,70 +4842,6 @@ nav.bottom-nav {
   text-overflow: ellipsis;
 }
 
-/* === v45: HOME ENERGY QUICK SHORTCUT CARD === */
-.home-energy-quick-card {
-  width: 100%;
-  margin-top: 12px;
-  padding: 11px 13px;
-  border-radius: 14px;
-  border: 1px solid rgba(56, 189, 248, 0.3);
-  background: linear-gradient(135deg, rgba(15, 23, 42, 0.92), rgba(30, 41, 59, 0.82));
-  color: #f8fafc;
-  text-align: left;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  transition: transform 0.12s ease, border-color 0.2s ease;
-}
-.home-energy-quick-card:active {
-  transform: scale(0.988);
-  border-color: rgba(56, 189, 248, 0.6);
-}
-.home-energy-quick-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 0.8rem;
-  font-weight: 800;
-  color: #e2e8f0;
-}
-.home-energy-quick-link {
-  font-size: 0.72rem;
-  font-weight: 700;
-  color: #38bdf8;
-}
-.home-energy-quick-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
-  gap: 8px;
-}
-.home-energy-quick-item {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 6px 8px;
-  border-radius: 9px;
-  background: rgba(15, 23, 42, 0.65);
-  border: 1px solid rgba(51, 65, 85, 0.7);
-  min-width: 0;
-}
-.home-energy-q-lbl {
-  font-size: 0.65rem;
-  color: #94a3b8;
-  font-weight: 700;
-}
-.home-energy-q-val {
-  font-size: 0.84rem;
-  font-weight: 800;
-  color: #facc15;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.home-energy-q-val.is-cop {
-  color: #34d399;
-}
-
 /* === v45: DECLUTTERED CHARTS HEADER & COMPACT OFF PILL === */
 .chart-options-drawer {
   display: none;
@@ -5952,19 +5888,46 @@ nav.bottom-nav {
   box-shadow: none;
 }
 
-/* Sticky floating confirm bar above bottom navigation */
-.home-dirty-bar.is-floating {
-  position: sticky;
-  bottom: calc(var(--nav-height) + var(--safe-bottom) + 8px);
-  z-index: 60;
-  margin-top: 10px;
-  padding: 10px;
-  border-radius: 16px;
-  background: rgba(12, 19, 34, 0.94);
-  border: 1.5px solid rgba(251, 191, 36, 0.62);
-  box-shadow: 0 12px 30px rgba(2, 6, 23, 0.65);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+/* Contextual inline confirm tray inside the edited Home section */
+.home-dirty-slot {
+  width: 100%;
+}
+
+@keyframes homeDirtyFadeIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.home-dirty-bar.is-inline-contextual {
+  grid-template-columns: minmax(102px, 0.85fr) minmax(148px, 1.35fr);
+  margin-top: 4px;
+  padding: 9px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(245, 158, 11, 0.14), rgba(15, 23, 42, 0.88));
+  border: 1.5px solid rgba(251, 191, 36, 0.58);
+  box-shadow: 0 6px 18px rgba(245, 158, 11, 0.14), 0 4px 12px rgba(2, 6, 23, 0.35);
+  animation: homeDirtyFadeIn 0.18s ease-out;
+}
+
+.home-dirty-bar.is-inline-contextual.is-summer-dirty {
+  background: linear-gradient(180deg, rgba(250, 204, 21, 0.14), rgba(15, 23, 42, 0.88));
+  border-color: rgba(250, 204, 21, 0.52);
+  box-shadow: 0 6px 18px rgba(234, 179, 8, 0.14), 0 4px 12px rgba(2, 6, 23, 0.35);
+}
+
+.home-dirty-summary {
+  grid-column: 1 / -1;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #fde68a;
+  line-height: 1.35;
+  padding: 0 2px 2px;
+}
+
+@media (max-width: 350px) {
+  .home-dirty-bar.is-inline-contextual {
+    grid-template-columns: 1fr 1fr;
+  }
 }
 
 /* =====================================================================
@@ -6041,4 +6004,302 @@ nav.bottom-nav {
 .home-warmup-daily-strip {
   scrollbar-width: thin;
   scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+}
+
+/* =====================================================================
+   PWA v67: Donatina Temperature Mood Stage & Confirm Judging Banner
+   ===================================================================== */
+.home-mama-stage {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 18px;
+  border: 1.5px solid rgba(52, 211, 153, 0.38);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(15, 23, 42, 0.88));
+  box-shadow: 0 8px 22px rgba(2, 6, 23, 0.34);
+  transition: background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease;
+}
+.home-mama-avatar-btn {
+  position: relative;
+  flex: 0 0 auto;
+  width: 84px;
+  height: 84px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  border-radius: 18px;
+}
+.home-mama-avatar-btn:active {
+  transform: scale(0.95);
+}
+.home-mama-avatar-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 18px;
+  border: 2px solid var(--mama-ring, rgba(52, 211, 153, 0.65));
+  box-shadow: 0 6px 16px var(--mama-glow, rgba(16, 185, 129, 0.26));
+  background: #0f172a;
+}
+.home-mama-level-badge {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.92rem;
+  background: #0f172a;
+  border: 1.5px solid var(--mama-ring, rgba(52, 211, 153, 0.7));
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+}
+.home-mama-right {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.home-mama-right .home-thermostat-top {
+  justify-content: flex-start;
+  gap: 6px;
+}
+.home-mama-right .home-temp-mood-pill {
+  font-size: 0.72rem;
+  padding: 4px 10px;
+  line-height: 1.25;
+}
+.home-mama-bubble {
+  position: relative;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(15, 23, 42, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.home-mama-bubble::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 14px;
+  width: 9px;
+  height: 9px;
+  background: rgba(15, 23, 42, 0.88);
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  transform: rotate(45deg);
+}
+.home-mama-bubble-author {
+  font-size: 0.64rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--mama-accent, #6ee7b7);
+}
+.home-mama-bubble-text {
+  font-size: 0.78rem;
+  line-height: 1.32;
+  color: #f1f5f9;
+  font-weight: 600;
+  font-style: italic;
+}
+
+/* 10 Escalating Mood Themes (Saint → Inferno) */
+.is-mood-saint {
+  --mama-ring: rgba(250, 204, 21, 0.78);
+  --mama-glow: rgba(250, 204, 21, 0.30);
+  --mama-accent: #fde047;
+  border-color: rgba(250, 204, 21, 0.55);
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.20), rgba(250, 204, 21, 0.14), rgba(15, 23, 42, 0.90));
+}
+.is-mood-ecstatic {
+  --mama-ring: rgba(52, 211, 153, 0.82);
+  --mama-glow: rgba(16, 185, 129, 0.32);
+  --mama-accent: #6ee7b7;
+  border-color: rgba(52, 211, 153, 0.55);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.22), rgba(20, 184, 166, 0.12), rgba(15, 23, 42, 0.90));
+}
+.is-mood-proud {
+  --mama-ring: rgba(45, 212, 191, 0.78);
+  --mama-glow: rgba(20, 184, 166, 0.28);
+  --mama-accent: #5eead4;
+  border-color: rgba(45, 212, 191, 0.48);
+  background: linear-gradient(135deg, rgba(20, 184, 166, 0.19), rgba(15, 23, 42, 0.90));
+}
+.is-mood-happy {
+  --mama-ring: rgba(52, 211, 153, 0.70);
+  --mama-glow: rgba(16, 185, 129, 0.24);
+  --mama-accent: #6ee7b7;
+  border-color: rgba(52, 211, 153, 0.42);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.15), rgba(15, 23, 42, 0.90));
+}
+.is-mood-sideeye {
+  --mama-ring: rgba(250, 204, 21, 0.70);
+  --mama-glow: rgba(234, 179, 8, 0.24);
+  --mama-accent: #fde047;
+  border-color: rgba(250, 204, 21, 0.46);
+  background: linear-gradient(135deg, rgba(234, 179, 8, 0.18), rgba(15, 23, 42, 0.90));
+}
+.is-mood-skeptic {
+  --mama-ring: rgba(251, 191, 36, 0.78);
+  --mama-glow: rgba(245, 158, 11, 0.28);
+  --mama-accent: #fcd34d;
+  border-color: rgba(245, 158, 11, 0.52);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.20), rgba(15, 23, 42, 0.90));
+}
+.is-mood-annoyed {
+  --mama-ring: rgba(251, 146, 60, 0.80);
+  --mama-glow: rgba(249, 115, 22, 0.30);
+  --mama-accent: #fdba74;
+  border-color: rgba(249, 115, 22, 0.55);
+  background: linear-gradient(135deg, rgba(249, 115, 22, 0.24), rgba(15, 23, 42, 0.90));
+}
+.is-mood-angry {
+  --mama-ring: rgba(248, 113, 113, 0.84);
+  --mama-glow: rgba(239, 68, 68, 0.34);
+  --mama-accent: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.62);
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.26), rgba(194, 65, 12, 0.18), rgba(15, 23, 42, 0.90));
+}
+.is-mood-furious {
+  --mama-ring: rgba(239, 68, 68, 0.94);
+  --mama-glow: rgba(220, 38, 38, 0.45);
+  --mama-accent: #fda4af;
+  border-color: rgba(239, 68, 68, 0.78);
+  background: linear-gradient(135deg, rgba(220, 38, 38, 0.34), rgba(234, 88, 12, 0.22), rgba(15, 23, 42, 0.92));
+}
+.is-mood-inferno {
+  --mama-ring: rgba(251, 146, 60, 1);
+  --mama-glow: rgba(239, 68, 68, 0.62);
+  --mama-accent: #fed7aa;
+  border-color: rgba(249, 115, 22, 0.92);
+  background: linear-gradient(135deg, rgba(220, 38, 38, 0.44), rgba(234, 88, 12, 0.30), rgba(15, 23, 42, 0.92));
+  animation: mamaInfernoGlow 1.6s ease-in-out infinite alternate;
+}
+
+/* Expressive transition animations */
+.is-anim-pop {
+  animation: mamaPop 0.36s cubic-bezier(0.2, 1.35, 0.4, 1);
+}
+.is-anim-warn {
+  animation: mamaWarn 0.42s ease-in-out;
+}
+.is-anim-rage {
+  animation: mamaRageShake 0.48s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+@keyframes mamaPop {
+  0% { transform: scale(0.88); }
+  55% { transform: scale(1.07); }
+  100% { transform: scale(1); }
+}
+@keyframes mamaWarn {
+  0% { transform: rotate(0deg) scale(0.95); }
+  30% { transform: rotate(-4deg) scale(1.03); }
+  65% { transform: rotate(3deg) scale(1.02); }
+  100% { transform: rotate(0deg) scale(1); }
+}
+@keyframes mamaRageShake {
+  0%, 100% { transform: translateX(0) scale(1); }
+  15% { transform: translateX(-4px) rotate(-2.5deg) scale(1.06); }
+  30% { transform: translateX(4px) rotate(2.5deg) scale(1.06); }
+  45% { transform: translateX(-3px) rotate(-1.5deg) scale(1.04); }
+  60% { transform: translateX(3px) rotate(1.5deg) scale(1.03); }
+  80% { transform: translateX(-1px) scale(1.01); }
+}
+@keyframes mamaInfernoGlow {
+  from { box-shadow: 0 0 14px rgba(239, 68, 68, 0.38), 0 8px 22px rgba(2, 6, 23, 0.42); }
+  to { box-shadow: 0 0 26px rgba(249, 115, 22, 0.65), 0 8px 26px rgba(185, 28, 28, 0.45); }
+}
+
+/* Judging Confirmation Banner inside modals */
+.confirm-mama-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 10px;
+  border-radius: 15px;
+  border: 1.5px solid var(--mama-ring, rgba(251, 191, 36, 0.55));
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.88), rgba(30, 41, 59, 0.82));
+  box-shadow: 0 6px 18px var(--mama-glow, rgba(0, 0, 0, 0.3));
+}
+.confirm-mama-box.is-mood-saint,
+.confirm-mama-box.is-mood-ecstatic,
+.confirm-mama-box.is-mood-proud,
+.confirm-mama-box.is-mood-happy,
+.confirm-mama-box.is-mood-sideeye,
+.confirm-mama-box.is-mood-skeptic,
+.confirm-mama-box.is-mood-annoyed,
+.confirm-mama-box.is-mood-angry,
+.confirm-mama-box.is-mood-furious,
+.confirm-mama-box.is-mood-inferno {
+  border-color: var(--mama-ring);
+}
+.confirm-mama-img {
+  flex: 0 0 auto;
+  width: 92px;
+  height: 92px;
+  object-fit: cover;
+  border-radius: 14px;
+  border: 2px solid var(--mama-ring, rgba(251, 191, 36, 0.72));
+  box-shadow: 0 4px 12px var(--mama-glow, rgba(0, 0, 0, 0.35));
+  background: #0f172a;
+}
+.confirm-mama-box.is-compact .confirm-mama-img {
+  width: 78px;
+  height: 78px;
+}
+.confirm-mama-body {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.confirm-mama-tag {
+  font-size: 0.71rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--mama-accent, #fcd34d);
+  line-height: 1.2;
+}
+.confirm-mama-quote {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.35;
+  font-weight: 700;
+  font-style: italic;
+  color: #f8fafc;
+}
+
+@media (max-width: 350px) {
+  .home-mama-stage {
+    gap: 9px;
+    padding: 8px 9px;
+  }
+  .home-mama-avatar-btn {
+    width: 72px;
+    height: 72px;
+  }
+  .home-mama-bubble-text {
+    font-size: 0.74rem;
+  }
+  .confirm-mama-img {
+    width: 76px;
+    height: 76px;
+  }
 }

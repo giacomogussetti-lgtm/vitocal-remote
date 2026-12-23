@@ -5223,7 +5223,7 @@ def test_83_v62_boomer_friendly_split_home_cards_and_night_modal(cfg_file: Path,
         'id="nightSchedModal"',
         'id="btnOpenNightModal"',
         'id="homeTempMoodBadge"',
-        'home-dirty-bar is-floating',
+        'home-dirty-bar is-inline-contextual',
         'RISCALDAMENTO CASA',
         'Stessa del giorno',
         'Automatica',
@@ -5244,7 +5244,7 @@ def test_83_v62_boomer_friendly_split_home_cards_and_night_modal(cfg_file: Path,
     # JS mood badge, modal handlers, decluttered ETA threshold (<= target - 1.2)
     assert "getHomeTempMood" in cmd_js and "openNightSchedModal" in cmd_js and "cfgTarget - 1.2" in cmd_js
     assert "Stessa del giorno" in help_js and "Automatica" in help_js
-    assert ".home-dirty-bar.is-floating" in css_src and ".home-nested-dhw-card" in css_src and ".home-thermostat-hero" in css_src
+    assert ".home-dirty-bar.is-inline-contextual" in css_src and ".home-nested-dhw-card" in css_src and ".home-thermostat-hero" in css_src
 
     # Version sync
     assert 'const APP_VERSION = "v' in app_js and "CACHE_NAME = 'vitocal-remote-v" in sw_js
@@ -5345,7 +5345,92 @@ def test_85_v64_nested_dhw_focused_temp_guide_eta_calibration_and_copy_audit(cfg
     for bad in ("Scegli io", "Comodo in casa", "Auto fresca", "sposta il cursore", "Venerdì in box", "Forza Ricarica App"):
         assert bad not in html_src and bad not in cmd_js and bad not in help_js and bad not in app_js, f"Obsolete phrase left: {bad}"
     assert 'ideale SOLO per Donatina' in cmd_js
-    assert 'const APP_VERSION = "v65"' in app_js and "CACHE_NAME = 'vitocal-remote-v65'" in sw_js
+    assert 'const APP_VERSION = "v' in app_js and "CACHE_NAME = 'vitocal-remote-v" in sw_js
+
+
+def test_86_v66_contextual_inline_confirm_bar(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
+    css_src = (BASE_DIR / "web" / "css" / "styles.css").read_text(encoding="utf-8")
+    cmd_js = (BASE_DIR / "web" / "js" / "commands.js").read_text(encoding="utf-8")
+    app_js = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    sw_js = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
+
+    # Floating bottom confirm bar completely removed
+    assert "home-dirty-bar is-floating" not in html_src
+    assert ".home-dirty-bar.is-floating" not in css_src
+
+    # All contextual slots & bar live inside #cardHomeComfort (before #cardHomeAway)
+    comfort_start = html_src.find('id="cardHomeComfort"')
+    away_start = html_src.find('id="cardHomeAway"')
+    tab_home_end = html_src.find('<!-- TAB 2: SINOTTICO')
+    assert 0 <= comfort_start < away_start < tab_home_end
+    comfort_slice = html_src[comfort_start:away_start]
+    for marker in (
+        'id="homeComfortTempDirtySlot"',
+        'id="homeComfortNightDirtySlot"',
+        'id="homeComfortDhwDirtySlot"',
+        'id="homeComfortDirtyBar"',
+        'id="homeComfortDirtySummary"',
+    ):
+        assert marker in comfort_slice, f"Missing {marker} inside #cardHomeComfort"
+    assert html_src.find('id="homeComfortDirtyBar"') < tab_home_end
+
+    # Contextual anchor logic & CSS styling present
+    assert "lastComfortEditAnchor" in cmd_js and "homeComfortDirtySummary" in cmd_js
+    assert ".home-dirty-bar.is-inline-contextual" in css_src and ".home-dirty-summary" in css_src
+
+    # Version sync (v66 or newer)
+    import re
+    assert re.search(r'const APP_VERSION = "v\d+"', app_js) and re.search(r"CACHE_NAME = 'vitocal-remote-v\d+'", sw_js)
+
+
+def test_87_v67_mama_mood_avatars_and_confirm_judging(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    """v67: 10 optimized mood WebP assets, home reaction stage, judging confirmation banners & privacy."""
+    web_root = BASE_DIR / "web"
+    html_src = (web_root / "index.html").read_text(encoding="utf-8")
+    css_src = (web_root / "css" / "styles.css").read_text(encoding="utf-8")
+    cmd_js = (web_root / "js" / "commands.js").read_text(encoding="utf-8")
+    app_js = (web_root / "js" / "app.js").read_text(encoding="utf-8")
+    sw_js = (web_root / "sw.js").read_text(encoding="utf-8")
+    gitignore_src = (BASE_DIR / ".gitignore").read_text(encoding="utf-8")
+
+    expected_assets = [
+        "mood-01-saint.webp",
+        "mood-02-ecstatic.webp",
+        "mood-03-proud.webp",
+        "mood-04-happy.webp",
+        "mood-05-sideeye.webp",
+        "mood-06-skeptic.webp",
+        "mood-07-annoyed.webp",
+        "mood-08-angry.webp",
+        "mood-09-furious.webp",
+        "mood-10-inferno.webp",
+    ]
+    total_bytes = 0
+    for name in expected_assets:
+        p = web_root / "icons" / "mood" / name
+        assert p.exists() and p.stat().st_size > 2000, f"Missing/tiny asset: {p}"
+        assert f"./icons/mood/{name}?v=67" in sw_js, f"Missing precache in sw.js: {name}"
+        assert f"icons/mood/{name}?v=67" in cmd_js, f"Missing reference in commands.js: {name}"
+        total_bytes += p.stat().st_size
+    assert total_bytes < 350 * 1024, f"Mood assets too heavy: {total_bytes} bytes"
+
+    for marker in (
+        'id="homeMamaStage"',
+        'id="homeMamaAvatarBtn"',
+        'id="homeMamaAvatarImg"',
+        'id="homeMamaQuoteText"',
+        'id="homeTempMoodBadge"',
+        'id="cmdConfirmMamaBox"',
+        'id="comfortActMamaBox"',
+    ):
+        assert marker in html_src, f"Missing {marker} in web/index.html"
+
+    assert "getMamaTempMood" in cmd_js and "preloadMamaMoodAssets" in cmd_js
+    assert ".home-mama-stage" in css_src and ".confirm-mama-box" in css_src and "@keyframes mamaRageShake" in css_src
+    assert "immagini per popup/" in gitignore_src
+    assert 'id="homeEnergyQuickCard"' not in html_src
+    assert 'const APP_VERSION = "v67"' in app_js and "CACHE_NAME = 'vitocal-remote-v67'" in sw_js
 
 
 def main() -> int:
@@ -5438,6 +5523,8 @@ def main() -> int:
         ("83. Home UX v62: schede separate, termostato giocoso & popup Notte", test_83_v62_boomer_friendly_split_home_cards_and_night_modal),
         ("84. Notte Auto gestisce 22:30-08:30 da sola e nasconde orari (v63)", test_84_v63_auto_night_manages_window_and_hides_time_pickers),
         ("85. DHW annidata, modale Guida Gradi, fix ETA brevi & copy IT (v64)", test_85_v64_nested_dhw_focused_temp_guide_eta_calibration_and_copy_audit),
+        ("86. Barra conferma contestuale inline nelle sezioni Casa (v66)", test_86_v66_contextual_inline_confirm_bar),
+        ("87. Avatar espressivi umore & popup giudicanti Donatina (v67)", test_87_v67_mama_mood_avatars_and_confirm_judging),
     ]
     for title, fn in cases:
         _run_case(title, fn)
