@@ -1,6 +1,6 @@
-# PROJECT STATUS — VITOCAL REMOTE (`v61`)
+# PROJECT STATUS — VITOCAL REMOTE (`v62`)
 
-> **Ultimo aggiornamento:** `23/12/2026` | **Versione PWA/SW:** `vitocal-remote-v61` | **Test Suite:** `82/82 PASS` + `check_web_js.py 100%`
+> **Ultimo aggiornamento:** `23/12/2026` | **Versione PWA/SW:** `vitocal-remote-v62` | **Test Suite:** `83/83 PASS` + `check_web_js.py 100%`
 > **Storico dettagliato `v1–v53`:** archiviato in `docs/PROJECT_STATUS_ARCHIVE_v1_v53.md` per ridurre il consumo di token.
 
 ---
@@ -12,7 +12,15 @@
 
 ---
 
-## Rilascio Corrente: `v61` (`23/12/2026`)
+## Rilascio Corrente: `v62` (`23/12/2026`)
+- **Restyling Home UX a prova di nonno/bambino (2 schede separate, termostato giocoso & popup Notte)**:
+  - **Separazione schede (`web/index.html`, `web/css/styles.css`, `web/js/commands.js`)**: quando `CALDO IN CASA` è attivo, la schermata principale si divide in **`🔥 CALDO IN CASA`** (`#cardHomeComfort`, termostato centrale grande `[ − ]  😊 18.0 °C  [ + ]` con badge umore `🧊/🧣/😊/☀️` + 1 sola riga cliccabile `#btnOpenNightModal`) e **`🚿 ACQUA CALDA (DOCCE)`** (`#cardHomeDhw`, scheda autonoma con switch, timer arrivo, gradi e `⚡ Doccia Extra`).
+  - **Popup Temperatura di Notte (`#nightSchedModal`)**: rimossa l'etichetta fuorviante `"Spenta"` → **`☀️ Uguale al giorno | ✨ Auto fresca | 🎛️ Scegli io`**, testo caldo senza tecnicismi (eliminato *"decumulo dolce ottimale"*), header/footer fissi con `✕ Chiudi` rossa (`has-scroll-body`), pulsante diretto `✅ Conferma e Invia`.
+  - **Ulteriore pulizia visiva**: strip ETA nascosta durante mantenimento (`gap < 1.2 °C`), barra di conferma **`#homeComfortDirtyBar`** resa flottante (`is-floating`, sticky sopra bottom nav), card Away compatta (`🧳 Vado via (Casa Vuota)`). Help `home_comfort_night` / `home_comfort_dhw` e SW **`vitocal-remote-v62`** aggiornati.
+
+---
+
+## Rilascio Precedente: `v61` (`23/12/2026`)
 - **Fix Mega-Zoom Android, Badge Versione Header Non Tagliato & Anti-Orfano `°C`**:
   - **Viewport Android anti-zoom (`web/index.html`, `web/css/styles.css`)**: ripristinato `maximum-scale=1.0, user-scalable=no` + `touch-action: manipulation` su `html`/`body` (ferma il mega pinch/double-tap zoom accidentale su Android mantenendo intatti caratteri giganti iOS, modali scrollabili `v56` e `touch-action: none` sui grafici Chart.js).
   - **Header anti-clipping**: rimosso il `<div>` anonimo attorno a `.brand-title` e aggiunto `flex: 0 1 auto; min-width: 0;` + `clamp(0.75rem, 3.2vw, 1.02rem)` (spostata soglia nascondimento badge a `max-width: 320px` e preservato `var(--safe-top)` su `@media (max-width: 420px)`): il titolo tronca con `…` se lo spazio è stretto e `v61` non viene mai tagliato a metà.

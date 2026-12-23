@@ -5204,8 +5204,49 @@ def test_82_v61_android_no_zoom_and_unclipped_header_version(cfg_file: Path, st_
     assert "flex: 0 1 auto;" in bt_block and "min-width: 0;" in bt_block
     assert "\\u00A0°C" in cmd_js
 
-    # 3) Version sync v61
-    assert 'const APP_VERSION = "v61"' in app_js and "CACHE_NAME = 'vitocal-remote-v61'" in sw_js
+    # 3) Version sync
+    assert 'const APP_VERSION = "v' in app_js and "CACHE_NAME = 'vitocal-remote-v" in sw_js
+
+
+def test_83_v62_boomer_friendly_split_home_cards_and_night_modal(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
+    css_src = (BASE_DIR / "web" / "css" / "styles.css").read_text(encoding="utf-8")
+    cmd_js = (BASE_DIR / "web" / "js" / "commands.js").read_text(encoding="utf-8")
+    help_js = (BASE_DIR / "web" / "js" / "help.js").read_text(encoding="utf-8")
+    app_js = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    sw_js = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
+
+    # 1) Split cards (House Heat vs DHW), playful thermostat mood badge, sticky floating confirm bar
+    for marker in (
+        'id="cardHomeDhw"',
+        'id="nightSchedModal"',
+        'id="btnOpenNightModal"',
+        'id="homeTempMoodBadge"',
+        'home-dirty-bar is-floating',
+        'CALDO IN CASA',
+        'Uguale al giorno',
+        'Auto fresca',
+        'Scegli io',
+    ):
+        assert marker in html_src, f"Missing {marker} in index.html"
+    assert "Vado via (Casa Vuota)" in cmd_js
+
+    # Scrollable night modal with red close pill
+    nm_pos = html_src.find('id="nightSchedModal"')
+    nm_slice = html_src[nm_pos:nm_pos + 650]
+    assert "has-scroll-body" in nm_slice and "modal-close-pill" in nm_slice
+
+    # No misleading "Spenta" on off night option
+    assert 'data-night-seg="off">Spenta</button>' not in html_src
+    assert "decumulo dolce ottimale" not in cmd_js
+
+    # JS mood badge, modal handlers, decluttered ETA threshold (<= target - 1.2)
+    assert "getHomeTempMood" in cmd_js and "openNightSchedModal" in cmd_js and "cfgTarget - 1.2" in cmd_js
+    assert "Uguale al giorno" in help_js and "Auto fresca" in help_js
+    assert ".home-dirty-bar.is-floating" in css_src and ".home-mode-card-dhw" in css_src and ".home-thermostat-hero" in css_src
+
+    # Version sync v62
+    assert 'const APP_VERSION = "v62"' in app_js and "CACHE_NAME = 'vitocal-remote-v62'" in sw_js
 
 
 def main() -> int:
@@ -5295,6 +5336,7 @@ def main() -> int:
         ("80. Sicurezza PdC Notte Auto (lock, BUF<=14, trim 3h) & UI moderna (v59)", test_80_v59_auto_night_safety_guards_and_modern_ui),
         ("81. Optimum Start, soft-start post-notte & sblocco step-down EWT 7209 (v60)", test_81_v60_optimum_start_post_pause_soft_start_and_ewt_7209_stepdown),
         ("82. Fix mega-zoom Android, header versione non tagliata & v61 (v61)", test_82_v61_android_no_zoom_and_unclipped_header_version),
+        ("83. Home UX v62: schede separate, termostato giocoso & popup Notte", test_83_v62_boomer_friendly_split_home_cards_and_night_modal),
     ]
     for title, fn in cases:
         _run_case(title, fn)

@@ -1033,6 +1033,8 @@ function setHomePendingState(isPending, text) {
     "btnHomeNightTempPlus",
     "selHomeNightStart",
     "selHomeNightEnd",
+    "btnOpenNightModal",
+    "btnApplyNightModal",
     "btnHomeDhwMinus",
     "btnHomeDhwPlus",
     "btnHomeApplySummerDhw",
@@ -2950,6 +2952,36 @@ function closeDhwTimerModal() {
   modal.setAttribute("aria-hidden", "true");
 }
 
+function getHomeTempMood(t) {
+  const v = Number(t);
+  if (isNaN(v)) return { cls: "is-comfy", text: "😊 Comodo in casa" };
+  if (v <= 12.0) return { cls: "is-cold", text: "🧊 Risparmio freddo" };
+  if (v <= 16.5) return { cls: "is-cool", text: "🧣 Fresco (assenza breve)" };
+  if (v <= 19.5) return { cls: "is-comfy", text: "😊 Comodo in casa" };
+  return { cls: "is-warm", text: "☀️ Ben caldo" };
+}
+
+function openNightSchedModal() {
+  const modal = document.getElementById("nightSchedModal");
+  if (!modal) return;
+  renderHomeTab();
+  const sb = document.getElementById("nightModalScrollBody");
+  if (sb) sb.scrollTop = 0;
+  modal.classList.add("open");
+  modal.setAttribute("aria-hidden", "false");
+  document.body.classList.add("modal-open");
+}
+
+function closeNightSchedModal() {
+  const modal = document.getElementById("nightSchedModal");
+  if (!modal) return;
+  modal.classList.remove("open");
+  modal.setAttribute("aria-hidden", "true");
+  if (!document.querySelector(".modal-overlay.open")) {
+    document.body.classList.remove("modal-open");
+  }
+}
+
 function initHomeTabUI() {
   if (homeTabState.initialized) return;
   homeTabState.initialized = true;
@@ -2988,6 +3020,18 @@ function initHomeTabUI() {
   document.getElementById("btnHomeDhwPlus")?.addEventListener("click", () => stepDhw(1));
   document.getElementById("btnHomeSummerDhwMinus")?.addEventListener("click", () => stepSummerDhw(-1));
   document.getElementById("btnHomeSummerDhwPlus")?.addEventListener("click", () => stepSummerDhw(1));
+
+  // Night Temperature modal open/close/apply bindings
+  document.getElementById("btnOpenNightModal")?.addEventListener("click", openNightSchedModal);
+  document.getElementById("btnCloseNightModal")?.addEventListener("click", closeNightSchedModal);
+  document.getElementById("btnCancelNightModal")?.addEventListener("click", closeNightSchedModal);
+  document.getElementById("nightSchedModal")?.addEventListener("click", (e) => {
+    if (e.target && e.target.id === "nightSchedModal") closeNightSchedModal();
+  });
+  document.getElementById("btnApplyNightModal")?.addEventListener("click", () => {
+    closeNightSchedModal();
+    document.getElementById("btnHomeApplyTargets")?.click();
+  });
 
   // Populate half-hour selectors for custom night schedule (00:00..23:30)
   const nightStartSel = document.getElementById("selHomeNightStart");
@@ -3352,9 +3396,9 @@ function initHomeTabUI() {
     );
     const nightLine = nEn
       ? (nMode === "auto"
-        ? `\n🌙 Notte: Auto (~${recNightApp.targetC.toFixed(1)} °C, ${nStart}–${nEnd})`
+        ? `\n🌙 Notte: Auto fresca (~${recNightApp.targetC.toFixed(1)} °C, ${nStart}–${nEnd})`
         : `\n🌙 Notte: ${nT.toFixed(1)} °C manuale (${nStart}–${nEnd})`)
-      : "\n🌙 Notte: SPENTA";
+      : "\n🌙 Notte: Uguale al giorno";
     const acsLine = dOn ? `🚿 Acqua Calda: ACCESA (${dC} °C)` : "🚿 Acqua Calda: SPENTA";
     const rampLine = arrSend
       ? `\n🗓️ Arrivo programmato: ${fmtEtaReadyDate((Date.parse(arrSend) - Date.now()) / 3600000)}`
@@ -3995,8 +4039,8 @@ function computeRecommendedNightTempClient(baseTargetC, startHhmm, endHhmm, oatC
   const recT = Math.max(10.0, Math.round((baseR - delta) * 2) / 2);
   const actualDelta = Math.round((baseR - recT) * 10) / 10;
   const reason = actualDelta >= 1.5
-    ? `🤖 Auto −${actualDelta.toFixed(1)} °C: domani mite/soleggiato, copre tutta la notte senza picchi al risveglio.`
-    : `🤖 Auto −${actualDelta.toFixed(1)} °C: decumulo dolce ottimale con ripartenza morbida.`;
+    ? `✨ Domani c'è sole o aria più mite: scende di ${actualDelta.toFixed(1)} °C senza fatica al risveglio.`
+    : `✨ Scende di ${actualDelta.toFixed(1)} °C con dolcezza e riparte morbida la mattina.`;
   return {
     targetC: recT,
     deltaC: actualDelta,
@@ -4106,6 +4150,7 @@ function renderHomeTab() {
   if (sValEl) sValEl.textContent = `${homeTabState.summerDhwTempC} °C`;
 
   const cardComfort = document.getElementById("cardHomeComfort");
+  const cardDhw = document.getElementById("cardHomeDhw");
   const cardAway = document.getElementById("cardHomeAway");
   const cardSummer = document.getElementById("cardHomeSummer");
   const pillComfort = document.getElementById("homeComfortPill");
@@ -4116,14 +4161,28 @@ function renderHomeTab() {
   const lblSummer = document.getElementById("homeSummerBtnLabel");
 
   if (cardComfort) cardComfort.classList.toggle("is-active-comfort", isComfort);
-  if (cardAway) cardAway.classList.toggle("is-active-away", isAway);
+  if (cardDhw) {
+    cardDhw.style.display = isComfort ? "block" : "none";
+    cardDhw.classList.toggle("is-dhw-on", isComfort && Boolean(homeTabState.dhwEnabled));
+  }
+  if (cardAway) {
+    cardAway.classList.toggle("is-active-away", isAway);
+    cardAway.classList.toggle("is-secondary-action", isComfort);
+  }
   if (cardSummer) cardSummer.classList.toggle("is-active-summer", isSummer);
 
-  if (pillComfort) pillComfort.textContent = isComfort ? "● ATTIVO" : "SPENTO";
+  const moodBadgeEl = document.getElementById("homeTempMoodBadge");
+  if (moodBadgeEl) {
+    const mood = getHomeTempMood(homeTabState.targetTempC);
+    moodBadgeEl.className = `home-temp-mood-pill ${mood.cls}`;
+    moodBadgeEl.textContent = mood.text;
+  }
+
+  if (pillComfort) pillComfort.textContent = isComfort ? "● ACCESO" : "SPENTO";
   if (pillAway) pillAway.textContent = isAway ? "● ATTIVO" : "SPENTO";
   if (pillSummer) pillSummer.textContent = isSummer ? "● ATTIVO" : "SPENTO";
   if (lblComfort) lblComfort.textContent = isComfort ? "✓ RISCALDAMENTO ATTIVO" : `ACCENDI RISCALDAMENTO (${homeTabState.targetTempC.toFixed(1)} °C)`;
-  if (lblAway) lblAway.textContent = isAway ? "✓ CASA VUOTA ATTIVA" : "ATTIVA CASA VUOTA";
+  if (lblAway) lblAway.textContent = isAway ? "✓ CASA VUOTA ATTIVA" : (isComfort ? "🧳 Vado via (Casa Vuota)" : "ATTIVA CASA VUOTA");
   if (lblSummer) lblSummer.textContent = isSummer ? "✓ SOLO ACQUA CALDA ATTIVO" : `ATTIVA SOLO ACQUA (${homeTabState.summerDhwTempC} °C)`;
   document.querySelector("#btnHomeActivateComfort .home-cta-icon")?.style.setProperty("display", isComfort ? "none" : "inline-flex");
   document.querySelector("#btnHomeActivateAway .home-cta-icon")?.style.setProperty("display", isAway ? "none" : "inline-flex");
@@ -4210,6 +4269,14 @@ function renderHomeTab() {
   document.querySelectorAll("#homeNightSegCtrl .home-seg-btn").forEach(btn => {
     btn.classList.toggle("is-active", btn.dataset.nightSeg === nightSegVal);
   });
+  const nightOffNote = document.getElementById("homeNightOffNote");
+  const nightTriggerBtn = document.getElementById("btnOpenNightModal");
+  const nightTriggerIco = document.getElementById("homeNightTriggerIco");
+  if (nightOffNote) nightOffNote.style.display = homeTabState.nightSchedEnabled ? "none" : "block";
+  if (nightTriggerBtn) nightTriggerBtn.classList.toggle("is-night-on", Boolean(homeTabState.nightSchedEnabled));
+  if (nightTriggerIco) {
+    nightTriggerIco.textContent = !homeTabState.nightSchedEnabled ? "☀️" : (nightModeEff === "auto" ? "✨" : "🌙");
+  }
   if (nightPanel) nightPanel.style.display = homeTabState.nightSchedEnabled ? "flex" : "none";
   if (nightAutoSum) {
     nightAutoSum.style.display = (homeTabState.nightSchedEnabled && nightModeEff === "auto") ? "block" : "none";
@@ -4217,8 +4284,8 @@ function renderHomeTab() {
       if (recNightLive.bypassedFreeze) {
         nightAutoSum.textContent = recNightLive.reason;
       } else {
-        const lockNote = useLockedNightAuto ? " (bloccata per la notte)" : "";
-        nightAutoSum.textContent = `✨ ${effAutoNightC.toFixed(1)} °C ora (−${effAutoDeltaC.toFixed(1)} °C)${lockNote} · ${recNightLive.reason.replace(/^🤖\s*Auto\s*−[\d.]+\s*°C:\s*/i, "")}`;
+        const lockNote = useLockedNightAuto ? " · fisso per stanotte" : "";
+        nightAutoSum.textContent = `✨ Stanotte punta a ${effAutoNightC.toFixed(1)} °C (−${effAutoDeltaC.toFixed(1)} °C${lockNote}). ${recNightLive.reason.replace(/^✨\s*/, "")}`;
       }
     }
   }
@@ -4228,27 +4295,29 @@ function renderHomeTab() {
     const showWarn = homeTabState.nightSchedEnabled && nightModeEff === "manual" && manualGap >= 2.5;
     nightDeltaWarn.style.display = showWarn ? "inline-block" : "none";
     if (showWarn) {
-      nightDeltaWarn.textContent = `⚠️ Scarto ampio (−${manualGap.toFixed(1)} °C): ripartenza mattutina più energivora`;
+      nightDeltaWarn.textContent = `⚠️ Differenza grande (−${manualGap.toFixed(1)} °C): la mattina fatica di più a riscaldare`;
     }
   }
   if (selNightStart && document.activeElement !== selNightStart) selNightStart.value = homeTabState.nightSchedStart || "22:30";
   if (selNightEnd && document.activeElement !== selNightEnd) selNightEnd.value = homeTabState.nightSchedEnd || "08:30";
   if (nightHint) {
-    nightHint.classList.toggle("is-on", Boolean(homeTabState.nightSchedEnabled));
     if (homeTabState.nightSchedEnabled) {
       const liveTag = (cfgNightEnabled && spN.night_sched_bypassed_freeze)
-        ? " · pausa gelo"
+        ? " · pausa per gelo"
         : ((cfgNightEnabled && spN.night_optimum_start_active)
-          ? " · anticipo"
+          ? " · si scalda in anticipo"
           : ((cfgNightEnabled && spN.night_sched_bypassed_warmup)
-            ? " · risalita"
-            : (cfgNightEnabled && spN.night_sched_active ? " · attiva" : "")));
+            ? " · aspetta casa calda"
+            : (cfgNightEnabled && spN.night_sched_active ? " · attiva ora" : "")));
+      const nHours = `${homeTabState.nightSchedStart || "22:30"}–${homeTabState.nightSchedEnd || "08:30"}`;
       const tgtTxt = nightModeEff === "auto"
-        ? (recNightLive.bypassedFreeze ? "Bypass gelo" : `Auto → ${effAutoNightC.toFixed(1)}°`)
-        : `${homeTabState.nightSchedTempC.toFixed(1)}°`;
-      nightHint.textContent = `${tgtTxt}${liveTag}`;
+        ? (recNightLive.bypassedFreeze ? "Tiene il caldo per gelo" : `Auto fresca ${effAutoNightC.toFixed(1)}°`)
+        : `Fissa a ${homeTabState.nightSchedTempC.toFixed(1)}°`;
+      nightHint.textContent = `${tgtTxt} (${nHours})${liveTag}`;
     } else {
-      nightHint.textContent = cfgNightEnabled ? "Da spegnere" : "Spenta";
+      nightHint.textContent = cfgNightEnabled
+        ? "Tornerà uguale al giorno (premi Conferma e Invia)"
+        : "Uguale al giorno · tocca per cambiare";
     }
   }
 
@@ -4266,12 +4335,12 @@ function renderHomeTab() {
   if (dhwHint) {
     if (homeTabState.dhwEnabled) {
       dhwHint.textContent = cfgDhwEnabled
-        ? `Attiva a ${cfgDhw} °C (pronta in ~1.5h da freddo)`
-        : `Sarà accesa a ${homeTabState.dhwTempC} °C (premi Conferma e Invia)`;
+        ? `Accesa a ${cfgDhw} °C (pronta in ~1.5 ore da fredda)`
+        : `Si accenderà a ${homeTabState.dhwTempC} °C (premi Conferma e Invia)`;
     } else {
       dhwHint.textContent = cfgDhwEnabled
-        ? "Sarà spenta (premi Conferma e Invia)"
-        : "Spenta — spunta per accenderla subito";
+        ? "Si spegnerà (premi Conferma e Invia)"
+        : "Spenta — sposta il cursore per accenderla";
     }
   }
   if (dhwStepRow) dhwStepRow.style.display = homeTabState.dhwEnabled ? "flex" : "none";
@@ -4476,7 +4545,7 @@ window.computeNextAutoLegionellaNotice = computeNextAutoLegionellaNotice;
       String(st.comfort_phase || "") === "NIGHT_SETBACK_PAUSE"
       || Boolean(st.comfort_smart_plan && st.comfort_smart_plan.regime === "night_custom")
     );
-    const warmingActive = isComfort && !nightPauseUi && !etaLive.atTarget && tInLiveNum != null && tInLiveNum < cfgTarget - 0.4;
+    const warmingActive = isComfort && !nightPauseUi && !etaLive.atTarget && tInLiveNum != null && tInLiveNum <= cfgTarget - 1.2;
     if (waitActive) {
       const startIso = st.comfort_scheduled_start_est_utc || (st.comfort_smart_plan && st.comfort_smart_plan.scheduled_start_est_utc);
       const startTxt = startIso ? formatShortAutoOn(startIso) : "momento ideale";
@@ -4586,6 +4655,10 @@ window.computeNextAutoLegionellaNotice = computeNextAutoLegionellaNotice;
   if (nValEl) nValEl.classList.toggle("is-dirty", nightDirty);
   if (dValEl) dValEl.classList.toggle("is-dirty", dhwTempDirty);
   if (comfortDirtyBar) comfortDirtyBar.style.display = comfortDirty ? "grid" : "none";
+  const btnApplyNightModal = document.getElementById("btnApplyNightModal");
+  const btnCancelNightModal = document.getElementById("btnCancelNightModal");
+  if (btnApplyNightModal) btnApplyNightModal.style.display = comfortDirty ? "block" : "none";
+  if (btnCancelNightModal) btnCancelNightModal.textContent = comfortDirty ? "Tieni in sospeso" : "Chiudi";
 
   // Explicit dirty / confirm state for Summer
   const summerDirty = isSummer && Math.round(homeTabState.summerDhwTempC) !== cfgSummerDhw;

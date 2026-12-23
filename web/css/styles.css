@@ -3588,14 +3588,16 @@ nav.bottom-nav {
 
 /* Seasonal Ordering & Collapse (Winter vs Summer) */
 #cardHomeComfort { order: 1; }
-#cardHomeAway { order: 2; }
-#homeSeasonalDivider { order: 3; }
-#cardHomeSummer { order: 4; }
+#cardHomeDhw { order: 2; }
+#cardHomeAway { order: 3; }
+#homeSeasonalDivider { order: 4; }
+#cardHomeSummer { order: 5; }
 
 .home-modes-stack.is-summer-season #cardHomeSummer { order: 1; }
 .home-modes-stack.is-summer-season #cardHomeAway { order: 2; }
 .home-modes-stack.is-summer-season #homeSeasonalDivider { order: 3; }
 .home-modes-stack.is-summer-season #cardHomeComfort { order: 4; }
+.home-modes-stack.is-summer-season #cardHomeDhw { order: 5; }
 
 .home-collapse-arrow {
   display: none;
@@ -5717,4 +5719,250 @@ nav.bottom-nav {
 }
 .home-switch-input:focus-visible + .home-switch-track {
   box-shadow: 0 0 0 3px rgba(192, 132, 252, 0.42);
+}
+
+/* =====================================================================
+   PWA v62: Playful Parent- & Kid-Friendly Split Home Cards & Night Modal
+   ===================================================================== */
+.home-thermostat-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 4px 2px;
+  width: 100%;
+}
+.home-thermostat-top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.home-temp-mood-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 800;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(30, 41, 59, 0.72);
+  color: #e2e8f0;
+  transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+.home-temp-mood-pill.is-cold {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.45);
+  color: #bae6fd;
+}
+.home-temp-mood-pill.is-cool {
+  background: rgba(129, 140, 248, 0.16);
+  border-color: rgba(129, 140, 248, 0.45);
+  color: #c7d2fe;
+}
+.home-temp-mood-pill.is-comfy {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.48);
+  color: #a7f3d0;
+}
+.home-temp-mood-pill.is-warm {
+  background: rgba(249, 115, 22, 0.18);
+  border-color: rgba(251, 146, 60, 0.55);
+  color: #fed7aa;
+}
+.home-thermostat-dial {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  width: 100%;
+  padding: 6px 0;
+}
+.home-step-hero {
+  width: 56px;
+  height: 56px;
+  border-radius: 18px;
+  font-size: 1.7rem;
+  font-weight: 800;
+  border: 1.5px solid rgba(251, 146, 60, 0.52);
+  background: linear-gradient(180deg, rgba(44, 28, 19, 0.92), rgba(24, 32, 49, 0.96));
+  color: #fff7ed;
+  box-shadow: 0 6px 16px rgba(2, 6, 23, 0.35);
+}
+.home-step-hero:active {
+  transform: scale(0.95);
+}
+.home-step-hero-val {
+  min-width: 118px;
+  text-align: center;
+  font-size: clamp(1.75rem, 7vw, 2.3rem);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  color: #ffedd5;
+  text-shadow: 0 0 18px rgba(249, 115, 22, 0.3);
+}
+.home-guide-link-btn.is-subtle {
+  align-self: center;
+  font-size: 0.72rem;
+  color: #93c5fd;
+  border-style: solid;
+  border-color: rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.42);
+  padding: 5px 12px;
+}
+
+/* Single compact clickable Night row inside CALDO IN CASA */
+.home-night-row-panel {
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  padding-top: 10px;
+}
+.home-night-trigger-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 15px;
+  border: 1.5px solid rgba(148, 163, 184, 0.22);
+  background: rgba(15, 23, 42, 0.65);
+  color: #f1f5f9;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease, transform 0.15s ease;
+}
+.home-night-trigger-btn:active {
+  transform: scale(0.99);
+}
+.home-night-trigger-btn.is-night-on {
+  border-color: rgba(129, 140, 248, 0.58);
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.22), rgba(30, 27, 75, 0.46));
+}
+.home-night-trigger-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.home-night-trigger-ico {
+  font-size: 1.35rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.home-night-trigger-texts {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.home-night-trigger-title {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: #f8fafc;
+}
+.home-night-trigger-sub {
+  font-size: 0.77rem;
+  font-weight: 600;
+  color: #94a3b8;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.home-night-trigger-btn.is-night-on .home-night-trigger-sub {
+  color: #c7d2fe;
+}
+.home-night-trigger-chev {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #94a3b8;
+  flex-shrink: 0;
+}
+.home-night-trigger-btn.is-night-on .home-night-trigger-chev {
+  color: #a5b4fc;
+}
+
+/* Independent Card 2: ACQUA CALDA (DOCCE) */
+.home-mode-card-dhw {
+  border-color: rgba(56, 189, 248, 0.28);
+  background: linear-gradient(180deg, rgba(14, 30, 48, 0.92), rgba(12, 18, 33, 0.96));
+}
+.home-mode-card-dhw.is-dhw-on {
+  border: 1.5px solid rgba(192, 132, 252, 0.56);
+  background: linear-gradient(180deg, rgba(39, 22, 62, 0.94) 0%, rgba(16, 23, 40, 0.96) 55%);
+  box-shadow: 0 10px 26px rgba(168, 85, 247, 0.16), inset 0 2px 0 rgba(192, 132, 252, 0.58);
+}
+.home-dhw-card-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+}
+.home-dhw-card-ico {
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
+/* Night modal playful copy & wrapping */
+.home-night-modal-seg {
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  margin-bottom: 10px;
+}
+.home-night-modal-seg .home-seg-btn {
+  padding: 10px 6px;
+  font-size: 0.78rem;
+}
+.home-night-off-note {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(251, 191, 36, 0.28);
+  background: rgba(251, 191, 36, 0.08);
+  color: #fef3c7;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.home-night-safe-note {
+  margin: 12px 0 0;
+  padding: 9px 11px;
+  border-radius: 11px;
+  border: 1px solid rgba(52, 211, 153, 0.24);
+  background: rgba(16, 185, 129, 0.08);
+  color: #a7f3d0;
+  font-size: 0.74rem;
+  line-height: 1.38;
+}
+
+/* Subtle secondary Away card when Comfort is active */
+.home-mode-card.is-secondary-action {
+  opacity: 0.9;
+  border-style: dashed;
+  border-color: rgba(148, 163, 184, 0.26);
+  background: rgba(15, 23, 42, 0.72);
+  box-shadow: none;
+}
+.home-mode-card.is-secondary-action .home-mode-header {
+  padding: 10px 14px 4px;
+}
+.home-mode-card.is-secondary-action .home-cta-away {
+  margin: 6px 14px 12px;
+  width: calc(100% - 28px);
+  padding: 10px 12px;
+  font-size: 0.82rem;
+  box-shadow: none;
+}
+
+/* Sticky floating confirm bar above bottom navigation */
+.home-dirty-bar.is-floating {
+  position: sticky;
+  bottom: calc(var(--nav-height) + var(--safe-bottom) + 8px);
+  z-index: 60;
+  margin-top: 10px;
+  padding: 10px;
+  border-radius: 16px;
+  background: rgba(12, 19, 34, 0.94);
+  border: 1.5px solid rgba(251, 191, 36, 0.62);
+  box-shadow: 0 12px 30px rgba(2, 6, 23, 0.65);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }

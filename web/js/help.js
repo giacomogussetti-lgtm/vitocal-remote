@@ -30,15 +30,15 @@ const HELP_CATALOG = {
     tip: "Preserva l'inerzia termica evitando lo svuotamento completo del puffer e i picchi serali all'88% di modulazione."
   },
   home_comfort_night: {
-    title: "🌙 Temperatura Notturna Adattiva (22:30–08:30)",
-    what: "Controllo a 3 vie «Spenta / ✨ Auto / Manuale» sulla fascia consigliata 22:30–08:30 (10 ore). Finché casa è sopra la soglia, la pompa di calore si spegne davvero (scarico puffer e stop Grundfos) evitando sbrinamenti notturni.",
-    impact: "In «✨ Auto» sceglie −1,0 / −1,5 °C dal meteo (bloccato per tutta la notte contro oscillazioni meteo) con bypass gelo live ≤ −6 °C e Anticipo Intelligente (Optimum Start, 0–90 min prima di fine fascia dopo le 06:00 in base a calo reale e puffer, limitato a 45 min se sta arrivando il sole) + avvio dolce 60 min (+1,5 K) per non schizzare all'88%. In ogni modalità una guardia riattiva la circolazione se il puffer scende ≤ 14 °C, con isteresi anti-pendolamento 45m pausa / 90m marcia.",
-    tip: "Se la casa è fredda in risalita dopo un'assenza, la riduzione notturna si sospende da sola finché non arrivate a regime. Dopo ogni modifica premi «✅ Conferma e Invia»."
+    title: "🌙 Temperatura di Notte (22:30–08:30)",
+    what: "Il riscaldamento resta sempre acceso e sicuro. Scegli tra 3 opzioni: «☀️ Uguale al giorno» (nessun cambio), «✨ Auto fresca» (sceglie da sola −1,0 o −1,5 °C guardando il meteo della notte) oppure «🎛️ Scegli io» (imposti tu i gradi).",
+    impact: "Quando è più fresca la pompa riposa davvero di notte ed evita sbrinamenti inutili. In «✨ Auto fresca» blocca il valore scelto per tutta la notte, anticipa dolcemente il risveglio (0–90 min dopo le 06:00) se serve e riparte piano per non consumare troppo. Se il puffer scende sotto 14 °C si riaccende da sola.",
+    tip: "Se la casa è ancora fredda dopo un arrivo, la riduzione notturna si sospende da sola finché non siete al caldo. Dopo ogni modifica premi «✅ Conferma e Invia»."
   },
   home_comfort_dhw: {
-    title: "🚿 Acqua Calda (Docce & Sanitari)",
-    what: "La spunta accende o spegne il bollitore dell'acqua calda mentre il riscaldamento della casa è attivo. Se è spenta, puoi comunque programmare l'ora di arrivo e farla partire da sola 2 ore prima.",
-    impact: "Ogni modifica (spunta o gradi) va confermata con «✅ Conferma e Invia» prima di essere inviata alla pompa di calore (~35 secondi). Da freddo il bollitore impiega circa 1 ora e mezza.",
+    title: "🚿 Acqua Calda (Docce)",
+    what: "È la scheda dedicata solo all'acqua delle docce e dei rubinetti: completamente separata dal riscaldamento dei pavimenti. Con l'interruttore la accendi o la spegni; da spenta puoi programmare l'ora di arrivo per farla partire da sola 2 ore prima.",
+    impact: "Ogni modifica (interruttore o gradi) va confermata con «✅ Conferma e Invia» nella barra in basso prima di essere inviata alla pompa di calore (~35 secondi). Da freddo il bollitore impiega circa 1 ora e mezza.",
     tip: "Se siete in tanti a fare la doccia di fila, premi «⚡ Doccia Extra»."
   },
   home_mode_away: {
