@@ -5344,7 +5344,8 @@ def test_85_v64_nested_dhw_focused_temp_guide_eta_calibration_and_copy_audit(cfg
     # 4) Bad/obsolete Italian copy eliminated across web/ & v64 synced
     for bad in ("Scegli io", "Comodo in casa", "Auto fresca", "sposta il cursore", "Venerdì in box", "Forza Ricarica App"):
         assert bad not in html_src and bad not in cmd_js and bad not in help_js and bad not in app_js, f"Obsolete phrase left: {bad}"
-    assert 'const APP_VERSION = "v64"' in app_js and "CACHE_NAME = 'vitocal-remote-v64'" in sw_js
+    assert 'ideale SOLO per Donatina' in cmd_js
+    assert 'const APP_VERSION = "v65"' in app_js and "CACHE_NAME = 'vitocal-remote-v65'" in sw_js
 
 
 def main() -> int:

@@ -3014,7 +3014,7 @@ function getHomeTempMood(t) {
   if (isNaN(v)) return { cls: "is-comfy", text: "😊 Comfort ideale in casa" };
   if (v <= 13.5) return { cls: "is-cold", text: "🧊 Mantenimento (assenza 6–9 giorni)" };
   if (v <= 16.5) return { cls: "is-cool", text: "🧣 Casa tiepida (assenza 3–5 giorni)" };
-  if (v <= 18.5) return { cls: "is-mild", text: "🏡 Clima mite · Assenza 1–2 giorni" };
+  if (v <= 18.5) return { cls: "is-mild", text: "🏡 Clima mite · Assenza 1–2 giorni (ideale SOLO per Donatina)" };
   if (v <= 21.0) return { cls: "is-comfy", text: "😊 Comfort ideale in casa" };
   return { cls: "is-warm", text: "☀️ Caldo intenso" };
 }

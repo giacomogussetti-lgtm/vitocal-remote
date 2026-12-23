@@ -1,6 +1,6 @@
-# PROJECT STATUS — VITOCAL REMOTE (`v64`)
+# PROJECT STATUS — VITOCAL REMOTE (`v65`)
 
-> **Ultimo aggiornamento:** `23/12/2026` | **Versione PWA/SW:** `vitocal-remote-v64` | **Test Suite:** `85/85 PASS` + `check_web_js.py 100%`
+> **Ultimo aggiornamento:** `23/12/2026` | **Versione PWA/SW:** `vitocal-remote-v65` | **Test Suite:** `85/85 PASS` + `check_web_js.py 100%`
 > **Storico dettagliato `v1–v53`:** archiviato in `docs/PROJECT_STATUS_ARCHIVE_v1_v53.md` per ridurre il consumo di token.
 
 ---
@@ -12,7 +12,12 @@
 
 ---
 
-## Rilascio Corrente: `v64` (`23/12/2026`)
+## Rilascio Corrente: `v65` (`23/12/2026`)
+- Aggiornata etichetta badge fascia `17.0–18.5 °C` (`getHomeTempMood`) in **`🏡 Clima mite · Assenza 1–2 giorni (ideale SOLO per Donatina)`** + bump SW **`vitocal-remote-v65`**.
+
+---
+
+## Rilascio Precedente: `v64` (`23/12/2026`)
 - **Refactoring Home, Guida Gradi dedicata, calibrazione ETA piccoli scarti & audit italiano/obsoleti su tutta l'app**:
   - **Gerarchia annidata**: `#cardHomeDhw` (`🚿 Acqua calda (docce)`) spostata **dentro** `#homeComfortActivePanel` dentro **`🔥 RISCALDAMENTO CASA`** (`.home-nested-dhw-card`), accanto a `🌙 Riduzione notturna`, evitando ambiguità con `SOLO ACQUA CALDA (Estate)`.
   - **Italiano naturale**: `Stessa del giorno | ✨ Automatica | 🎛️ Manuale`, badge fascia `Mantenimento / Casa tiepida / Clima mite / Comfort ideale in casa / Caldo intenso`, `tocca l'interruttore per accenderla`, `PASSA A CASA VUOTA`.
