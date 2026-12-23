@@ -4512,7 +4512,7 @@ def test_77_v57_custom_night_schedule_true_pause_and_warmup_guard(cfg_file: Path
     )
     cfg_file.write_text(json.dumps(cfg), encoding="utf-8")
 
-    def _run_tick(dt_loc: datetime, st_dict: dict[str, Any], t_in: float, oat: float = 2.0, buf: float = 31.0, active_mode: str = "dhwAndHeating", gf: int = 1, comp: int = 1):
+    def _run_tick(dt_loc: datetime, st_dict: dict[str, Any], t_in: float, oat: float = 2.0, buf: float = 31.0, active_mode: str = "dhwAndHeating", gf: int = 1, comp: int = 1, slope_c_h: float = -0.10):
         now_u = dt_loc.astimezone(timezone.utc)
         sample = {
             "timestamp_utc": now_u.isoformat(),
@@ -4542,7 +4542,7 @@ def test_77_v57_custom_night_schedule_true_pause_and_warmup_guard(cfg_file: Path
             oat=oat,
             curve_slope=0.6,
             curve_shift=0,
-            slope_c_h=-0.10,
+            slope_c_h=slope_c_h,
             gf_active=gf,
             now_utc=now_u,
             dry_run=True,
@@ -4571,12 +4571,16 @@ def test_77_v57_custom_night_schedule_true_pause_and_warmup_guard(cfg_file: Path
     assert s1["comfort_smart_plan"]["effective_target_c"] == 18.0
 
     # 2) 23:10 warm house (17.8 C) -> latches ON, enters NIGHT_SETBACK_PAUSE (true pause + trim frozen)
+    #    First entry threshold is +0.3 C (17.2 C should NOT enter yet)
+    s2_low = _run_tick(datetime(2026, 12, 22, 23, 5, tzinfo=tz), s1, t_in=17.2, buf=31.0)
+    assert s2_low["comfort_phase"] != "NIGHT_SETBACK_PAUSE"
     s2 = _run_tick(datetime(2026, 12, 22, 23, 10, tzinfo=tz), s1, t_in=17.8, buf=31.0)
     assert s2["comfort_night_sched_latched"] is True
     assert s2["comfort_phase"] == "NIGHT_SETBACK_PAUSE"
     assert s2["comfort_smart_plan"]["regime"] == "night_custom"
     assert s2["comfort_smart_plan"]["effective_target_c"] == 17.0
     assert s2["comfort_night_pause_since_utc"] is not None
+    assert s2["comfort_night_restarted_utc"] is None
     assert s2["comfort_trim_k"] == 2
     assert "Pausa Notturna" in s2["last_action_reason"]
 
@@ -4587,17 +4591,45 @@ def test_77_v57_custom_night_schedule_true_pause_and_warmup_guard(cfg_file: Path
     assert s3["comfort_smart_plan"]["effective_target_c"] == 17.0
     assert s3["comfort_solar_gf_paused"] is True  # puffer drained -> GF OFF
 
-    # 4) 05:30 reached 17.0 C -> exits NIGHT_SETBACK_PAUSE, stays latched on 17.0 C (not 18.0!)
-    s4 = _run_tick(datetime(2026, 12, 23, 5, 30, tzinfo=tz), s3, t_in=16.95, buf=20.0, active_mode="standby", gf=0, comp=0)
+    # 4) 05:30 reached 17.0 C after >=45m -> exits NIGHT_SETBACK_PAUSE, records comfort_night_restarted_utc
+    s4 = _run_tick(datetime(2026, 12, 23, 5, 30, tzinfo=tz), s3, t_in=17.0, buf=20.0, active_mode="standby", gf=0, comp=0)
     assert s4["comfort_night_sched_latched"] is True
     assert s4["comfort_phase"] == "MAINTAIN"
     assert s4["comfort_smart_plan"]["effective_target_c"] == 17.0
     assert s4["comfort_night_pause_since_utc"] is None
+    assert s4["comfort_night_restarted_utc"] is not None
     assert s4["comfort_solar_gf_paused"] is False  # pre-opened Grundfos
 
-    # 5) 08:05 morning -> unlatches cleanly and returns to 18.0 C APPROACH
+    # 4b) Anti-chatter: 20m after restart, even if T_in rebounds to 17.2/17.3/17.5 C (<90m run), stays MAINTAIN!
+    for reb_t in (17.2, 17.3, 17.5):
+        s_reb = _run_tick(datetime(2026, 12, 23, 5, 50, tzinfo=tz), s4, t_in=reb_t, buf=28.0, active_mode="dhwAndHeating", gf=1, comp=1)
+        assert s_reb["comfort_phase"] == "MAINTAIN", f"Chatter! Re-entered pause at {reb_t}C after only 20m"
+        assert s_reb["comfort_night_pause_since_utc"] is None
+
+    # 4c) Anti-chatter after predictive exit: steep drop at 17.15 C exits, then +5m at 17.2 C does NOT re-enter
+    s_pred_exit = _run_tick(
+        datetime(2026, 12, 23, 2, 10, tzinfo=tz), s3, t_in=17.15, buf=20.0,
+        active_mode="standby", gf=0, comp=0, slope_c_h=-0.22,
+    )
+    assert s_pred_exit["comfort_phase"] == "MAINTAIN"
+    assert s_pred_exit["comfort_night_restarted_utc"] is not None
+    s_pred_next = _run_tick(
+        datetime(2026, 12, 23, 2, 15, tzinfo=tz), s_pred_exit, t_in=17.2, buf=26.0,
+        active_mode="dhwAndHeating", gf=1, comp=1, slope_c_h=-0.10,
+    )
+    assert s_pred_next["comfort_phase"] == "MAINTAIN"
+
+    # 4d) After >=90m run AND T_in >= 17.5 C (+0.5 C), re-entry IS allowed cleanly
+    s_re_low = _run_tick(datetime(2026, 12, 23, 7, 5, tzinfo=tz), s4, t_in=17.4, buf=29.0, active_mode="dhwAndHeating", gf=1, comp=1)
+    assert s_re_low["comfort_phase"] == "MAINTAIN"
+    s_re_ok = _run_tick(datetime(2026, 12, 23, 7, 5, tzinfo=tz), s4, t_in=17.5, buf=29.0, active_mode="dhwAndHeating", gf=1, comp=1)
+    assert s_re_ok["comfort_phase"] == "NIGHT_SETBACK_PAUSE"
+    assert s_re_ok["comfort_night_restarted_utc"] is None
+
+    # 5) 08:05 morning -> unlatches cleanly, resets restarted_utc, and returns to 18.0 C APPROACH
     s5 = _run_tick(datetime(2026, 12, 23, 8, 5, tzinfo=tz), s4, t_in=17.0, buf=28.0, active_mode="dhwAndHeating", gf=1, comp=1)
     assert s5["comfort_night_sched_latched"] is False
+    assert s5["comfort_night_restarted_utc"] is None
     assert s5["comfort_smart_plan"]["effective_target_c"] == 18.0
     assert s5["comfort_phase"] == "APPROACH"
 

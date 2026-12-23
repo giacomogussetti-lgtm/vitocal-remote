@@ -210,6 +210,7 @@ DEFAULT_STATE: dict[str, Any] = {
     "comfort_low_load_pause_since_utc": None,
     "comfort_night_sched_latched": False,
     "comfort_night_pause_since_utc": None,
+    "comfort_night_restarted_utc": None,
     "comfort_smart_plan": None,
     "comfort_dhw_pre_evening_active": False,
     "comfort_dhw_pre_evening_date": None,
@@ -2139,13 +2140,15 @@ def _run_comfort_home_tick(
             next_2h_oat_c=smart_plan.get("next_2h_oat_c"),
         )
 
-    # v57: NIGHT_SETBACK_PAUSE (custom night schedule, true PdC pause + puffer drain + GF off)
+    # v57.1: NIGHT_SETBACK_PAUSE (custom night schedule, wide anti-chatter hysteresis + 90m min run)
     night_pause_active = False
     night_pause_dt = _parse_iso(st.get("comfort_night_pause_since_utc"))
-    if night_sched["active"] and phase not in ("OVERHEAT_PAUSE", "SCHEDULED_WAIT"):
+    if not night_sched["active"]:
+        st["comfort_night_restarted_utc"] = None
+    elif phase not in ("OVERHEAT_PAUSE", "SCHEDULED_WAIT"):
         if prev_phase == "NIGHT_SETBACK_PAUSE":
             elapsed_np_min = ((now_utc - night_pause_dt).total_seconds() / 60.0) if night_pause_dt is not None else None
-            np_min_hold_ok = (elapsed_np_min is None) or (float(elapsed_np_min) >= 30.0)
+            np_min_hold_ok = (elapsed_np_min is None) or (float(elapsed_np_min) >= 45.0)
             lwt_night_eq = eff_target_t + 0.76 * max(0.0, eff_target_t - float(oat)) - 0.45 + float(trim_k)
             np_buf_def = max(0.0, (lwt_night_eq - 2.0) - float(buf_live)) if buf_live is not None else 0.0
             np_lead_h = 0.50 + min(0.50, 0.08 * np_buf_def)
@@ -2156,22 +2159,30 @@ def _run_comfort_home_tick(
             np_t_proj = t_in_f + np_slope_neg * np_lead_h
             np_predictive_exit = (
                 np_min_hold_ok
-                and np_slope_neg <= -0.15
-                and t_in_f <= eff_target_t + 0.35
-                and np_t_proj <= eff_target_t + 0.05
+                and np_slope_neg <= -0.18
+                and t_in_f <= eff_target_t + 0.20
+                and np_t_proj <= eff_target_t - 0.05
             )
             np_exit = (
-                (t_in_f <= eff_target_t - 0.2)
-                or (t_in_f <= eff_target_t + 0.1 and np_min_hold_ok)
+                (t_in_f <= eff_target_t - 0.3)
+                or (t_in_f <= eff_target_t and np_min_hold_ok)
                 or np_predictive_exit
             )
             night_pause_active = not np_exit
+            if np_exit:
+                st["comfort_night_restarted_utc"] = now_iso
         else:
-            night_pause_active = (t_in_f >= eff_target_t + 0.2)
+            restarted_dt = _parse_iso(st.get("comfort_night_restarted_utc"))
+            if restarted_dt is not None:
+                run_elapsed_min = (now_utc - restarted_dt).total_seconds() / 60.0
+                night_pause_active = (run_elapsed_min >= 90.0) and (t_in_f >= eff_target_t + 0.5)
+            else:
+                night_pause_active = (t_in_f >= eff_target_t + 0.3)
     if night_pause_active:
         phase = "NIGHT_SETBACK_PAUSE"
         if prev_phase != "NIGHT_SETBACK_PAUSE" or not st.get("comfort_night_pause_since_utc"):
             st["comfort_night_pause_since_utc"] = now_iso
+            st["comfort_night_restarted_utc"] = None
     else:
         st["comfort_night_pause_since_utc"] = None
 
