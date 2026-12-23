@@ -1,5 +1,5 @@
 {
-  "timestamp_utc": "2026-12-23T00:52:27.036894+00:00",
+  "timestamp_utc": "2026-12-23T00:55:24.965815+00:00",
   "command": "autopilot_update_comfort_targets",
   "params": {
     "comfort_target_temp_c": 18.0,
@@ -10,15 +10,15 @@
     "comfort_night_sched_enabled": true,
     "comfort_night_sched_temp_c": 17.0,
     "comfort_night_sched_start": "23:00",
-    "comfort_night_sched_end": "08:00",
+    "comfort_night_sched_end": "06:30",
     "comfort_arrival_target_utc": null
   },
   "success": true,
-  "message": "Curva impostata e verificata con successo: Inclinazione=0.6, Livello=0 | Temperatura Bollitore ACS impostata e verificata con successo: 10 °C | Setpoint BTicino aggiornato con successo a 26.0 °C (modalità: manual) | 🌙 Pausa Notturna ATTIVA: Casa 17.7°C → notte 17.0°C (23:00–08:00, Scarico puffer, ACS OFF (10°C)).",
+  "message": "Curva impostata e verificata con successo: Inclinazione=0.6, Livello=0 | Temperatura Bollitore ACS impostata e verificata con successo: 10 °C | Setpoint BTicino aggiornato con successo a 26.0 °C (modalità: manual) | 🌙 Pausa Notturna ATTIVA: Casa 17.7°C → notte 17.0°C (23:00–06:30, Scarico puffer, ACS OFF (10°C)).",
   "sample_logged": true,
   "api_calls": {
-    "v_reads": 7,
-    "v_writes": 5,
+    "v_reads": 6,
+    "v_writes": 4,
     "b_reads": 1,
     "b_writes": 1,
     "cron_patches": 0
