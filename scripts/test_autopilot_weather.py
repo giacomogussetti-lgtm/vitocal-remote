@@ -5410,8 +5410,8 @@ def test_87_v67_mama_mood_avatars_and_confirm_judging(cfg_file: Path, st_file: P
     for name in expected_assets:
         p = web_root / "icons" / "mood" / name
         assert p.exists() and p.stat().st_size > 2000, f"Missing/tiny asset: {p}"
-        assert f"./icons/mood/{name}?v=67" in sw_js, f"Missing precache in sw.js: {name}"
-        assert f"icons/mood/{name}?v=67" in cmd_js, f"Missing reference in commands.js: {name}"
+        assert f"./icons/mood/{name}?v=68" in sw_js, f"Missing precache in sw.js: {name}"
+        assert f"icons/mood/{name}?v=68" in cmd_js, f"Missing reference in commands.js: {name}"
         total_bytes += p.stat().st_size
     assert total_bytes < 350 * 1024, f"Mood assets too heavy: {total_bytes} bytes"
 
@@ -5429,8 +5429,9 @@ def test_87_v67_mama_mood_avatars_and_confirm_judging(cfg_file: Path, st_file: P
     assert "getMamaTempMood" in cmd_js and "preloadMamaMoodAssets" in cmd_js
     assert ".home-mama-stage" in css_src and ".confirm-mama-box" in css_src and "@keyframes mamaRageShake" in css_src
     assert "immagini per popup/" in gitignore_src
+    assert "Da sopra gli occhiali" not in cmd_js
     assert 'id="homeEnergyQuickCard"' not in html_src
-    assert 'const APP_VERSION = "v67"' in app_js and "CACHE_NAME = 'vitocal-remote-v67'" in sw_js
+    assert 'const APP_VERSION = "v68"' in app_js and "CACHE_NAME = 'vitocal-remote-v68'" in sw_js
 
 
 def main() -> int:

@@ -3074,7 +3074,7 @@ const MAMA_MOOD_TIERS = [
     tier: 0,
     key: "saint",
     cls: "is-mood-saint",
-    img: "icons/mood/mood-01-saint.webp?v=67",
+    img: "icons/mood/mood-01-saint.webp?v=68",
     badge: "😇",
     anim: "pop",
     quotes: [
@@ -3092,7 +3092,7 @@ const MAMA_MOOD_TIERS = [
     tier: 1,
     key: "ecstatic",
     cls: "is-mood-ecstatic",
-    img: "icons/mood/mood-02-ecstatic.webp?v=67",
+    img: "icons/mood/mood-02-ecstatic.webp?v=68",
     badge: "🤩",
     anim: "pop",
     quotes: [
@@ -3110,7 +3110,7 @@ const MAMA_MOOD_TIERS = [
     tier: 2,
     key: "proud",
     cls: "is-mood-proud",
-    img: "icons/mood/mood-03-proud.webp?v=67",
+    img: "icons/mood/mood-03-proud.webp?v=68",
     badge: "😉",
     anim: "pop",
     quotes: [
@@ -3128,7 +3128,7 @@ const MAMA_MOOD_TIERS = [
     tier: 3,
     key: "happy",
     cls: "is-mood-happy",
-    img: "icons/mood/mood-04-happy.webp?v=67",
+    img: "icons/mood/mood-04-happy.webp?v=68",
     badge: "😊",
     anim: "pop",
     quotes: [
@@ -3146,7 +3146,7 @@ const MAMA_MOOD_TIERS = [
     tier: 4,
     key: "sideeye",
     cls: "is-mood-sideeye",
-    img: "icons/mood/mood-05-sideeye.webp?v=67",
+    img: "icons/mood/mood-05-sideeye.webp?v=68",
     badge: "😏",
     anim: "warn",
     quotes: [
@@ -3166,13 +3166,13 @@ const MAMA_MOOD_TIERS = [
     tier: 5,
     key: "skeptic",
     cls: "is-mood-skeptic",
-    img: "icons/mood/mood-06-skeptic.webp?v=67",
+    img: "icons/mood/mood-06-skeptic.webp?v=68",
     badge: "🤨",
     anim: "warn",
     quotes: [
       "«Vi vedo eh… mettersi un golfino costa zero!»",
       "«19 gradi in montagna? E la bolletta chi la paga, Babbo Natale?»",
-      "«Da sopra gli occhiali vi dico: ripensateci subito.»",
+      "«19 gradi?! Ma almeno un pile e le calze di lana ve li siete messi?»",
     ],
     confirmQuotes: [
       "«Guardatemi bene negli occhi prima di premere Conferma…»",
@@ -3186,7 +3186,7 @@ const MAMA_MOOD_TIERS = [
     tier: 6,
     key: "annoyed",
     cls: "is-mood-annoyed",
-    img: "icons/mood/mood-07-annoyed.webp?v=67",
+    img: "icons/mood/mood-07-annoyed.webp?v=68",
     badge: "😒",
     anim: "warn",
     quotes: [
@@ -3206,7 +3206,7 @@ const MAMA_MOOD_TIERS = [
     tier: 7,
     key: "angry",
     cls: "is-mood-angry",
-    img: "icons/mood/mood-08-angry.webp?v=67",
+    img: "icons/mood/mood-08-angry.webp?v=68",
     badge: "😠",
     anim: "rage",
     quotes: [
@@ -3226,7 +3226,7 @@ const MAMA_MOOD_TIERS = [
     tier: 8,
     key: "furious",
     cls: "is-mood-furious",
-    img: "icons/mood/mood-09-furious.webp?v=67",
+    img: "icons/mood/mood-09-furious.webp?v=68",
     badge: "🤬",
     anim: "rage",
     quotes: [
@@ -3246,7 +3246,7 @@ const MAMA_MOOD_TIERS = [
     tier: 9,
     key: "inferno",
     cls: "is-mood-inferno",
-    img: "icons/mood/mood-10-inferno.webp?v=67",
+    img: "icons/mood/mood-10-inferno.webp?v=68",
     badge: "🔥",
     anim: "rage",
     quotes: [

@@ -1,6 +1,6 @@
-# PROJECT STATUS — VITOCAL REMOTE (`v67`)
+# PROJECT STATUS — VITOCAL REMOTE (`v68`)
 
-> **Ultimo aggiornamento:** `23/12/2026` | **Versione PWA/SW:** `vitocal-remote-v67` | **Test Suite:** `86/86 PASS` + `check_web_js.py 100%`
+> **Ultimo aggiornamento:** `23/12/2026` | **Versione PWA/SW:** `vitocal-remote-v68` | **Test Suite:** `87/87 PASS` + `check_web_js.py 100%`
 > **Storico dettagliato `v1–v53`:** archiviato in `docs/PROJECT_STATUS_ARCHIVE_v1_v53.md` per ridurre il consumo di token.
 
 ---
@@ -12,7 +12,12 @@
 
 ---
 
-## Rilascio Corrente: `v67` (`23/12/2026`)
+## Rilascio Corrente: `v68` (`23/12/2026`)
+- Sostituita la battuta `19.0 °C` (`skeptic`) poco incisiva con **`«19 gradi?! Ma almeno un pile e le calze di lana ve li siete messi?»`** e bump SW **`vitocal-remote-v68`**.
+
+---
+
+## Rilascio Precedente: `v67` (`23/12/2026`)
 - **"Donatina Meter" — 10 ritratti espressivi in base al setpoint & popup di conferma giudicanti**:
   - Generati con Nano Banana 3 (`gemini-nano-banana-3`) partendo dalle foto reali locali (ora escluse da Git via `.gitignore`: `immagini per popup/`) **10 ritratti coerenti `320×320` WebP** (`web/icons/mood/mood-01-saint.webp` … `mood-10-inferno.webp`, **`170.8 KB` totali**) dalla beatitudine con aureola (`≤ 14.5 °C`) alla soglia felice (`18.0 °C`), side-eye (`18.5 °C`), occhiali abbassati (`19.0 °C`), nuvoletta (`19.5 °C`), fumo (`20.0–20.5 °C`) fino al **drago sputa-fiamme (`≥ 21.0 °C`)**.
   - **Termostato Home (`#homeMamaStage`)**: sopra il dial di `#cardHomeComfort`, avatar reattivo con animazioni dedicate (`pop` / `warn` / `rage` / glow inferno), fumetto ironico cliccabile per cambiare battuta e badge fascia `#homeTempMoodBadge` preservato. Preload automatico di tutte le 10 immagini.
