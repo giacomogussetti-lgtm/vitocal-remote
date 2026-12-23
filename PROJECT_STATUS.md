@@ -1,6 +1,6 @@
-# PROJECT STATUS — VITOCAL REMOTE (`v58`)
+# PROJECT STATUS — VITOCAL REMOTE (`v59`)
 
-> **Ultimo aggiornamento:** `23/12/2026` | **Versione PWA/SW:** `vitocal-remote-v58` | **Test Suite:** `79/79 PASS` + `check_web_js.py 100%`
+> **Ultimo aggiornamento:** `23/12/2026` | **Versione PWA/SW:** `vitocal-remote-v59` | **Test Suite:** `80/80 PASS` + `check_web_js.py 100%`
 > **Storico dettagliato `v1–v53`:** archiviato in `docs/PROJECT_STATUS_ARCHIVE_v1_v53.md` per ridurre il consumo di token.
 
 ---
@@ -12,7 +12,18 @@
 
 ---
 
-## Rilascio Corrente: `v58` (`23/12/2026`)
+## Rilascio Corrente: `v59` (`23/12/2026`)
+- **Audit Sicurezza PdC per Notte Auto Live + Restyling Moderno Home UI**:
+  - **4 fix sicurezza backend (`scripts/autopilot.py`, `scripts/cloud_commander.py`)**:
+    1. **Lock target `Auto` anti-oscillazione meteo** (`comfort_night_auto_locked_temp_c`): blocca la T notturna scelta a inizio notte contro gli aggiornamenti Open-Meteo ogni 3h; il bypass gelo live (`OAT ≤ -6.0 °C` o `night_min ≤ -7.0 °C` o `next_day_max < 0.0 °C`) rompe sempre il lock.
+    2. **Guardia gelo Puffer / BPHE nel box freddo (`BUF ≤ 14.0 °C`)**: forza l'uscita immediata da `NIGHT_SETBACK_PAUSE` (anche in Manuale e prima dei 45m) pre-aprendo la Grundfos, e blocca nuovi ingressi finché `BUF ≤ 14.0 °C`.
+    3. **Guardia `trim_k` post-pausa 3h** (`comfort_last_pause_exit_utc` + `slope_1h ≤ 0.05`): impedisce drift `+1 K` al mattino mentre la regressione 3h include ancora la coda notturna.
+    4. **Soglia `-1.5 °C` calibrata (`est_drop ≥ 1.15`)**: evita risvegli anticipati alle 06:40 in brina su notti `+1.5 °C` con giornata mite/soleggiata.
+  - **Restyling Home (`vitocal-remote-v59`)**: Hero card dark-glass unificata, bordi puliti (rimossi neon pesanti), nascosto maxi-bottone CTA quando la modalità è già attiva, nuovo **controllo segmentato 3 vie `Spenta | ✨ Auto | Manuale`** (`#homeNightSegCtrl`) con avviso scarto manuale `≥ 2.5 °C`, switch pillola moderno per `🚿 Acqua Calda` (`home-switch-track`), strip timer discreta se non programmata, help `home_comfort_night` e pillola boot aggiornati.
+
+---
+
+## Rilascio Precedente: `v58` (`23/12/2026`)
 - **Fascia Notturna Ottimale (`22:30–08:30`), Temperatura Notturna Adattiva (`🤖 Auto` vs `🎛️ Manuale`) & Fix Trim Post-Pausa**:
   - **Backend (`scripts/autopilot.py`, `scripts/cloud_commander.py`)**: nuovi default **`22:30 → 08:30`** e `comfort_night_sched_mode = "auto"`, funzione `compute_recommended_night_temp_c` (`-1.0 / -1.5 °C` in base a meteo/sole/durata finestra, cap `-1.5 °C` per rientro sempre in `APPROACH`, bypass gelo polare `night_min ≤ -7 °C` o `next_day_max < 0 °C`), anti-pendolamento `v57.1` (`+0.3 °C` 1° ingresso, min `45m` pausa, dopo riavvio min `90m` marcia + `+0.5 °C`), e fix `and comp_was_heating` su `comfort_trim_k += 1` (evita drift `+1 K` al risveglio dopo pausa).
   - **PWA (`vitocal-remote-v58`)**: pillole `🤖 Auto (consigliata)` / `🎛️ Manuale` in `#homeNightConfigPanel`, riepilogo live `computeRecommendedNightTempClient` 1:1 con Python, stepper visibile solo in Manuale, help `home_comfort_night` aggiornato.

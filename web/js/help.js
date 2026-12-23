@@ -31,9 +31,9 @@ const HELP_CATALOG = {
   },
   home_comfort_night: {
     title: "🌙 Temperatura Notturna Adattiva (22:30–08:30)",
-    what: "Fascia consigliata 22:30–08:30 (10 ore): sfrutta la Silent Mode serale (22:00) e salta le ore più fredde e umide dell'alba (06:00–08:30). Finché la casa è sopra la soglia, la pompa si spegne davvero (scarico puffer e stop Grundfos) così il pavimento si rinfresca e si evitano sbrinamenti notturni.",
-    impact: "In modalità «🤖 Auto» sceglie da sola tra −1,0 °C e −1,5 °C rispetto al giorno usando le previsioni meteo (mai oltre −1,5 °C così al mattino riparte sempre dolce in APPROACH, e con bypass automatico in gelo intenso). In «🎛️ Manuale» scegli liberamente la temperatura. L'isteresi anti-pendolamento garantisce minimo 45 min di pausa e, dopo un eventuale riavvio, almeno 90 min di marcia e +0,5 °C prima di poter ristaccare.",
-    tip: "Se la casa è ancora fredda in risalita dopo un'assenza, la riduzione notturna si sospende da sola finché non arrivate a regime. Quando sei pronto, premi «✅ Conferma e Invia»."
+    what: "Controllo a 3 vie «Spenta / ✨ Auto / Manuale» sulla fascia consigliata 22:30–08:30 (10 ore). Sfrutta la Silent Mode serale (22:00) e salta le ore più fredde e umide dell'alba (06:00–08:30): finché casa è sopra la soglia, la pompa di calore si spegne davvero (scarico puffer e stop Grundfos) così il pavimento si rinfresca e si evitano sbrinamenti notturni.",
+    impact: "In «✨ Auto» sceglie da sola −1,0 / −1,5 °C dal meteo e blocca quel target per tutta la notte (evitando riavvii da aggiornamenti meteo), con bypass automatico in gelo intenso (previsione ≤ −7 °C o esterno live ≤ −6 °C). In qualsiasi modalità una guardia di sicurezza riattiva la circolazione se il puffer nel box scende ≤ 14 °C. L'isteresi anti-pendolamento garantisce 45 min di pausa min e, dopo un riavvio, 90 min di marcia min e +0,5 °C prima di poter ristaccare.",
+    tip: "Se la casa è fredda in risalita dopo un'assenza, la riduzione notturna si sospende da sola finché non arrivate a regime. Dopo ogni modifica premi «✅ Conferma e Invia»."
   },
   home_comfort_dhw: {
     title: "🚿 Acqua Calda (Docce & Sanitari)",

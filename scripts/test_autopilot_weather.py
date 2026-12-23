@@ -4782,7 +4782,7 @@ def test_78_v57_night_commander_logger_and_pwa_ui(cfg_file: Path, st_file: Path,
     sw_js = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
     logger_py = (BASE_DIR / "scripts" / "cloud_logger.py").read_text(encoding="utf-8")
 
-    for marker in ("chkHomeNightSched", "homeNightConfigPanel", "btnHomeNightTempMinus", "btnHomeNightTempPlus", "selHomeNightStart", "selHomeNightEnd", "home_comfort_night"):
+    for marker in ("homeNightSegCtrl", "homeNightConfigPanel", "btnHomeNightTempMinus", "btnHomeNightTempPlus", "selHomeNightStart", "selHomeNightEnd", "home_comfort_night"):
         assert marker in html_src, f"Missing {marker} in index.html"
     assert "home_comfort_night" in help_js
     assert "NIGHT_SETBACK_PAUSE" in cmd_js and "comfort_night_sched_enabled" in cmd_js and "night_custom" in cmd_js
@@ -4800,8 +4800,8 @@ def test_79_v58_adaptive_night_temp_and_post_pause_trim_guard(cfg_file: Path, st
     r_mild = autopilot.compute_recommended_night_temp_c(18.0, 10.0, 1.0, upcoming_night_min_oat_c=0.0, next_day_max_oat_c=8.0, next_day_max_solar_wm2=250.0)
     assert r_mild["target_c"] == 16.5 and r_mild["delta_c"] == 1.5 and r_mild["bypassed_freeze"] is False
 
-    # 18.0 C, 10h, milder night (+1.5 C -> est_drop 1.23 < 1.25) -> -1.0 C (17.0 C)
-    r_milder = autopilot.compute_recommended_night_temp_c(18.0, 10.0, 2.0, upcoming_night_min_oat_c=1.5, next_day_max_oat_c=8.0, next_day_max_solar_wm2=250.0)
+    # 18.0 C, 10h, truly mild night (+3.5 C -> est_drop 1.07 < 1.15) -> -1.0 C (17.0 C)
+    r_milder = autopilot.compute_recommended_night_temp_c(18.0, 10.0, 4.0, upcoming_night_min_oat_c=3.5, next_day_max_oat_c=8.0, next_day_max_solar_wm2=250.0)
     assert r_milder["target_c"] == 17.0 and r_milder["delta_c"] == 1.0 and r_milder["bypassed_freeze"] is False
 
     # 18.0 C, 10h, cloudy/cool tomorrow (+3.5 C, 0 W/m2) -> -1.0 C (17.0 C)
@@ -4903,11 +4903,156 @@ def test_79_v58_adaptive_night_temp_and_post_pause_trim_guard(cfg_file: Path, st
     help_js = (BASE_DIR / "web" / "js" / "help.js").read_text(encoding="utf-8")
     app_js = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
     sw_js = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
-    assert "homeNightModePills" in html_src and "homeNightAutoSummary" in html_src and "homeNightManualRow" in html_src
-    assert ".home-night-mode-pills" in css_src and ".home-night-auto-summary" in css_src
+    assert "homeNightSegCtrl" in html_src and "homeNightAutoSummary" in html_src and "homeNightManualRow" in html_src
+    assert ".home-seg-ctrl" in css_src and ".home-night-auto-summary" in css_src
     assert "computeRecommendedNightTempClient" in cmd_js and "comfort_night_sched_mode" in cmd_js
     assert "22:30–08:30" in help_js
-    assert 'const APP_VERSION = "v58"' in app_js and "CACHE_NAME = 'vitocal-remote-v58'" in sw_js
+    assert 'const APP_VERSION = "v' in app_js and "CACHE_NAME = 'vitocal-remote-v" in sw_js
+
+
+def test_80_v59_auto_night_safety_guards_and_modern_ui(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    tz = _rome_tz()
+    cfg_auto = dict(
+        autopilot.DEFAULT_CONFIG,
+        enabled=True,
+        mode="comfort_home",
+        comfort_target_temp_c=18.0,
+        comfort_night_sched_enabled=True,
+        comfort_night_sched_mode="auto",
+        comfort_night_sched_start="22:30",
+        comfort_night_sched_end="08:30",
+    )
+
+    # A) Mid-night weather drift lock + live polar freeze override (OAT <= -6.0 C)
+    res_lock1 = autopilot.eval_comfort_custom_night_schedule(
+        18.0, 17.8, datetime(2026, 12, 23, 23, 0, tzinfo=tz), cfg_auto,
+        prev_latched=False, oat_c=2.0, upcoming_night_min_oat_c=1.5,
+        next_day_max_oat_c=8.0, next_day_max_solar_wm2=250.0,
+    )
+    assert res_lock1["active"] is True and res_lock1["night_target_c"] == 16.5 and res_lock1["auto_locked_temp_c"] == 16.5
+
+    # Open-Meteo turns cloudy (+2.0 C max, 0 W/m2) at 01:30 -> lock holds 16.5 C (no mid-night flip to 17.0!)
+    res_lock2 = autopilot.eval_comfort_custom_night_schedule(
+        18.0, 16.9, datetime(2026, 12, 24, 1, 30, tzinfo=tz), cfg_auto,
+        prev_latched=True, oat_c=2.0, upcoming_night_min_oat_c=1.5,
+        next_day_max_oat_c=2.0, next_day_max_solar_wm2=0.0,
+        prev_auto_locked_temp_c=res_lock1["auto_locked_temp_c"],
+    )
+    assert res_lock2["active"] is True and res_lock2["night_target_c"] == 16.5 and res_lock2["auto_locked_temp_c"] == 16.5
+
+    # Sudden live polar freeze (OAT=-6.5 C) breaks the lock immediately!
+    res_brk = autopilot.eval_comfort_custom_night_schedule(
+        18.0, 16.9, datetime(2026, 12, 24, 2, 30, tzinfo=tz), cfg_auto,
+        prev_latched=True, oat_c=-6.5, upcoming_night_min_oat_c=1.5,
+        next_day_max_oat_c=8.0, next_day_max_solar_wm2=250.0,
+        prev_auto_locked_temp_c=res_lock1["auto_locked_temp_c"],
+    )
+    assert res_brk["active"] is False and res_brk["bypassed_freeze"] is True and res_brk["auto_locked_temp_c"] is None
+
+    # B) Cold-box puffer floor (BUF <= 14.0 C) forces immediate exit even in Manual mode & before 45m hold, and blocks entry
+    cfg_man = dict(cfg_auto, comfort_night_sched_mode="manual", comfort_night_sched_temp_c=15.0)
+    t_exit_loc = datetime(2026, 12, 24, 1, 20, tzinfo=tz)
+    t_exit_u = t_exit_loc.astimezone(timezone.utc)
+    st_paused = dict(
+        autopilot.DEFAULT_STATE,
+        state="COMFORT_ACTIVE",
+        comfort_started_utc="2026-12-20T08:00:00+00:00",
+        comfort_phase="NIGHT_SETBACK_PAUSE",
+        comfort_night_sched_latched=True,
+        comfort_night_pause_since_utc=(t_exit_u - timedelta(minutes=20)).isoformat(),
+        comfort_solar_gf_paused=True,
+        comfort_schedule_24h_applied=True,
+        comfort_v43_trim_migrated=True,
+        comfort_v55_slope_migrated=True,
+    )
+    sample_cold_buf = {
+        "timestamp_utc": t_exit_u.isoformat(),
+        "indoor_temp_bticino_c": 17.2,
+        "indoor_setpoint_bticino_c": 7.0,
+        "external_temp_c": -1.0,
+        "buffer_temp_c": 13.8,
+        "pdc_supply_temp_c": 13.8,
+        "pdc_return_temp_c": 13.5,
+        "heating_curve_slope": 0.6,
+        "heating_curve_shift": 0,
+        "normal_setpoint_c": 18.0,
+        "reduced_setpoint_c": 18.0,
+        "dhw_setpoint_c": 10.0,
+        "active_mode": "standby",
+        "active_program": "normal",
+        "grundfos_pump_active": 0,
+        "compressor_active": 0,
+        "compressor_modulation_percent": 0,
+        "compressor_phase": "off",
+    }
+    res_buf_exit = autopilot._run_comfort_home_tick(
+        cfg=dict(cfg_man), st=dict(st_paused), sample=sample_cold_buf, t_in_f=17.2, oat=-1.0,
+        curve_slope=0.6, curve_shift=0, slope_c_h=-0.1, gf_active=0, now_utc=t_exit_u,
+        dry_run=True, recent_samples=[sample_cold_buf], now_local=t_exit_loc, weather_hourly=[], oat_bias_c=0.0,
+    )
+    assert res_buf_exit["comfort_phase"] != "NIGHT_SETBACK_PAUSE"
+    assert res_buf_exit["comfort_solar_gf_paused"] is False
+    assert res_buf_exit["comfort_smart_plan"]["night_puffer_cold_guard"] is True
+    assert res_buf_exit["comfort_last_pause_exit_utc"] == t_exit_u.isoformat()
+
+    # Blocks fresh entry if BUF <= 14.0 C
+    st_fresh = dict(st_paused, comfort_phase="MAINTAIN", comfort_night_pause_since_utc=None, comfort_night_sched_latched=False, comfort_solar_gf_paused=False)
+    res_buf_block = autopilot._run_comfort_home_tick(
+        cfg=dict(cfg_man), st=dict(st_fresh), sample={**sample_cold_buf, "buffer_temp_c": 13.9, "grundfos_pump_active": 1},
+        t_in_f=17.8, oat=-1.0, curve_slope=0.6, curve_shift=0, slope_c_h=-0.1, gf_active=1, now_utc=t_exit_u,
+        dry_run=True, recent_samples=[sample_cold_buf], now_local=t_exit_loc, weather_hourly=[], oat_bias_c=0.0,
+    )
+    assert res_buf_block["comfort_phase"] != "NIGHT_SETBACK_PAUSE"
+
+    # C) 3h post-pause trim_k recovery guard blocks +1 K drift even when heating_duty >= 0.40
+    t_0930_loc = datetime(2026, 12, 24, 9, 30, tzinfo=tz)
+    t_0930_u = t_0930_loc.astimezone(timezone.utc)
+    hist_warm = []
+    for i in range(10):
+        ts_i = t_0930_u - timedelta(minutes=5 * (9 - i))
+        hist_warm.append({
+            "timestamp_utc": ts_i.isoformat(),
+            "indoor_temp_bticino_c": 17.0,
+            "external_temp_c": 2.0,
+            "buffer_temp_c": 31.0,
+            "pdc_supply_temp_c": 32.0,
+            "pdc_return_temp_c": 30.0,
+            "compressor_active": 1 if i >= 5 else 0,  # duty = 0.50 >= 0.40
+            "compressor_modulation_percent": 45 if i >= 5 else 0,
+            "active_mode": "dhwAndHeating",
+            "active_program": "normal",
+        })
+    st_post = dict(
+        autopilot.DEFAULT_STATE,
+        state="COMFORT_ACTIVE",
+        comfort_started_utc="2026-12-20T08:00:00+00:00",
+        comfort_phase="APPROACH",
+        comfort_trim_k=1,
+        comfort_last_trim_utc=None,
+        comfort_last_pause_exit_utc=(t_0930_u - timedelta(hours=1)).isoformat(),
+        comfort_schedule_24h_applied=True,
+        comfort_v43_trim_migrated=True,
+        comfort_v55_slope_migrated=True,
+    )
+    res_post = autopilot._run_comfort_home_tick(
+        cfg=dict(cfg_auto), st=st_post, sample=hist_warm[-1], t_in_f=17.0, oat=2.0,
+        curve_slope=0.6, curve_shift=0, slope_c_h=-0.05, gf_active=1, now_utc=t_0930_u,
+        dry_run=True, recent_samples=hist_warm, now_local=t_0930_loc, weather_hourly=[], oat_bias_c=0.0,
+    )
+    assert res_post["comfort_trim_k"] == 1, f"Expected post-pause 3h guard to block trim_k += 1, got {res_post['comfort_trim_k']}"
+
+    # D) Modern decluttered Home UI v59 markers
+    html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
+    css_src = (BASE_DIR / "web" / "css" / "styles.css").read_text(encoding="utf-8")
+    cmd_js = (BASE_DIR / "web" / "js" / "commands.js").read_text(encoding="utf-8")
+    app_js = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    sw_js = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
+    for m in ('id="homeNightSegCtrl"', 'data-night-seg="off"', 'data-night-seg="auto"', 'data-night-seg="manual"', 'home-switch-track', 'id="homeNightDeltaWarn"'):
+        assert m in html_src, f"Missing {m} in index.html"
+    assert ".home-mode-card.is-active-comfort .home-cta-comfort" in css_src
+    assert ".home-switch-track" in css_src and ".home-dhw-auto-strip.is-scheduled" in css_src
+    assert "estDrop >= 1.15" in cmd_js and "useLockedNightAuto" in cmd_js
+    assert 'const APP_VERSION = "v59"' in app_js and "CACHE_NAME = 'vitocal-remote-v59'" in sw_js
 
 
 def main() -> int:
@@ -4994,6 +5139,7 @@ def main() -> int:
         ("77. Fascia notturna custom 23-08 con pausa reale & guardia risalita (v57)", test_77_v57_custom_night_schedule_true_pause_and_warmup_guard),
         ("78. Commander, logger & PWA Temperatura Notturna (v57)", test_78_v57_night_commander_logger_and_pwa_ui),
         ("79. Notte adattiva Auto/Manuale 22:30-08:30 & fix trim post-pausa (v58)", test_79_v58_adaptive_night_temp_and_post_pause_trim_guard),
+        ("80. Sicurezza PdC Notte Auto (lock, BUF<=14, trim 3h) & UI moderna (v59)", test_80_v59_auto_night_safety_guards_and_modern_ui),
     ]
     for title, fn in cases:
         _run_case(title, fn)

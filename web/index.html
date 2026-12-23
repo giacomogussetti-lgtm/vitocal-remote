@@ -10,13 +10,13 @@
   <title>Vitocal Remote - SCADA Mobile</title>
   
   <!-- PWA Manifest & Icons -->
-  <link rel="manifest" href="manifest.json?v=58">
-  <link rel="icon" type="image/png" sizes="192x192" href="icons/logo-app-192.png?v=58">
-  <link rel="apple-touch-icon" sizes="180x180" href="icons/logo-app-180.png?v=58">
-  <link rel="apple-touch-icon" sizes="192x192" href="icons/logo-app-192.png?v=58">
+  <link rel="manifest" href="manifest.json?v=59">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/logo-app-192.png?v=59">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/logo-app-180.png?v=59">
+  <link rel="apple-touch-icon" sizes="192x192" href="icons/logo-app-192.png?v=59">
 
   <!-- CSS Stylesheet -->
-  <link rel="stylesheet" href="css/styles.css?v=58">
+  <link rel="stylesheet" href="css/styles.css?v=59">
 
   <!-- Chart.js & Continuous Time Date Adapter (Offline First & PWA Ready) -->
   <script src="js/chart.min.js"></script>
@@ -29,7 +29,7 @@
     <div class="app-boot-aurora"></div>
     <div class="app-boot-overlay">
       <div class="app-boot-brand-row">
-        <img src="icons/logo-app-192.png?v=58" alt="Vitocal" class="app-boot-avatar">
+        <img src="icons/logo-app-192.png?v=59" alt="Vitocal" class="app-boot-avatar">
         <div>
           <div class="app-boot-title">VITOCAL REMOTE</div>
           <div class="app-boot-sub">Casa in Montagna · SCADA</div>
@@ -47,12 +47,12 @@
   <!-- Top Navigation Header -->
   <header>
     <div class="brand">
-      <img src="icons/logo-app-192.png?v=58" alt="Logo" class="brand-icon">
+      <img src="icons/logo-app-192.png?v=59" alt="Logo" class="brand-icon">
       <div>
         <div class="brand-title">VITOCAL REMOTE</div>
       </div>
       <span class="brand-badge">SCADA</span>
-      <span class="brand-version-pill" id="appVersionBadge" title="Versione app installata">v58</span>
+      <span class="brand-version-pill" id="appVersionBadge" title="Versione app installata">v59</span>
     </div>
 
     <div class="header-actions">
@@ -225,26 +225,25 @@
           <!-- Visible when Riscaldamento Casa is ACTIVE -->
           <div class="home-targets-panel" id="homeComfortActivePanel" style="display: none;">
             <div class="home-night-subblock">
-              <div class="home-dhw-row-top">
-                <label class="home-dhw-check-card home-night-check-card" id="homeNightCheckCard" for="chkHomeNightSched">
-                  <input type="checkbox" id="chkHomeNightSched" class="home-dhw-checkbox home-night-checkbox">
-                  <div class="home-dhw-subbtn-left">
-                    <span class="home-dhw-subbtn-title">🌙 Temperatura Notturna</span>
-                    <span class="home-dhw-subbtn-hint" id="homeNightSubHint">Spenta — segue la temperatura giorno</span>
-                  </div>
+              <div class="home-subrow-head">
+                <div class="home-subrow-title-wrap">
+                  <span class="home-subrow-title">🌙 Temperatura Notturna</span>
+                  <span class="home-night-live-chip" id="homeNightSubHint">Spenta</span>
                   <span class="home-dirty-pill" id="homeNightDirtyTag" style="display: none;">Da inviare</span>
-                </label>
+                </div>
                 <button type="button" class="help-info-btn help-q-btn" data-help-key="home_comfort_night" aria-label="Aiuto Temperatura Notturna">?</button>
               </div>
+              <div class="home-seg-ctrl" id="homeNightSegCtrl" role="group" aria-label="Modalità temperatura notturna">
+                <button type="button" class="home-seg-btn is-active" data-night-seg="off">Spenta</button>
+                <button type="button" class="home-seg-btn" data-night-seg="auto">✨ Auto</button>
+                <button type="button" class="home-seg-btn" data-night-seg="manual">Manuale</button>
+              </div>
               <div id="homeNightConfigPanel" class="home-night-config-panel" style="display: none;">
-                <div class="home-night-mode-pills" id="homeNightModePills">
-                  <button type="button" class="home-ramp-pill home-night-mode-pill is-active" data-night-mode="auto">🤖 Auto (consigliata)</button>
-                  <button type="button" class="home-ramp-pill home-night-mode-pill" data-night-mode="manual">🎛️ Manuale</button>
-                </div>
                 <div class="home-night-auto-summary" id="homeNightAutoSummary" style="display: none;"></div>
                 <div class="home-stepper-row home-stepper-row-sm" id="homeNightManualRow" style="display: none;">
                   <div class="home-stepper-info">
                     <span class="home-stepper-label-sm">Temperatura Notte</span>
+                    <span class="home-night-delta-warn" id="homeNightDeltaWarn" style="display: none;"></span>
                   </div>
                   <div class="home-stepper-ctrl home-stepper-sm">
                     <button type="button" class="home-step-btn-sm home-night-step-btn" id="btnHomeNightTempMinus" aria-label="Abbassa temperatura notturna">−</button>
@@ -253,28 +252,28 @@
                   </div>
                 </div>
                 <div class="home-night-hours-row">
-                  <label class="home-night-time-field" for="selHomeNightStart">
-                    <span>Dalle</span>
-                    <select id="selHomeNightStart" class="home-night-time-select"></select>
-                  </label>
-                  <label class="home-night-time-field" for="selHomeNightEnd">
-                    <span>Alle</span>
-                    <select id="selHomeNightEnd" class="home-night-time-select"></select>
-                  </label>
+                  <span class="home-night-hours-lbl">🕒 Fascia</span>
+                  <div class="home-night-time-pair">
+                    <select id="selHomeNightStart" class="home-night-time-select" aria-label="Inizio fascia notturna"></select>
+                    <span class="home-night-time-sep" aria-hidden="true">→</span>
+                    <select id="selHomeNightEnd" class="home-night-time-select" aria-label="Fine fascia notturna"></select>
+                  </div>
                 </div>
-                <div class="home-night-info-hint" id="homeNightInfoHint">Spegne la PdC finché casa scende alla T notte; si sospende da sola se casa è fredda in risalita.</div>
               </div>
             </div>
 
             <div class="home-dhw-subblock is-flush home-dhw-after-night">
               <div class="home-dhw-row-top">
-                <label class="home-dhw-check-card" id="homeDhwCheckCard" for="chkHomeComfortDhw">
-                  <input type="checkbox" id="chkHomeComfortDhw" class="home-dhw-checkbox">
+                <label class="home-dhw-check-card home-switch-row" id="homeDhwCheckCard" for="chkHomeComfortDhw">
                   <div class="home-dhw-subbtn-left">
-                    <span class="home-dhw-subbtn-title">🚿 Acqua Calda (Docce)</span>
+                    <div class="home-subrow-title-wrap">
+                      <span class="home-subrow-title">🚿 Acqua Calda (Docce)</span>
+                      <span class="home-dirty-pill" id="homeComfortDhwToggleDirtyTag" style="display: none;">Da inviare</span>
+                    </div>
                     <span class="home-dhw-subbtn-hint" id="homeDhwSubHint">Spenta</span>
                   </div>
-                  <span class="home-dirty-pill" id="homeComfortDhwToggleDirtyTag" style="display: none;">Da inviare</span>
+                  <input type="checkbox" id="chkHomeComfortDhw" class="home-switch-input">
+                  <span class="home-switch-track" aria-hidden="true"></span>
                 </label>
                 <button type="button" class="help-info-btn help-q-btn" data-help-key="home_comfort_dhw" aria-label="Aiuto Acqua Calda">?</button>
               </div>
@@ -1668,7 +1667,7 @@
       <div class="cmd-subbox" style="margin-bottom: 10px;">
         <p style="margin: 0; font-size: 0.78rem;">Modalità attuale: <strong id="backendStatusBadge" style="color: #38bdf8;">Cloud GitHub (24/7)</strong></p>
         <div class="settings-version-row">
-          <span>Versione app: <strong id="settingsAppVersionBadge" style="color: #10b981;">v58</strong></span>
+          <span>Versione app: <strong id="settingsAppVersionBadge" style="color: #10b981;">v59</strong></span>
           <button type="button" class="btn-mini-tool" id="btnForcePwaReload">↻ Forza aggiornamento</button>
         </div>
       </div>
@@ -1835,12 +1834,12 @@
   <div id="toast"></div>
 
   <!-- Scripts -->
-  <script src="js/synoptic.js?v=58"></script>
-  <script src="js/charts.js?v=58"></script>
-  <script src="js/analytics.js?v=58"></script>
-  <script src="js/commands.js?v=58"></script>
-  <script src="js/help.js?v=58"></script>
-  <script src="js/invite.js?v=58"></script>
-  <script src="js/app.js?v=58"></script>
+  <script src="js/synoptic.js?v=59"></script>
+  <script src="js/charts.js?v=59"></script>
+  <script src="js/analytics.js?v=59"></script>
+  <script src="js/commands.js?v=59"></script>
+  <script src="js/help.js?v=59"></script>
+  <script src="js/invite.js?v=59"></script>
+  <script src="js/app.js?v=59"></script>
 </body>
 </html>
