@@ -67,7 +67,7 @@
   "comfort_arrival_target_utc": null,
   "comfort_pre_arrival_hold_c": null,
   "comfort_low_load_night_pause_enabled": true,
-  "comfort_night_sched_enabled": false,
+  "comfort_night_sched_enabled": true,
   "comfort_night_sched_mode": "auto",
   "comfort_night_sched_temp_c": 17.0,
   "comfort_night_sched_start": "23:00",
