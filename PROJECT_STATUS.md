@@ -1,6 +1,6 @@
-# PROJECT STATUS — VITOCAL REMOTE (`v62`)
+# PROJECT STATUS — VITOCAL REMOTE (`v63`)
 
-> **Ultimo aggiornamento:** `23/12/2026` | **Versione PWA/SW:** `vitocal-remote-v62` | **Test Suite:** `83/83 PASS` + `check_web_js.py 100%`
+> **Ultimo aggiornamento:** `23/12/2026` | **Versione PWA/SW:** `vitocal-remote-v63` | **Test Suite:** `84/84 PASS` + `check_web_js.py 100%`
 > **Storico dettagliato `v1–v53`:** archiviato in `docs/PROJECT_STATUS_ARCHIVE_v1_v53.md` per ridurre il consumo di token.
 
 ---
@@ -12,7 +12,14 @@
 
 ---
 
-## Rilascio Corrente: `v62` (`23/12/2026`)
+## Rilascio Corrente: `v63` (`23/12/2026`)
+- **`✨ Auto fresca` gestisce automaticamente anche la fascia oraria `22:30–08:30` (+ Optimum Start) e nasconde i selettori orario**:
+  - **Backend (`scripts/autopilot.py`, `scripts/cloud_commander.py`)**: in `eval_comfort_custom_night_schedule`, quando `sched_mode == "auto"` usa sempre **`22:30 → 08:30`** ignorando eventuali orari manuali residui (come `23:00–06:30` sul cloud), mentre `manual` continua a rispettare gli orari scelti dall'utente.
+  - **PWA (`web/index.html`, `web/js/commands.js`, `web/js/help.js`, SW `vitocal-remote-v63`)**: nascosta `#homeNightHoursRow` quando è attiva `✨ Auto fresca` (visibile solo in `🎛️ Scegli io`), testo riepilogo auto esplicito (`Orario automatico 22:30 → 08:30`), `nightDirty` ignora differenze orarie in Auto. Aggiornato `test_78` (esplicita `mode="manual"`) e aggiunto `test_84` (**84/84 PASS**).
+
+---
+
+## Rilascio Precedente: `v62` (`23/12/2026`)
 - **Restyling Home UX a prova di nonno/bambino (2 schede separate, termostato giocoso & popup Notte)**:
   - **Separazione schede (`web/index.html`, `web/css/styles.css`, `web/js/commands.js`)**: quando `CALDO IN CASA` è attivo, la schermata principale si divide in **`🔥 CALDO IN CASA`** (`#cardHomeComfort`, termostato centrale grande `[ − ]  😊 18.0 °C  [ + ]` con badge umore `🧊/🧣/😊/☀️` + 1 sola riga cliccabile `#btnOpenNightModal`) e **`🚿 ACQUA CALDA (DOCCE)`** (`#cardHomeDhw`, scheda autonoma con switch, timer arrivo, gradi e `⚡ Doccia Extra`).
   - **Popup Temperatura di Notte (`#nightSchedModal`)**: rimossa l'etichetta fuorviante `"Spenta"` → **`☀️ Uguale al giorno | ✨ Auto fresca | 🎛️ Scegli io`**, testo caldo senza tecnicismi (eliminato *"decumulo dolce ottimale"*), header/footer fissi con `✕ Chiudi` rossa (`has-scroll-body`), pulsante diretto `✅ Conferma e Invia`.

@@ -30,8 +30,8 @@ const HELP_CATALOG = {
     tip: "Preserva l'inerzia termica evitando lo svuotamento completo del puffer e i picchi serali all'88% di modulazione."
   },
   home_comfort_night: {
-    title: "🌙 Temperatura di Notte (22:30–08:30)",
-    what: "Il riscaldamento resta sempre acceso e sicuro. Scegli tra 3 opzioni: «☀️ Uguale al giorno» (nessun cambio), «✨ Auto fresca» (sceglie da sola −1,0 o −1,5 °C guardando il meteo della notte) oppure «🎛️ Scegli io» (imposti tu i gradi).",
+    title: "🌙 Temperatura di Notte",
+    what: "Il riscaldamento resta sempre acceso e sicuro. Scegli tra 3 opzioni: «☀️ Uguale al giorno» (nessun cambio), «✨ Auto fresca» (fa tutto da sola: abbassa di −1,0 o −1,5 °C guardando il meteo e gestisce automaticamente la fascia 22:30–08:30 con risveglio anticipato) oppure «🎛️ Scegli io» (imposti tu sia i gradi sia gli orari).",
     impact: "Quando è più fresca la pompa riposa davvero di notte ed evita sbrinamenti inutili. In «✨ Auto fresca» blocca il valore scelto per tutta la notte, anticipa dolcemente il risveglio (0–90 min dopo le 06:00) se serve e riparte piano per non consumare troppo. Se il puffer scende sotto 14 °C si riaccende da sola.",
     tip: "Se la casa è ancora fredda dopo un arrivo, la riduzione notturna si sospende da sola finché non siete al caldo. Dopo ogni modifica premi «✅ Conferma e Invia»."
   },

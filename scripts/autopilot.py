@@ -933,9 +933,11 @@ def eval_comfort_custom_night_schedule(
     prev_optimum_start_active: bool = False,
 ) -> dict[str, Any]:
     """
-    Evaluates the user-configurable custom night temperature schedule (v58, default 22:30-08:30, Auto).
-      - Opt-in (`comfort_night_sched_enabled`), modes: 'auto' (weather-adaptive -1.0/-1.5 C + freeze bypass)
-        or 'manual' (fixed `comfort_night_sched_temp_c`).
+    Evaluates the user-configurable custom night temperature schedule (v58/v63, default 22:30-08:30, Auto).
+      - Opt-in (`comfort_night_sched_enabled`), modes:
+          * 'auto': manages BOTH target temp (weather-adaptive -1.0/-1.5 C + freeze bypass) AND the
+            optimal 22:30-08:30 window (+ Optimum Start morning pre-start), ignoring stale manual hours.
+          * 'manual': uses fixed `comfort_night_sched_temp_c` and custom start/end hours.
       - Never raises target above `base_target_c`.
       - Warm-up guard ("heating up spinto"): bypasses setback whenever the house is in cold recovery
         (scheduled wait, arrival ramp, fast ramp, PREHEAT_NORMAL, or unlatched T_in < base_target - 0.8 C).
@@ -944,8 +946,13 @@ def eval_comfort_custom_night_schedule(
     """
     enabled = bool(cfg.get("comfort_night_sched_enabled", False))
     sched_mode = "manual" if str(cfg.get("comfort_night_sched_mode") or "auto").strip().lower() == "manual" else "auto"
-    start_str = str(cfg.get("comfort_night_sched_start") or "22:30")
-    end_str = str(cfg.get("comfort_night_sched_end") or "08:30")
+    if sched_mode == "auto":
+        # v63: Auto mode owns the optimal night window (22:30-08:30 + Optimum Start) regardless of stale manual hours
+        start_str = "22:30"
+        end_str = "08:30"
+    else:
+        start_str = str(cfg.get("comfort_night_sched_start") or "22:30")
+        end_str = str(cfg.get("comfort_night_sched_end") or "08:30")
     raw_nt = float(cfg.get("comfort_night_sched_temp_c") if cfg.get("comfort_night_sched_temp_c") is not None else 17.0)
     manual_night_t = round(max(10.0, min(23.0, raw_nt)) * 2.0) / 2.0
     base_r = round(float(base_target_c), 1)

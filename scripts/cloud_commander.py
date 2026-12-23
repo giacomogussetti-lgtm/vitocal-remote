@@ -1620,9 +1620,11 @@ def execute_command(
                 messages.extend([msg_c, msg_d, msg_b, st["last_action_reason"]])
             else:
                 night_note = (
-                    f", Notte {'Auto ' if saved_cfg.get('comfort_night_sched_mode', 'auto') == 'auto' else ''}"
-                    f"{float(saved_cfg.get('comfort_night_sched_temp_c') or 17.0):.1f}°C "
-                    f"({saved_cfg.get('comfort_night_sched_start') or '22:30'}–{saved_cfg.get('comfort_night_sched_end') or '08:30'})"
+                    (
+                        f", Notte Auto (22:30–08:30)"
+                        if saved_cfg.get("comfort_night_sched_mode", "auto") == "auto"
+                        else f", Notte {float(saved_cfg.get('comfort_night_sched_temp_c') or 17.0):.1f}°C ({saved_cfg.get('comfort_night_sched_start') or '22:30'}–{saved_cfg.get('comfort_night_sched_end') or '08:30'})"
+                    )
                     if saved_cfg.get("comfort_night_sched_enabled")
                     else ""
                 )

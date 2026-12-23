@@ -3383,21 +3383,21 @@ function initHomeTabUI() {
     const nEn = Boolean(homeTabState.nightSchedEnabled);
     const nMode = homeTabState.nightSchedMode === "manual" ? "manual" : "auto";
     const nT = Number(homeTabState.nightSchedTempC);
-    const nStart = homeTabState.nightSchedStart || "22:30";
-    const nEnd = homeTabState.nightSchedEnd || "08:30";
-    if (nEn && nStart === nEnd) {
+    const effNStart = nMode === "auto" ? "22:30" : (homeTabState.nightSchedStart || "22:30");
+    const effNEnd = nMode === "auto" ? "08:30" : (homeTabState.nightSchedEnd || "08:30");
+    if (nEn && nMode === "manual" && effNStart === effNEnd) {
       showToast("⚠️ L'orario di inizio e fine notte non possono coincidere.");
       return;
     }
     const sNightApp = (typeof state !== "undefined" && state.latestSample) ? state.latestSample : null;
     const recNightApp = computeRecommendedNightTempClient(
-      tC, nStart, nEnd, sNightApp && sNightApp.external_temp_c != null ? Number(sNightApp.external_temp_c) : 2.0,
+      tC, effNStart, effNEnd, sNightApp && sNightApp.external_temp_c != null ? Number(sNightApp.external_temp_c) : 2.0,
       cmdState.lastWeatherForecast || null
     );
     const nightLine = nEn
       ? (nMode === "auto"
-        ? `\n🌙 Notte: Auto fresca (~${recNightApp.targetC.toFixed(1)} °C, ${nStart}–${nEnd})`
-        : `\n🌙 Notte: ${nT.toFixed(1)} °C manuale (${nStart}–${nEnd})`)
+        ? `\n🌙 Notte: Auto fresca (~${recNightApp.targetC.toFixed(1)} °C, 22:30–08:30 auto)`
+        : `\n🌙 Notte: ${nT.toFixed(1)} °C manuale (${effNStart}–${effNEnd})`)
       : "\n🌙 Notte: Uguale al giorno";
     const acsLine = dOn ? `🚿 Acqua Calda: ACCESA (${dC} °C)` : "🚿 Acqua Calda: SPENTA";
     const rampLine = arrSend
@@ -3415,8 +3415,8 @@ function initHomeTabUI() {
         comfort_night_sched_enabled: nEn,
         comfort_night_sched_mode: nMode,
         comfort_night_sched_temp_c: nT,
-        comfort_night_sched_start: nStart,
-        comfort_night_sched_end: nEnd,
+        comfort_night_sched_start: effNStart,
+        comfort_night_sched_end: effNEnd,
       },
       `Confermare e inviare alla pompa di calore?\n\n🏠 Casa: ${tC.toFixed(1)} °C${nightLine}\n${acsLine}${rampLine}`,
       "home_comfort"
@@ -4238,6 +4238,7 @@ function renderHomeTab() {
 
   const nightHint = document.getElementById("homeNightSubHint");
   const nightPanel = document.getElementById("homeNightConfigPanel");
+  const nightHoursRow = document.getElementById("homeNightHoursRow");
   const selNightStart = document.getElementById("selHomeNightStart");
   const selNightEnd = document.getElementById("selHomeNightEnd");
   const nightAutoSum = document.getElementById("homeNightAutoSummary");
@@ -4245,11 +4246,13 @@ function renderHomeTab() {
   const nightDeltaWarn = document.getElementById("homeNightDeltaWarn");
   const nightModeEff = homeTabState.nightSchedMode === "manual" ? "manual" : "auto";
   const nightSegVal = !homeTabState.nightSchedEnabled ? "off" : (nightModeEff === "manual" ? "manual" : "auto");
+  const effNightStart = nightModeEff === "auto" ? "22:30" : (homeTabState.nightSchedStart || "22:30");
+  const effNightEnd = nightModeEff === "auto" ? "08:30" : (homeTabState.nightSchedEnd || "08:30");
   const spN = (st && st.comfort_smart_plan) || {};
   const recNightLive = computeRecommendedNightTempClient(
     homeTabState.targetTempC,
-    homeTabState.nightSchedStart || "22:30",
-    homeTabState.nightSchedEnd || "08:30",
+    effNightStart,
+    effNightEnd,
     (s && s.external_temp_c != null) ? Number(s.external_temp_c) : 2.0,
     cmdState.lastWeatherForecast || null
   );
@@ -4259,8 +4262,6 @@ function renderHomeTab() {
     && nightSegVal === "auto"
     && spN.night_sched_auto_locked_c != null
     && Math.abs(homeTabState.targetTempC - cfgTarget) < 0.1
-    && (homeTabState.nightSchedStart || "22:30") === cfgNightStart
-    && (homeTabState.nightSchedEnd || "08:30") === cfgNightEnd
     && !recNightLive.bypassedFreeze
   );
   const effAutoNightC = useLockedNightAuto ? Number(spN.night_sched_auto_locked_c) : recNightLive.targetC;
@@ -4278,6 +4279,7 @@ function renderHomeTab() {
     nightTriggerIco.textContent = !homeTabState.nightSchedEnabled ? "☀️" : (nightModeEff === "auto" ? "✨" : "🌙");
   }
   if (nightPanel) nightPanel.style.display = homeTabState.nightSchedEnabled ? "flex" : "none";
+  if (nightHoursRow) nightHoursRow.style.display = (homeTabState.nightSchedEnabled && nightModeEff === "manual") ? "flex" : "none";
   if (nightAutoSum) {
     nightAutoSum.style.display = (homeTabState.nightSchedEnabled && nightModeEff === "auto") ? "block" : "none";
     if (nightModeEff === "auto") {
@@ -4285,7 +4287,7 @@ function renderHomeTab() {
         nightAutoSum.textContent = recNightLive.reason;
       } else {
         const lockNote = useLockedNightAuto ? " · fisso per stanotte" : "";
-        nightAutoSum.textContent = `✨ Stanotte punta a ${effAutoNightC.toFixed(1)} °C (−${effAutoDeltaC.toFixed(1)} °C${lockNote}). ${recNightLive.reason.replace(/^✨\s*/, "")}`;
+        nightAutoSum.textContent = `✨ Orario automatico 22:30 → 08:30 (anticipa da sola al mattino se serve). Stanotte punta a ${effAutoNightC.toFixed(1)} °C (−${effAutoDeltaC.toFixed(1)} °C${lockNote}). ${recNightLive.reason.replace(/^✨\s*/, "")}`;
       }
     }
   }
@@ -4309,7 +4311,7 @@ function renderHomeTab() {
           : ((cfgNightEnabled && spN.night_sched_bypassed_warmup)
             ? " · aspetta casa calda"
             : (cfgNightEnabled && spN.night_sched_active ? " · attiva ora" : "")));
-      const nHours = `${homeTabState.nightSchedStart || "22:30"}–${homeTabState.nightSchedEnd || "08:30"}`;
+      const nHours = `${effNightStart}–${effNightEnd}`;
       const tgtTxt = nightModeEff === "auto"
         ? (recNightLive.bypassedFreeze ? "Tiene il caldo per gelo" : `Auto fresca ${effAutoNightC.toFixed(1)}°`)
         : `Fissa a ${homeTabState.nightSchedTempC.toFixed(1)}°`;
@@ -4633,9 +4635,11 @@ window.computeNextAutoLegionellaNotice = computeNextAutoLegionellaNotice;
     Boolean(homeTabState.nightSchedEnabled) !== cfgNightEnabled
     || (Boolean(homeTabState.nightSchedEnabled) && (
       nightModeEff !== cfgNightMode
-      || (nightModeEff === "manual" && Math.abs(homeTabState.nightSchedTempC - cfgNightTemp) >= 0.1)
-      || (homeTabState.nightSchedStart || "22:30") !== cfgNightStart
-      || (homeTabState.nightSchedEnd || "08:30") !== cfgNightEnd
+      || (nightModeEff === "manual" && (
+        Math.abs(homeTabState.nightSchedTempC - cfgNightTemp) >= 0.1
+        || (homeTabState.nightSchedStart || "22:30") !== cfgNightStart
+        || (homeTabState.nightSchedEnd || "08:30") !== cfgNightEnd
+      ))
     ))
   );
   const dhwToggleDirty = isComfort && Boolean(homeTabState.dhwEnabled) !== cfgDhwEnabled;

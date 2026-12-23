@@ -4742,6 +4742,7 @@ def test_78_v57_night_commander_logger_and_pwa_ui(cfg_file: Path, st_file: Path,
             {
                 "comfort_target_temp_c": 18.0,
                 "comfort_night_sched_enabled": True,
+                "comfort_night_sched_mode": "manual",
                 "comfort_night_sched_temp_c": 17.0,
                 "comfort_night_sched_start": "23:00",
                 "comfort_night_sched_end": "08:00",
@@ -5245,8 +5246,58 @@ def test_83_v62_boomer_friendly_split_home_cards_and_night_modal(cfg_file: Path,
     assert "Uguale al giorno" in help_js and "Auto fresca" in help_js
     assert ".home-dirty-bar.is-floating" in css_src and ".home-mode-card-dhw" in css_src and ".home-thermostat-hero" in css_src
 
-    # Version sync v62
-    assert 'const APP_VERSION = "v62"' in app_js and "CACHE_NAME = 'vitocal-remote-v62'" in sw_js
+    # Version sync
+    assert 'const APP_VERSION = "v' in app_js and "CACHE_NAME = 'vitocal-remote-v" in sw_js
+
+
+def test_84_v63_auto_night_manages_window_and_hides_time_pickers(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    tz = ZoneInfo("Europe/Rome")
+
+    # 1) Auto mode ignores stale manual hours (23:00-06:30) and always enforces 22:30-08:30
+    cfg_auto_stale = dict(
+        autopilot.DEFAULT_CONFIG,
+        enabled=True,
+        mode="comfort_home",
+        comfort_target_temp_c=18.0,
+        comfort_night_sched_enabled=True,
+        comfort_night_sched_mode="auto",
+        comfort_night_sched_start="23:00",
+        comfort_night_sched_end="06:30",
+    )
+    r_2240_auto = autopilot.eval_comfort_custom_night_schedule(
+        18.0, 17.8, datetime(2026, 12, 23, 22, 40, tzinfo=tz), cfg_auto_stale,
+        oat_c=1.0, upcoming_night_min_oat_c=0.0, next_day_max_oat_c=8.0,
+    )
+    assert r_2240_auto["active"] is True and r_2240_auto["start_hhmm"] == "22:30" and r_2240_auto["end_hhmm"] == "08:30"
+    r_0700_auto = autopilot.eval_comfort_custom_night_schedule(
+        18.0, 17.3, datetime(2026, 12, 24, 7, 0, tzinfo=tz), cfg_auto_stale,
+        prev_latched=True, oat_c=1.0, upcoming_night_min_oat_c=0.0, next_day_max_oat_c=8.0,
+        slope_c_h=-0.08, buf_temp_c=24.5,
+    )
+    assert r_0700_auto["active"] is True and r_0700_auto["start_hhmm"] == "22:30" and r_0700_auto["end_hhmm"] == "08:30"
+
+    # 2) Manual mode still respects custom 23:00-06:30 hours
+    cfg_man = dict(cfg_auto_stale, comfort_night_sched_mode="manual", comfort_night_sched_temp_c=17.0)
+    r_2240_man = autopilot.eval_comfort_custom_night_schedule(
+        18.0, 17.8, datetime(2026, 12, 23, 22, 40, tzinfo=tz), cfg_man, oat_c=1.0,
+    )
+    r_0700_man = autopilot.eval_comfort_custom_night_schedule(
+        18.0, 17.3, datetime(2026, 12, 24, 7, 0, tzinfo=tz), cfg_man, prev_latched=True, oat_c=1.0,
+    )
+    assert r_2240_man["active"] is False and r_2240_man["start_hhmm"] == "23:00" and r_2240_man["end_hhmm"] == "06:30"
+    assert r_0700_man["active"] is False
+
+    # 3) PWA hides time pickers in Auto mode & bumps SW to v63
+    html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
+    cmd_js = (BASE_DIR / "web" / "js" / "commands.js").read_text(encoding="utf-8")
+    app_js = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    sw_js = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
+    assert 'id="homeNightHoursRow"' in html_src
+    assert 'nightHoursRow.style.display = (homeTabState.nightSchedEnabled && nightModeEff === "manual") ? "flex" : "none";' in cmd_js
+    assert "Orario automatico 22:30 → 08:30" in cmd_js
+    assert 'const APP_VERSION = "v63"' in app_js and "CACHE_NAME = 'vitocal-remote-v63'" in sw_js
 
 
 def main() -> int:
@@ -5337,6 +5388,7 @@ def main() -> int:
         ("81. Optimum Start, soft-start post-notte & sblocco step-down EWT 7209 (v60)", test_81_v60_optimum_start_post_pause_soft_start_and_ewt_7209_stepdown),
         ("82. Fix mega-zoom Android, header versione non tagliata & v61 (v61)", test_82_v61_android_no_zoom_and_unclipped_header_version),
         ("83. Home UX v62: schede separate, termostato giocoso & popup Notte", test_83_v62_boomer_friendly_split_home_cards_and_night_modal),
+        ("84. Notte Auto gestisce 22:30-08:30 da sola e nasconde orari (v63)", test_84_v63_auto_night_manages_window_and_hides_time_pickers),
     ]
     for title, fn in cases:
         _run_case(title, fn)
