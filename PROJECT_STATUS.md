@@ -1,6 +1,6 @@
-# PROJECT STATUS — VITOCAL REMOTE (`v60`)
+# PROJECT STATUS — VITOCAL REMOTE (`v61`)
 
-> **Ultimo aggiornamento:** `23/12/2026` | **Versione PWA/SW:** `vitocal-remote-v60` | **Test Suite:** `81/81 PASS` + `check_web_js.py 100%`
+> **Ultimo aggiornamento:** `23/12/2026` | **Versione PWA/SW:** `vitocal-remote-v61` | **Test Suite:** `82/82 PASS` + `check_web_js.py 100%`
 > **Storico dettagliato `v1–v53`:** archiviato in `docs/PROJECT_STATUS_ARCHIVE_v1_v53.md` per ridurre il consumo di token.
 
 ---
@@ -12,7 +12,16 @@
 
 ---
 
-## Rilascio Corrente: `v60` (`23/12/2026`)
+## Rilascio Corrente: `v61` (`23/12/2026`)
+- **Fix Mega-Zoom Android, Badge Versione Header Non Tagliato & Anti-Orfano `°C`**:
+  - **Viewport Android anti-zoom (`web/index.html`, `web/css/styles.css`)**: ripristinato `maximum-scale=1.0, user-scalable=no` + `touch-action: manipulation` su `html`/`body` (ferma il mega pinch/double-tap zoom accidentale su Android mantenendo intatti caratteri giganti iOS, modali scrollabili `v56` e `touch-action: none` sui grafici Chart.js).
+  - **Header anti-clipping**: rimosso il `<div>` anonimo attorno a `.brand-title` e aggiunto `flex: 0 1 auto; min-width: 0;` + `clamp(0.75rem, 3.2vw, 1.02rem)` (spostata soglia nascondimento badge a `max-width: 320px` e preservato `var(--safe-top)` su `@media (max-width: 420px)`): il titolo tronca con `…` se lo spazio è stretto e `v61` non viene mai tagliato a metà.
+  - **Polish Home (`web/js/commands.js`)**: spazio indivisibile `\u00A0°C` nella pillola di stato live; SW bump a **`vitocal-remote-v61`**.
+  - **Conferma live `v60`**: lo sblocco `EWT 7209` ha già portato `Shift +4 → +3` alle `11:45 CET`, abbassando la modulazione stabile al `44–46%` con zero defrost.
+
+---
+
+## Rilascio Precedente: `v60` (`23/12/2026`)
 - **Audit Reale 1ª Notte `NIGHT_SETBACK_PAUSE` (`23/12 01:52–11:05 CET`) → Optimum Start, Soft-Start Post-Notte & Fix Step-Down EWT `7209`**:
   - **Evidenze telemetria reale**: pausa `01:52–06:30` perfetta (`0.21 kWhₑ`, 0 defrost, puffer `25.6 → 24.6 °C` in 4h10m, calo `-0.13 °C/h` identico al modello `UA=0.191`). Ma il riavvio alle `06:35` (`OAT +0.4 °C`) con salto diretto `Shift 0 → +4` (`Target 36.0 °C`) ha inchiodato il compressore all'`88%` per 3h15m con 4 defrost (`15.09 kWhₑ`, `COP 2.47`) e `T_in` ancora a `16.9 °C` alle `08:30`; inoltre tra le `10:05` e le `11:05` il vecchio `buf_drop_guard (BUF - 1.5)` ha tenuto bloccato `Shift = +4` pur con `EWT = 34.2 °C` (`+1.4 K` margine sotto `7209`).
   - **Fix backend (`scripts/autopilot.py`, `scripts/cloud_commander.py`)**:

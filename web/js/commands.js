@@ -3789,16 +3789,16 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
       const atOrNearTarget = tInNum != null && tInNum >= cT - 0.15;
       const powerHint = modPct != null ? ` (${modPct}%)` : "";
       let lbl = atOrNearTarget
-        ? `🔥 Riscaldamento acceso${powerHint} · Mantiene ${cT.toFixed(1)} °C`
-        : `🔥 Riscaldamento acceso${powerHint} · Scalda verso ${cT.toFixed(1)} °C`;
+        ? `🔥 Riscaldamento acceso${powerHint} · Mantiene ${cT.toFixed(1)}\u00A0°C`
+        : `🔥 Riscaldamento acceso${powerHint} · Scalda verso ${cT.toFixed(1)}\u00A0°C`;
       let whatTxt = `Casa ora è a ${tInTxt} e la pompa di calore sta lavorando con acqua ai pavimenti a ${waterTxt} per portarla e mantenerla a ${cT.toFixed(1)} °C.`;
       let impactTxt = "La resistenza elettrica resta spenta: il motore regola la potenza dolcemente al minimo necessario per consumare poco.";
       if (reg === "night_custom") {
-        lbl = `🌙 Fascia Notturna${powerHint} · Mantiene ${cT.toFixed(1)} °C`;
+        lbl = `🌙 Fascia Notturna${powerHint} · Mantiene ${cT.toFixed(1)}\u00A0°C`;
         whatTxt = `È attiva la fascia notturna personalizzata (${smartPlan.night_sched_start || "22:30"}–${smartPlan.night_sched_end || "08:30"}): casa mantiene dolcemente ${cT.toFixed(1)} °C invece di ${baseCT.toFixed(1)} °C.`;
         impactTxt = "Si spegne automaticamente se la casa torna sopra soglia e riparte da sola verso la temperatura giorno a fine fascia.";
       } else if (reg === "night_optimum_start" || smartPlan.night_optimum_start_active) {
-        lbl = `🌅 Anticipo risveglio${powerHint} · Preriscalda verso ${baseCT.toFixed(1)} °C`;
+        lbl = `🌅 Anticipo risveglio${powerHint} · Preriscalda verso ${baseCT.toFixed(1)}\u00A0°C`;
         whatTxt = `L'anticipo intelligente (Optimum Start) ha avviato il riscaldamento dolcemente prima della fine fascia (${smartPlan.night_sched_end || "08:30"}) in base a calo e temperatura puffer.`;
         impactTxt = "Scalda il massetto con rampa dolce anti-defrost così al risveglio trovi il pavimento già tiepido senza picchi all'88%.";
       } else if (reg === "night_eco" || reg === "night_eco_mild") {

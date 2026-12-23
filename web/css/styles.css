@@ -33,6 +33,7 @@
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  touch-action: manipulation;
   overflow-x: clip;
 }
 
@@ -44,6 +45,7 @@ body {
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
+  touch-action: manipulation;
   overflow-x: clip;
 }
 
@@ -187,15 +189,15 @@ header {
 .brand {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
   flex: 1 1 auto;
   overflow: hidden;
 }
 
 .brand-icon {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   object-fit: cover;
   border: 1.5px solid rgba(56, 189, 248, 0.55);
@@ -203,9 +205,11 @@ header {
 }
 
 .brand-title {
-  font-size: clamp(0.84rem, 3.8vw, 1.05rem);
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: clamp(0.75rem, 3.2vw, 1.02rem);
   font-weight: 700;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.25px;
   color: var(--accent-cyan);
   white-space: nowrap;
   overflow: hidden;
@@ -223,15 +227,16 @@ header {
 
 .brand-version-pill {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.65rem;
+  font-size: 0.63rem;
   font-weight: 700;
   background: rgba(16, 185, 129, 0.14);
   color: #34d399;
-  padding: 2px 6px;
+  padding: 2px 5px;
   border-radius: 4px;
   border: 1px solid rgba(16, 185, 129, 0.35);
   letter-spacing: 0.3px;
   flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .settings-version-row {
@@ -493,13 +498,20 @@ main {
 
 @media (max-width: 420px) {
   header {
-    padding: 0 10px;
+    padding: var(--safe-top) calc(8px + var(--safe-right)) 0 calc(8px + var(--safe-left));
   }
   .brand {
-    gap: 6px;
+    gap: 5px;
   }
-  .brand-title {
-    font-size: 0.9rem;
+  .header-actions {
+    gap: 5px;
+  }
+  .btn-header {
+    padding: 5px 8px;
+  }
+  .api-quota-header-pill {
+    padding: 3px 7px;
+    font-size: 0.63rem;
   }
   .brand-badge {
     font-size: 0.58rem;
@@ -3153,7 +3165,7 @@ nav.bottom-nav {
     display: none;
   }
 }
-@media (max-width: 355px) {
+@media (max-width: 320px) {
   .brand-version-pill {
     display: none;
   }

@@ -4459,8 +4459,8 @@ def test_76_v56_scrollable_modals_and_ios_accessibility_layout(cfg_file: Path, s
     app_js = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
     sw_js = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
 
-    # 1) Viewport allows accessibility zoom
-    assert "user-scalable=no" not in html_src and "maximum-scale=1.0" not in html_src
+    # 1) Viewport locks accidental pinch-zoom on Android while text-size-adjust & wrapping keep iOS large fonts intact
+    assert "viewport-fit=cover" in html_src
 
     # 2) Scrollable modal shell with fixed header/footer & clear Chiudi pill on help/comfort/settings
     for modal_id, scroll_id in [
@@ -5180,7 +5180,32 @@ def test_81_v60_optimum_start_post_pause_soft_start_and_ewt_7209_stepdown(cfg_fi
     app_js = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
     sw_js = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
     assert "night_optimum_start_active" in cmd_js and "Anticipo risveglio" in cmd_js
-    assert 'const APP_VERSION = "v60"' in app_js and "CACHE_NAME = 'vitocal-remote-v60'" in sw_js
+    assert 'const APP_VERSION = "v' in app_js and "CACHE_NAME = 'vitocal-remote-v" in sw_js
+
+
+def test_82_v61_android_no_zoom_and_unclipped_header_version(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    import re
+    html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
+    css_src = (BASE_DIR / "web" / "css" / "styles.css").read_text(encoding="utf-8")
+    cmd_js = (BASE_DIR / "web" / "js" / "commands.js").read_text(encoding="utf-8")
+    app_js = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    sw_js = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
+
+    # 1) Android anti-pinch-zoom & anti-double-tap-zoom (Chart.js touch-action: none preserved)
+    assert "maximum-scale=1.0, user-scalable=no" in html_src
+    assert "touch-action: manipulation;" in css_src
+    assert "touch-action: none;" in css_src
+
+    # 2) Direct flex child .brand-title shrinks with ellipsis so #appVersionBadge is never clipped
+    assert re.search(r"<div>\s*<div class=\"brand-title\">", html_src) is None
+    bt_pos = css_src.find(".brand-title {")
+    assert bt_pos >= 0
+    bt_block = css_src[bt_pos:bt_pos + 260]
+    assert "flex: 0 1 auto;" in bt_block and "min-width: 0;" in bt_block
+    assert "\\u00A0°C" in cmd_js
+
+    # 3) Version sync v61
+    assert 'const APP_VERSION = "v61"' in app_js and "CACHE_NAME = 'vitocal-remote-v61'" in sw_js
 
 
 def main() -> int:
@@ -5269,6 +5294,7 @@ def main() -> int:
         ("79. Notte adattiva Auto/Manuale 22:30-08:30 & fix trim post-pausa (v58)", test_79_v58_adaptive_night_temp_and_post_pause_trim_guard),
         ("80. Sicurezza PdC Notte Auto (lock, BUF<=14, trim 3h) & UI moderna (v59)", test_80_v59_auto_night_safety_guards_and_modern_ui),
         ("81. Optimum Start, soft-start post-notte & sblocco step-down EWT 7209 (v60)", test_81_v60_optimum_start_post_pause_soft_start_and_ewt_7209_stepdown),
+        ("82. Fix mega-zoom Android, header versione non tagliata & v61 (v61)", test_82_v61_android_no_zoom_and_unclipped_header_version),
     ]
     for title, fn in cases:
         _run_case(title, fn)
