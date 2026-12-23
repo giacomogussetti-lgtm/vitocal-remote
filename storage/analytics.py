@@ -297,7 +297,9 @@ def analyze_telemetry_period(
         dt_h = dt_s / 3600.0
         corrupted = s.get("pdc_supply_temp_c") is None and s.get("active_program") is None
         ref = window_samples[idx_s - 1] if (corrupted and idx_s > 0 and not blackout_flags[idx_s - 1]) else s
-        gf_kw = 0.030 if ref.get("grundfos_pump_active") == 1 else 0.0
+        t_cur_utc = t_cur.astimezone(timezone.utc) if t_cur.tzinfo else t_cur.replace(tzinfo=timezone.utc)
+        gf_base_kw = 0.045 if t_cur_utc >= datetime(2026, 12, 23, 14, 19, tzinfo=timezone.utc) else 0.030
+        gf_kw = gf_base_kw if ref.get("grundfos_pump_active") == 1 else 0.0
         is_comp = (ref.get("compressor_active") == 1) or ((ref.get("compressor_modulation_percent") or 0) > 0)
         if not is_comp:
             integ_elec_kwh += (0.020 + gf_kw) * dt_h

@@ -5407,11 +5407,12 @@ def test_87_v67_mama_mood_avatars_and_confirm_judging(cfg_file: Path, st_file: P
         "mood-10-inferno.webp",
     ]
     total_bytes = 0
+    import re as _re
     for name in expected_assets:
         p = web_root / "icons" / "mood" / name
         assert p.exists() and p.stat().st_size > 2000, f"Missing/tiny asset: {p}"
-        assert f"./icons/mood/{name}?v=68" in sw_js, f"Missing precache in sw.js: {name}"
-        assert f"icons/mood/{name}?v=68" in cmd_js, f"Missing reference in commands.js: {name}"
+        assert _re.search(rf"\./icons/mood/{_re.escape(name)}\?v=\d+", sw_js), f"Missing precache in sw.js: {name}"
+        assert _re.search(rf"icons/mood/{_re.escape(name)}\?v=\d+", cmd_js), f"Missing reference in commands.js: {name}"
         total_bytes += p.stat().st_size
     assert total_bytes < 350 * 1024, f"Mood assets too heavy: {total_bytes} bytes"
 
@@ -5431,7 +5432,174 @@ def test_87_v67_mama_mood_avatars_and_confirm_judging(cfg_file: Path, st_file: P
     assert "immagini per popup/" in gitignore_src
     assert "Da sopra gli occhiali" not in cmd_js
     assert 'id="homeEnergyQuickCard"' not in html_src
-    assert 'const APP_VERSION = "v68"' in app_js and "CACHE_NAME = 'vitocal-remote-v68'" in sw_js
+    m_app = _re.search(r'const APP_VERSION = "v(\d+)"', app_js)
+    m_sw = _re.search(r"CACHE_NAME = 'vitocal-remote-v(\d+)'", sw_js)
+    assert m_app and m_sw and m_app.group(1) == m_sw.group(1) and int(m_app.group(1)) >= 68
+
+
+def test_88_v69_commander_preserve_curve_dhw_trim_guard_and_single_glitch(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    """v69: curve preservation on ACS/Night updates, day_preheat/DHW trim & Shift guards, oil-recovery blackout abort, single glitch UI & Curve III epoch."""
+    # 1) Static checks for v69 web/backend contracts
+    cmd_py = (BASE_DIR / "scripts" / "cloud_commander.py").read_text(encoding="utf-8")
+    assert "preserve_running_curve" in cmd_py, "cloud_commander.py missing preserve_running_curve guard"
+    assert "live_dhw_charging" in cmd_py, "cloud_commander.py missing live_dhw_charging guard"
+    assert "ewt_margin" in cmd_py, "cloud_commander.py missing EWT 7209 guard"
+
+    app_js = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    assert "function resolveLiveDisplaySample(" in app_js
+    assert 'const APP_VERSION = "v69";' in app_js
+    cmds_js = (BASE_DIR / "web" / "js" / "commands.js").read_text(encoding="utf-8")
+    assert "window.resolveLiveDisplaySample" in cmds_js
+    assert "_singleViessGlitch" in cmds_js
+    assert "ritardo ViCare" in cmds_js
+    syn_js = (BASE_DIR / "web" / "js" / "synoptic.js").read_text(encoding="utf-8")
+    assert "PAUSA NOTTE 🌙" in syn_js
+    assert "ATTESA ARRIVO 🗓️" in syn_js
+    assert "2026-12-23T14:19:00Z" in syn_js
+    charts_js = (BASE_DIR / "web" / "js" / "charts.js").read_text(encoding="utf-8")
+    assert "GRUNDFOS_CURVE3_MS" in charts_js
+    an_js = (BASE_DIR / "web" / "js" / "analytics.js").read_text(encoding="utf-8")
+    assert "GRUNDFOS_CURVE3_MS" in an_js
+    assert "blackoutFlags[p]" in an_js
+    an_py = (BASE_DIR / "storage" / "analytics.py").read_text(encoding="utf-8")
+    assert "datetime(2026, 12, 23, 14, 19, tzinfo=timezone.utc)" in an_py
+    sw_js = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
+    assert "vitocal-remote-v69" in sw_js
+
+    # 2) Behavioral: autopilot_update_comfort_targets changing only DHW preserves running Shift & curve timestamp
+    from unittest.mock import patch
+    import scripts.cloud_commander as cc
+    orig_curve_ts = "2026-12-23T11:50:00+00:00"
+    cfg_data = {
+        "enabled": True, "mode": "comfort_home",
+        "comfort_target_temp_c": 18.0, "comfort_ramp_mode": "eco",
+        "comfort_dhw_enabled": False, "comfort_dhw_temp_c": 45,
+        "comfort_night_sched_enabled": True, "comfort_night_sched_mode": "auto",
+        "comfort_night_sched_temp_c": 15.0, "comfort_night_sched_start": "22:30", "comfort_night_sched_end": "08:30",
+        "comfort_bticino_force_on_temp_c": 26.0, "comfort_day_preheat_enabled": True, "comfort_day_preheat_delta_c": 0.3,
+    }
+    st_data = {
+        "state": "COMFORT_ACTIVE", "active_mode_profile": "comfort_home",
+        "comfort_started_utc": "2026-12-20T08:00:00+00:00", "comfort_start_temp_c": 16.0,
+        "comfort_phase": "APPROACH", "comfort_trim_k": 3,
+        "comfort_applied_sp_c": 18, "comfort_applied_shift_k": 3,
+        "comfort_last_curve_write_utc": orig_curve_ts, "comfort_last_shift_dir": 1,
+        "comfort_v43_trim_migrated": True, "comfort_v55_slope_migrated": True,
+    }
+    cfg_file.write_text(json.dumps(cfg_data), encoding="utf-8")
+    st_file.write_text(json.dumps(st_data), encoding="utf-8")
+    wx_file.write_text(json.dumps({"hourly": [], "calibration": {"oat_bias_c": 0.0}}), encoding="utf-8")
+
+    class _FakeVConn:
+        def __init__(self):
+            self.curve_calls = []
+            self.dhw_calls = []
+        def connect(self):
+            return True
+        def get_telemetry(self):
+            return {
+                "outside_temp_c": 3.9, "pdc_supply_temp_c": 35.8, "pdc_return_temp_c": 33.1,
+                "buffer_temp_c": 34.2, "heating_curve_shift": 3, "normal_setpoint_c": 18,
+                "reduced_setpoint_c": 18, "dhw_setpoint_c": 10, "active_mode": "dhwAndHeating",
+                "compressor_active": 1, "compressor_modulation_percent": 45, "dhw_storage_temp_c": 14.8,
+            }
+        def set_heating_curve(self, slope, shift):
+            self.curve_calls.append((slope, shift)); return True, "ok"
+        def set_normal_temperature(self, v):
+            return True, "ok"
+        def set_reduced_temperature(self, v):
+            return True, "ok"
+        def set_dhw_temperature(self, v):
+            self.dhw_calls.append(v); return True, "ok"
+        def set_mode(self, m):
+            return True, "ok"
+
+    class _FakeBConn:
+        def connect(self):
+            return True
+        def get_status(self):
+            return {"indoor_temp_c": 17.6, "setpoint_c": 26.0, "grundfos_pump_active": 1}
+        def set_thermostat_setpoint(self, **kw):
+            return True, "ok"
+        def set_thermostat_mode(self, m):
+            return True, "ok"
+
+    fv, fb = _FakeVConn(), _FakeBConn()
+    with patch.object(cc, "ViessmannConnector", return_value=fv), \
+         patch.object(cc, "BTicinoConnector", return_value=fb), \
+         patch.object(cc, "log_sample", return_value={"timestamp_utc": "2026-12-23T13:10:00+00:00"}):
+        res = cc.execute_command("autopilot_update_comfort_targets", {
+            "comfort_target_temp_c": 18.0, "comfort_dhw_enabled": True, "comfort_dhw_temp_c": 45,
+        })
+    assert res["success"], f"Commander failed: {res}"
+    assert fv.curve_calls == [], f"Expected curve to be preserved on DHW-only update, got {fv.curve_calls}"
+    assert fv.dhw_calls == [45]
+    saved_st = json.loads(st_file.read_text(encoding="utf-8"))
+    assert saved_st["comfort_applied_shift_k"] == 3
+    assert saved_st["comfort_last_curve_write_utc"] == orig_curve_ts
+
+    # 3) Behavioral: autopilot _run_comfort_home_tick must NOT bump trim_k on day_preheat (+0.3C) alone
+    #    and must NOT send Shift write during active DHW charge.
+    import scripts.autopilot as ap
+    now_dt = datetime(2026, 12, 23, 12, 55, tzinfo=timezone.utc)  # 13:55 CET (day_preheat window)
+    wx_hours = []
+    for h_off in range(-1, 24):
+        dt_l = (now_dt + timedelta(hours=h_off)).astimezone(ap._get_rome_tz())
+        wx_hours.append({
+            "time_local": dt_l.strftime("%Y-%m-%dT%H:00"),
+            "temp_raw_c": 4.2 if 11 <= dt_l.hour <= 15 else 1.0,
+            "solar_wm2": 220.0 if 11 <= dt_l.hour <= 15 else 0.0,
+        })
+    st_trim = {
+        "state": "COMFORT_ACTIVE", "active_mode_profile": "comfort_home",
+        "comfort_started_utc": "2026-12-20T08:00:00+00:00", "comfort_start_temp_c": 16.0,
+        "comfort_phase": "APPROACH", "comfort_trim_k": 2, "comfort_last_trim_utc": None,
+        "comfort_applied_sp_c": 18, "comfort_applied_shift_k": 2,
+        "comfort_last_curve_write_utc": "2026-12-23T11:00:00+00:00", "comfort_last_shift_dir": 1,
+        "comfort_last_bticino_refresh_utc": "2026-12-23T11:00:00+00:00",
+        "comfort_v43_trim_migrated": True, "comfort_v55_slope_migrated": True,
+        "comfort_schedule_24h_applied": True, "comfort_target_lwt_c": 32.6,
+    }
+    cfg_trim = dict(cfg_data, comfort_dhw_enabled=True)
+    # T_in = 17.85 => base_t 18.0 - 17.85 = 0.15 (<= 0.30 is FALSE), eff_t 18.3 - 17.85 = 0.45 (would have bumped!)
+    sample_day = {
+        "timestamp_utc": now_dt.isoformat(), "indoor_temp_bticino_c": 17.85, "external_temp_c": 3.9,
+        "heating_curve_slope": 0.6, "heating_curve_shift": 2, "normal_setpoint_c": 18, "reduced_setpoint_c": 18,
+        "dhw_setpoint_c": 45, "dhw_storage_temp_c": 44.5, "pdc_supply_temp_c": 34.0, "pdc_return_temp_c": 32.0,
+        "buffer_temp_c": 32.8, "compressor_active": 1, "compressor_modulation_percent": 44, "compressor_phase": "heating",
+        "active_mode": "dhwAndHeating", "indoor_setpoint_bticino_c": 26.0, "grundfos_pump_active": 1,
+    }
+    out_st = ap._run_comfort_home_tick(
+        cfg=cfg_trim, st=dict(st_trim), sample=sample_day, t_in_f=17.85, oat=3.9,
+        curve_slope=0.6, curve_shift=2, slope_c_h=0.0, gf_active=1, now_utc=now_dt, dry_run=True,
+        recent_samples=[], now_local=now_dt.astimezone(ap._get_rome_tz()), weather_hourly=wx_hours, oat_bias_c=0.0,
+    )
+    assert out_st["comfort_trim_k"] == 2, f"day_preheat must not bump trim_k, got {out_st['comfort_trim_k']}"
+
+    # Active DHW charge must defer curve Shift write
+    sample_dhw = dict(sample_day, pdc_supply_temp_c=45.3, pdc_return_temp_c=39.4, buffer_temp_c=26.6,
+                      compressor_modulation_percent=88, dhw_storage_temp_c=30.2, dhw_charging_active=True, heating_curve_shift=1)
+    st_dhw = dict(st_trim, comfort_trim_k=3, comfort_applied_shift_k=1)
+    out_dhw = ap._run_comfort_home_tick(
+        cfg=cfg_trim, st=st_dhw, sample=sample_dhw, t_in_f=17.6, oat=3.9,
+        curve_slope=0.6, curve_shift=1, slope_c_h=0.0, gf_active=1, now_utc=now_dt, dry_run=True,
+        recent_samples=[], now_local=now_dt.astimezone(ap._get_rome_tz()), weather_hourly=wx_hours, oat_bias_c=0.0,
+    )
+    assert out_dhw["comfort_last_curve_write_utc"] == "2026-12-23T11:00:00+00:00", "Must defer curve write during active DHW charge"
+
+    # 4) Behavioral: detect_oil_recovery_events aborts after recent blackout/offline
+    from scripts.audit_strategy import detect_oil_recovery_events
+    t0 = datetime(2026, 12, 23, 14, 0, tzinfo=timezone.utc)
+    win = [
+        (t0, {"compressor_phase": "heating", "compressor_modulation_percent": 38, "pdc_supply_temp_c": 29.6, "buffer_temp_c": 26.9, "hot_gas_temp_c": 50.0, "hot_gas_pressure_bar": 18.4, "viessmann_ok": True}),
+        (t0 + timedelta(minutes=5), {"compressor_phase": "heating", "compressor_modulation_percent": 60, "pdc_supply_temp_c": 32.3, "buffer_temp_c": 28.8, "hot_gas_temp_c": 55.0, "hot_gas_pressure_bar": 20.1, "viessmann_ok": True}),
+        (t0 + timedelta(minutes=10), {"compressor_phase": "unreachable", "viessmann_ok": False}),
+        (t0 + timedelta(minutes=15), {"compressor_phase": "heating", "compressor_modulation_percent": 85, "pdc_supply_temp_c": 34.8, "buffer_temp_c": 30.4, "hot_gas_temp_c": 65.0, "hot_gas_pressure_bar": 21.4, "viessmann_ok": True}),
+        (t0 + timedelta(minutes=20), {"compressor_phase": "heating", "compressor_modulation_percent": 69, "pdc_supply_temp_c": 36.2, "buffer_temp_c": 33.2, "hot_gas_temp_c": 66.0, "hot_gas_pressure_bar": 21.9, "viessmann_ok": True}),
+    ]
+    bo_flags = [False, False, True, False, False]
+    oil_ev = detect_oil_recovery_events(win, bo_flags, set())
+    assert len(oil_ev) == 0, f"Post-blackout spike must not be flagged as oil recovery: {oil_ev}"
 
 
 def main() -> int:
@@ -5526,6 +5694,7 @@ def main() -> int:
         ("85. DHW annidata, modale Guida Gradi, fix ETA brevi & copy IT (v64)", test_85_v64_nested_dhw_focused_temp_guide_eta_calibration_and_copy_audit),
         ("86. Barra conferma contestuale inline nelle sezioni Casa (v66)", test_86_v66_contextual_inline_confirm_bar),
         ("87. Avatar espressivi umore & popup giudicanti Donatina (v67)", test_87_v67_mama_mood_avatars_and_confirm_judging),
+        ("88. v69: preserve curve ACS/Notte, guard trim/DHW, oil abort & single glitch", test_88_v69_commander_preserve_curve_dhw_trim_guard_and_single_glitch),
     ]
     for title, fn in cases:
         _run_case(title, fn)

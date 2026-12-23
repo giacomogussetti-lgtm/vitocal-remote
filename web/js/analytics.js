@@ -149,7 +149,14 @@ function detectOilRecoveryEventsJs(items, blackoutFlags, defFlags) {
     for (let p = i - 1; p >= 0; p--) {
       const ageMs = curTs - tsList[p];
       if (ageMs > 16 * 60 * 1000) break;
-      if ((defFlags && defFlags[p]) || ["off", "pause", "preparing", "standby"].includes(String((items[p] && items[p].compressor_phase) || "").toLowerCase())) {
+      if (
+        (defFlags && defFlags[p]) ||
+        (blackoutFlags && blackoutFlags[p]) ||
+        !items[p] ||
+        items[p].viessmann_ok === false ||
+        isDhwChargingSampleJs(items[p]) ||
+        ["off", "pause", "preparing", "standby"].includes(String((items[p] && items[p].compressor_phase) || "").toLowerCase())
+      ) {
         abortNear = true;
         break;
       }
@@ -388,8 +395,11 @@ function computePeriodAnalytics(samples, hoursRequested = 24, costPerKwh = BILL_
   }
 
   // 6. Trapezoidal Time-Integrated Calibrated Consumption & Daily Ledger
+  const GRUNDFOS_CURVE3_MS = Date.parse("2026-12-23T14:19:00Z"); // Grundfos switched Radiante -> Curva III
   const fallbackEstimatePower = (s) => {
-    const gfKw = s.grundfos_pump_active === 1 ? 0.030 : 0.0;
+    const sTs = s && s.timestamp_utc ? Date.parse(s.timestamp_utc) : 0;
+    const gfBaseKw = (!isNaN(sTs) && sTs >= GRUNDFOS_CURVE3_MS) ? 0.045 : 0.030;
+    const gfKw = s.grundfos_pump_active === 1 ? gfBaseKw : 0.0;
     const isComp = s.compressor_active === 1 || (Number(s.compressor_modulation_percent) || 0) > 0;
     if (!isComp) return { pElecKw: 0.020 + gfKw, pThermalKw: 0, isDefrost: false };
     const isDef = String(s.compressor_phase || "").toLowerCase().includes("defrost");

@@ -7,6 +7,7 @@ to data/last_command.json for PWA confirmation.
 import argparse
 import json
 import logging
+import math
 import os
 import sys
 import time
@@ -1321,6 +1322,7 @@ def execute_command(
             messages.extend([msg_c, msg_d, msg_v, msg_b, st["last_action_reason"]])
 
         elif command == "autopilot_update_comfort_targets":
+            from api.viessmann import compute_wo1c_lwt
             from scripts.autopilot import (
                 load_config,
                 save_config,
@@ -1331,11 +1333,13 @@ def execute_command(
                 compute_comfort_smart_target,
                 compute_comfort_warmup_eta,
                 eval_comfort_custom_night_schedule,
+                _is_dhw_charging_sample,
                 _get_rome_tz,
                 _load_recent_samples,
             )
             cfg = load_config()
             old_t = float(cfg.get("comfort_target_temp_c") or 21.0)
+            old_ramp_mode = str(cfg.get("comfort_ramp_mode") or "eco").lower()
             cfg.update(clean_params)
             if "comfort_target_temp_c" in clean_params and "comfort_arrival_target_utc" not in clean_params:
                 cfg["comfort_arrival_target_utc"] = None
@@ -1475,27 +1479,90 @@ def execute_command(
                 )
                 night_pause_now = False
                 eval_t_live = eval_t
-                if (not scheduled_standby_pause) and (not scheduled_wait_active) and night_sched_upd["active"]:
-                    eval_t_live = float(night_sched_upd["night_target_c"])
-                    night_pause_now = (t_in_f >= eval_t_live + 0.3) and (buf_now is None or float(buf_now) > 14.0)
+                if (not scheduled_standby_pause) and (not scheduled_wait_active):
+                    if night_sched_upd["active"]:
+                        eval_t_live = float(night_sched_upd["night_target_c"])
+                        night_pause_now = (t_in_f >= eval_t_live + 0.3) and (buf_now is None or float(buf_now) > 14.0)
+                    elif wx_sp_upd.get("effective_target_c") is not None:
+                        eval_t_live = float(wx_sp_upd["effective_target_c"])
 
-                phase, sp_int, desired_lwt, desired_shift = compute_comfort_desired_shift(
-                    t_in_c=t_in_f,
-                    target_temp_c=eval_t_live,
-                    oat_c=oat_f,
-                    cfg=cfg_eff,
-                    trim_k=trim_k,
-                    slope=0.6,
-                    live_lwt_c=float(lwt_now) if lwt_now is not None else None,
-                    live_buf_c=float(buf_now) if buf_now is not None else None,
-                    current_shift=None,
+                live_shift_raw = v_tel.get("heating_curve_shift")
+                if live_shift_raw is None:
+                    live_shift_raw = st.get("comfort_applied_shift_k")
+                live_shift_tel = int(round(float(live_shift_raw))) if live_shift_raw is not None else None
+                live_comp_active = (v_tel.get("compressor_active") == 1) or (float(v_tel.get("compressor_modulation_percent") or 0.0) > 0.0)
+                live_ewt = v_tel.get("pdc_return_temp_c")
+                live_dhw_charging = _is_dhw_charging_sample(v_tel)
+                prev_ph = str(st.get("comfort_phase") or "")
+                ramp_mode_now = str(cfg_eff.get("comfort_ramp_mode") or "eco").lower()
+
+                preserve_running_curve = (
+                    abs(new_t - old_t) < 0.05
+                    and ramp_mode_now == old_ramp_mode
+                    and not scheduled_standby_pause
+                    and not scheduled_wait_active
+                    and not night_pause_now
+                    and prev_ph in ("PREHEAT_NORMAL", "APPROACH", "MAINTAIN")
+                    and live_shift_tel is not None
                 )
-                ok_c, msg_c = v_conn.set_heating_curve(slope=0.6, shift=desired_shift)
-                ok_n, msg_n = v_conn.set_normal_temperature(float(sp_int))
-                ok_r, msg_r = v_conn.set_reduced_temperature(float(sp_int))
-                ok_d, msg_d = v_conn.set_dhw_temperature(effective_dhw)
-                v_writes += 4
-                v_reads += 4
+
+                ok_c = True
+                ok_n = True
+                ok_r = True
+                if preserve_running_curve:
+                    phase = prev_ph
+                    desired_shift = live_shift_tel
+                    sp_int = int(st.get("comfort_applied_sp_c") or max(14, min(26, int(math.floor(eval_t_live + 0.5)))))
+                    desired_lwt = round(compute_wo1c_lwt(oat_f, float(sp_int), 0.6, float(desired_shift)), 1)
+                    msg_c = f"Curva preservata (Shift={desired_shift:+d})"
+                    msg_n = ""
+                    msg_r = ""
+                    live_norm_tel = v_tel.get("normal_setpoint_c")
+                    live_red_tel = v_tel.get("reduced_setpoint_c")
+                    if live_norm_tel is None or int(round(float(live_norm_tel))) != sp_int:
+                        ok_n, msg_n = v_conn.set_normal_temperature(float(sp_int))
+                        v_writes += 1
+                        v_reads += 1
+                    if live_red_tel is None or int(round(float(live_red_tel))) != sp_int:
+                        ok_r, msg_r = v_conn.set_reduced_temperature(float(sp_int))
+                        v_writes += 1
+                        v_reads += 1
+                    ok_d, msg_d = v_conn.set_dhw_temperature(effective_dhw)
+                    v_writes += 1
+                    v_reads += 1
+                else:
+                    phase, sp_int, desired_lwt, desired_shift = compute_comfort_desired_shift(
+                        t_in_c=t_in_f,
+                        target_temp_c=eval_t_live,
+                        oat_c=oat_f,
+                        cfg=cfg_eff,
+                        trim_k=trim_k,
+                        slope=0.6,
+                        live_lwt_c=float(lwt_now) if lwt_now is not None else None,
+                        live_buf_c=float(buf_now) if buf_now is not None else None,
+                        current_shift=(live_shift_tel if (live_shift_tel is not None and abs(new_t - old_t) < 0.5) else None),
+                        prev_phase=prev_ph or None,
+                    )
+                    if (
+                        live_comp_active
+                        and not live_dhw_charging
+                        and live_shift_tel is not None
+                        and desired_shift < live_shift_tel
+                        and live_ewt is not None
+                    ):
+                        ewt_margin = 1.9 if (t_in_f >= eval_t_live + 0.1) else 0.7
+                        while (
+                            desired_shift < live_shift_tel
+                            and compute_wo1c_lwt(oat_f, float(sp_int), 0.6, float(desired_shift)) < float(live_ewt) - ewt_margin
+                        ):
+                            desired_shift += 1
+                        desired_lwt = round(compute_wo1c_lwt(oat_f, float(sp_int), 0.6, float(desired_shift)), 1)
+                    ok_c, msg_c = v_conn.set_heating_curve(slope=0.6, shift=desired_shift)
+                    ok_n, msg_n = v_conn.set_normal_temperature(float(sp_int))
+                    ok_r, msg_r = v_conn.set_reduced_temperature(float(sp_int))
+                    ok_d, msg_d = v_conn.set_dhw_temperature(effective_dhw)
+                    v_writes += 4
+                    v_reads += 4
 
                 ok_m = True
                 gf_paused_out = False
@@ -1538,8 +1605,9 @@ def execute_command(
 
                 st["comfort_phase"] = phase
                 st["comfort_trim_k"] = trim_k
-                st["comfort_last_curve_write_utc"] = now_iso
-                st["comfort_last_shift_dir"] = 0
+                if not preserve_running_curve:
+                    st["comfort_last_curve_write_utc"] = now_iso
+                    st["comfort_last_shift_dir"] = 0
                 st["comfort_solar_pause_since_utc"] = None
                 st["comfort_low_load_pause_since_utc"] = None
                 st["comfort_night_sched_latched"] = bool(night_sched_upd["latched"]) if (not scheduled_standby_pause and not scheduled_wait_active) else False
@@ -1584,6 +1652,11 @@ def execute_command(
                     sp_upd["regime"] = "night_custom"
                     sp_upd["reason"] = night_sched_upd["reason"]
                     sp_upd["in_night_window"] = True
+                elif (not scheduled_standby_pause) and (not scheduled_wait_active):
+                    sp_upd["effective_target_c"] = round(float(wx_sp_upd.get("effective_target_c") if wx_sp_upd.get("effective_target_c") is not None else eval_t), 1)
+                    sp_upd["offset_c"] = round(float(wx_sp_upd.get("offset_c") or 0.0), 1)
+                    sp_upd["regime"] = str(wx_sp_upd.get("regime") or "normal")
+                    sp_upd["reason"] = str(night_sched_upd["reason"] if night_sched_upd["bypassed_warmup"] else (wx_sp_upd.get("reason") or "Target standard attivo."))
                 elif prev_sp.get("regime") == "night_custom":
                     sp_upd["effective_target_c"] = round(eval_t, 1)
                     sp_upd["offset_c"] = 0.0

@@ -131,9 +131,13 @@ function computeSmoothedHeatingRodInterval(arr, idx) {
   return cur;
 }
 
+const GRUNDFOS_CURVE3_MS = Date.parse("2026-12-23T14:19:00Z"); // Grundfos switched Radiante -> Curva III
+
 function estimateSamplePower(sample, prevSample = null) {
   if (!sample) return { pElecKw: 0, pThermalKw: 0, cop: null, isDefrost: false, rodKw: 0 };
-  const gfKw = sample.grundfos_pump_active === 1 ? 0.030 : 0.0;
+  const sTs = sample.timestamp_utc ? Date.parse(sample.timestamp_utc) : 0;
+  const gfBaseKw = (!isNaN(sTs) && sTs >= GRUNDFOS_CURVE3_MS) ? 0.045 : 0.030;
+  const gfKw = sample.grundfos_pump_active === 1 ? gfBaseKw : 0.0;
   const standbyKw = 0.020 + gfKw;
   const rod = prevSample ? computeHeatingRodInterval(sample, prevSample) : { dutyPct: 0, isArmed: false };
   const rodKw = (rod.isArmed && rod.dutyPct > 0) ? (3.0 * (rod.dutyPct / 100.0)) : 0.0;

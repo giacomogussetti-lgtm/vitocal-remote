@@ -3,7 +3,7 @@
  * Manages GitHub Sync, Direct API requests, PWA lifecycle, and UI navigation.
  */
 
-const APP_VERSION = "v68";
+const APP_VERSION = "v69";
 window.APP_VERSION = APP_VERSION;
 
 const BOOT_TIPS = [
@@ -934,12 +934,11 @@ function updateSynopticQuickCards(s) {
 }
 window.updateSynopticQuickCards = updateSynopticQuickCards;
 
-function updateConnectionHealthUI(s) {
-  const banner = document.getElementById("commOfflineBanner");
-  const dot = document.getElementById("statusDot");
-  if (!s) return;
+function resolveLiveDisplaySample(samples, apSt) {
+  if (!Array.isArray(samples) || !samples.length) return { sample: null, singleViessGlitch: false, ageMin: null, latestFrozen: false };
+  const s = samples[samples.length - 1];
+  if (!s) return { sample: null, singleViessGlitch: false, ageMin: null, latestFrozen: false };
 
-  const apSt = (typeof cmdState !== "undefined" && cmdState.lastAutopilotState) ? cmdState.lastAutopilotState : null;
   const apMode = String((apSt && apSt.state) || "IDLE").toUpperCase();
   const isHeatingMode = apMode === "HEATING_SYNC" || apMode === "PUFFER_DRAIN" || apMode === "COMFORT_ACTIVE";
   const cronMin = (apSt && apSt.current_cron_interval_min) ? Number(apSt.current_cron_interval_min) : 15;
@@ -952,35 +951,62 @@ function updateConnectionHealthUI(s) {
   }
 
   let latestFrozen = false;
-  if (typeof window.markFrozenBlackoutSamples === "function" && Array.isArray(state.samples) && state.samples.length) {
-    const tail = state.samples.slice(-12);
+  if (typeof window.markFrozenBlackoutSamples === "function") {
+    const tail = samples.slice(-12);
     const flags = window.markFrozenBlackoutSamples(tail);
     latestFrozen = Boolean(flags[flags.length - 1]);
   }
 
-  const viessOff = s.viessmann_ok === false || String(s.compressor_phase || "").toLowerCase() === "unreachable" || (apSt && apSt.comm_status === "offline");
+  const rawViessOff = s.viessmann_ok === false || String(s.compressor_phase || "").toLowerCase() === "unreachable";
   const bticinoOff = s.bticino_ok === false;
   const isStaleAge = ageMin !== null && ageMin > staleThresholdMin;
 
   let singleViessGlitch = false;
-  if (
-    viessOff &&
-    !bticinoOff &&
-    !isStaleAge &&
-    !latestFrozen &&
-    !(apSt && apSt.comm_status === "offline") &&
-    Array.isArray(state.samples) &&
-    state.samples.length >= 2
-  ) {
-    const prevSample = state.samples[state.samples.length - 2];
-    if (
-      prevSample &&
-      prevSample.viessmann_ok !== false &&
-      String(prevSample.compressor_phase || "").toLowerCase() !== "unreachable"
-    ) {
+  let merged = s;
+  if (rawViessOff && !bticinoOff && !isStaleAge && !latestFrozen && samples.length >= 2) {
+    const prevSample = samples[samples.length - 2];
+    const prevOnline = prevSample && prevSample.viessmann_ok !== false && String(prevSample.compressor_phase || "").toLowerCase() !== "unreachable";
+    let gapMin = 999;
+    if (prevSample && prevSample.timestamp_utc && s.timestamp_utc) {
+      gapMin = (new Date(s.timestamp_utc).getTime() - new Date(prevSample.timestamp_utc).getTime()) / 60000;
+    }
+    if (prevOnline && gapMin >= 0 && gapMin <= 12) {
       singleViessGlitch = true;
+      merged = Object.assign({}, prevSample, {
+        timestamp_utc: s.timestamp_utc,
+        indoor_temp_bticino_c: s.indoor_temp_bticino_c != null ? s.indoor_temp_bticino_c : prevSample.indoor_temp_bticino_c,
+        humidity_percent: s.humidity_percent != null ? s.humidity_percent : prevSample.humidity_percent,
+        indoor_setpoint_bticino_c: s.indoor_setpoint_bticino_c != null ? s.indoor_setpoint_bticino_c : prevSample.indoor_setpoint_bticino_c,
+        grundfos_pump_active: s.grundfos_pump_active != null ? s.grundfos_pump_active : prevSample.grundfos_pump_active,
+        bticino_ok: s.bticino_ok,
+        target_indoor_temp_c: s.target_indoor_temp_c != null ? s.target_indoor_temp_c : prevSample.target_indoor_temp_c,
+        bticino_mode: s.bticino_mode != null ? s.bticino_mode : prevSample.bticino_mode,
+        _singleViessGlitch: true,
+        _viessBackupTs: prevSample.timestamp_utc,
+      });
     }
   }
+
+  return { sample: merged, rawSample: s, singleViessGlitch, ageMin, latestFrozen, rawViessOff, bticinoOff, isStaleAge };
+}
+window.resolveLiveDisplaySample = resolveLiveDisplaySample;
+
+function updateConnectionHealthUI(s) {
+  const banner = document.getElementById("commOfflineBanner");
+  const dot = document.getElementById("statusDot");
+  if (!s) return;
+
+  const apSt = (typeof cmdState !== "undefined" && cmdState.lastAutopilotState) ? cmdState.lastAutopilotState : null;
+  const resolved = resolveLiveDisplaySample(
+    (typeof state !== "undefined" && Array.isArray(state.samples) && state.samples.length) ? state.samples : [s],
+    apSt
+  );
+  const singleViessGlitch = Boolean(resolved.singleViessGlitch);
+  const ageMin = resolved.ageMin;
+  const latestFrozen = Boolean(resolved.latestFrozen);
+  const bticinoOff = Boolean(resolved.bticinoOff);
+  const isStaleAge = Boolean(resolved.isStaleAge);
+  const viessOff = Boolean(resolved.rawViessOff || (!singleViessGlitch && apSt && apSt.comm_status === "offline"));
 
   const isOffline = viessOff || latestFrozen || isStaleAge || bticinoOff;
 
@@ -1025,18 +1051,21 @@ window.updateConnectionHealthUI = updateConnectionHealthUI;
 function updateUI() {
   if (!state.latestSample) return;
   const s = state.latestSample;
+  const apSt = (typeof cmdState !== "undefined" && cmdState.lastAutopilotState) ? cmdState.lastAutopilotState : null;
+  const resolved = resolveLiveDisplaySample(state.samples, apSt);
+  const displaySample = resolved.sample || s;
 
   // 1. Render SCADA Synoptic
-  renderSynoptic(s);
+  renderSynoptic(displaySample);
 
   // 2. Render Charts
   updateChartData(state.samples);
 
   // 3. Update Quick Cards (using Real Water & Room Targets)
-  updateSynopticQuickCards(s);
+  updateSynopticQuickCards(displaySample);
 
   // 4. Update Sonde Details Table
-  renderDetailedSondeList(s);
+  renderDetailedSondeList(displaySample);
 
   // 5. Connection Health & Header Status Timestamp
   updateConnectionHealthUI(s);
@@ -1053,7 +1082,7 @@ function updateUI() {
 
   // 8. Sync Bidirectional Commands Controls & Home Tab
   if (typeof syncCommandsFromTelemetry === "function") {
-    syncCommandsFromTelemetry(s);
+    syncCommandsFromTelemetry(displaySample);
   }
   if (typeof renderHomeTab === "function") {
     renderHomeTab();

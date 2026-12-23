@@ -137,7 +137,11 @@ function extractSynopticMetrics(d) {
             ? "AVVICIN."
             : (cPhaseRaw === "OVERHEAT_PAUSE"
               ? "PAUSA SOLARE ☀️"
-              : (cPhaseRaw === "MAINTAIN" || cPhaseRaw === "STEADY" ? "REGIME" : cPhaseRaw))));
+              : (cPhaseRaw === "NIGHT_SETBACK_PAUSE" || cPhaseRaw === "LOW_LOAD_PAUSE"
+                ? "PAUSA NOTTE 🌙"
+                : (cPhaseRaw === "SCHEDULED_WAIT"
+                  ? "ATTESA ARRIVO 🗓️"
+                  : (cPhaseRaw === "MAINTAIN" || cPhaseRaw === "STEADY" ? "REGIME" : cPhaseRaw))))));
       targetRoomReal = (inNum != null && inNum >= cTarget - 0.2)
         ? `${cTarget.toFixed(1)} °C`
         : `→ ${cTarget.toFixed(1)} °C`;
@@ -198,7 +202,9 @@ function extractSynopticMetrics(d) {
   if (!isViesOffline && typeof window !== "undefined" && typeof window.estimateSamplePower === "function") {
     pwrInst = window.estimateSamplePower(d);
   } else if (!isViesOffline) {
-    const gfKw = pumpActive ? 0.030 : 0.0;
+    const sTs = d.timestamp_utc ? Date.parse(d.timestamp_utc) : 0;
+    const gfBaseKw = (!isNaN(sTs) && sTs >= Date.parse("2026-12-23T14:19:00Z")) ? 0.045 : 0.030;
+    const gfKw = pumpActive ? gfBaseKw : 0.0;
     if (!compActive) {
       pwrInst = { pElecKw: 0.020 + gfKw, pThermalKw: 0, cop: null, isDefrost: false };
     } else if (isDefrostNow) {

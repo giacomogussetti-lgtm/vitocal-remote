@@ -12,7 +12,7 @@
   - **WO1C (`CU401B_S_64`) — `Cod.1` reali verificati `06/12`**: `7900=3, 7902=0, 7905=3, 7907=1, 790A=0, 790B=500, 6000=470, 6015=1, 6006=600, 6007=40, 6008=70` (`7.0 K`), `600C=600, 600D=4` (`4 K/h`), `601E=0, 6040=0` (reheating parallelo `AND`), `7200=1, 7203=50` (`5.0 K`), `7204=430` (`43.0 °C`), `7209=20` (`+2.0 K`).
   - **Programmi orari WO1C**: `Prog. or. risc. elettr. = 22:20–05:50` tutti i giorni (allineato a **Silent Mode hardware `22:00–06:00`**, cap `~63%` / ventola `~76%` per restare `< 6.5 kW` Gewiss / `6.6 kW` contatore).
 - **Secondario (Puffer 150 L ↔ Pavimento Radiante ~120 m² unica zona)**:
-  - **Grundfos `ALPHA1 L 25-60 130`** su curva **Pavimento Radiante Pressione Costante** (`H = 3.1 m` piatta fino a `1.95 m³/h = 32.5 L/min`, poi converge su Curva III). **Portata reale misurata sui flussometri collettore (`15/12`): `17.8 L/min` (`1.07 m³/h`, `C_sec = 1.24 kW/K`)** → `R_impianto ≈ 2.72 m/(m³/h)²`, quindi passare a **Curva III** (`H ≈ 4.5–4.7 m`) porta a **`~21.5–22 L/min` (`+23%`)**, riducendo `ΔT` pavimento e miscelazione puffer (`Q_prim ≈ 32–35 L/min`).
+  - **Grundfos `ALPHA1 L 25-60 130`**: dal `23/12/2026 15:19 CET` (`2026-12-23T14:19:00Z`) impostata su **Curva III** (`H ≈ 4.5–4.7 m`, `~45 W`, portata stimata `~21.5–22 L/min`, **`+23%`** rispetto ai `17.8 L/min` misurati il `15/12` su Pavimento Radiante `H = 3.1 m`). Epoch `0.030 → 0.045 kW` attiva su tutti e 4 i file `M1`.
   - **Termostato BTicino Smarther (`BNS`)** in corridoio (vicino bagno → attenzione a bias doccia `+0.1..+0.3 °C` / `RH%` nei log; display ora spento per evitare tocchi manuali). Il relè comanda direttamente la Grundfos ON/OFF.
 
 ---
@@ -21,7 +21,7 @@
 - **Dispersione reale casa senza vicini sotto** (convergenza 4 finestre `05–15/12` @ `16.2 / 17.8 / 18.0 / 20.5 °C`): **`H_tot ≈ 250–310 W/K`** (`~2.5–3×` una casa con cappotto), `UA_standby = 0.191 (°C/24h)/K`, `C_edificio ≈ 28 kWh/K`, **`k_rad_steady ≈ 0.33 kW/K`** (`0.40` a freddo).
 - **Floor modulazione inverter**: `30%` reale su `LWT 26–31 °C` (`~1.21 kWₑ`, `COP 3.7–3.8`); `38.9%` a `LWT 24.5 °C` (`away_antifrost`). Ogni `~4h 05m–4h 15m` al `30%`, la WO1C esegue un **Recupero Olio** di `6–10 min` (`74–75%`, spesso su 2 poll consecutivi da 5 min) o un defrost periodico.
 - **Modello Elettrico `M1` (3 punti Gewiss `4.10 kW @ 86%`, `1.92 kW @ 41%/+7°C`, `2.04 kW @ 41%/0°C`)**:
-  `p_el = max(0.25, -0.15 + 4.42*(mod/100)*p_factor) + Fan(0.045*rot/100) + GF(0.030)`, `T_cond = NIST_R410A(P_hg)`, `η = 0.36/0.355/0.35`.
+  `p_el = max(0.25, -0.15 + 4.42*(mod/100)*p_factor) + Fan(0.045*rot/100) + GF(0.030→0.045 dal 23/12 15:19)`, `T_cond = NIST_R410A(P_hg)`, `η = 0.36/0.355/0.35`.
 - **Tariffa Reale Bolletta Hera (`Hera Ti Tutela Casa EE 24 - V16`, 6 kW Domestico Non Residente, scad. 28/02/2027)**:
   - **Variabile marginale tutto incluso**: `(0.183575 energia + 0.048025 rete/oneri + 0.022700 accisa non res.) × 1.10 IVA` = **`0.27973 €/kWh`** (`~0.280 €/kWh`).
   - **Quote fisse + potenza 6 kW (con IVA 10%)**: `(21.93 + 11.86) × 1.10` = **`37.17 €/mese`** (`1.222 €/giorno`, `446.03 €/anno`).
@@ -44,11 +44,11 @@
    - Mai committare `.env`, token, `data/netatmo_token.json` o `data/vicare_token.json`.
    - Prima di ogni tuning strategico eseguire `git pull --rebase origin main` + `python scripts/audit_strategy.py --hours 168`.
    - Mai abilitare `L1` di giorno con PdC all'86% (`4.0 + 3.0 > 6.5 kW` Gewiss). Antilegionella solo notturna (`03:00`, cutoff `05:40`).
-   - Validare sempre JS (`python scripts/check_web_js.py`) e test (`python scripts/test_autopilot_weather.py` — 86/86 PASS) dopo ogni modifica.
+   - Validare sempre JS (`python scripts/check_web_js.py`) e test (`python scripts/test_autopilot_weather.py` — 88/88 PASS) dopo ogni modifica.
 
 ---
 
-## 4. ARCHITETTURA ATTIVA (`v68` — `23/12/2026`)
+## 4. ARCHITETTURA ATTIVA (`v69` — `23/12/2026`)
 - **Cloud Logging, Rotazione & Auto-Pulizia Git (`scripts/cloud_logger.py`, `.github/workflows/git_maintenance.yml`)**: campionamento 5 min via `cron-job.org` → GitHub Actions `telemetry_logger.yml`. Registra `target_indoor_temp_c` su ogni campione. Buffer hot `cloud_telemetry.jsonl`: **`MAX_HOT_SAMPLES = 15000`** (~52 gg, `< 2 MB` gzip su 4G smartphone), rotazione a `15600` in `data/archive/telemetry_YYYY-MM.jsonl.gz`. Controllo settimanale `git_maintenance.yml` (domenica `03:17 UTC`): se `.git ≥ 550 MB`, compatta la storia con `--force-with-lease` preservando 100% file e archivi. La saponetta 4G in casa fa solo upload Viessmann+BTicino (`< 100 MB/mese`).
 - **Autopilota (`scripts/autopilot.py`)**:
   - `away_antifrost`: finestra COP `11:00–17:00`, `Target LWT 24.5–26.5 °C`, `T_min 7.5 / T_max 8.8 / Emerg 6.8 °C`, scarico puffer `35m` (`≤ 13.8 °C`), `Clean-End Guard` (`T_suc ≤ -5.5 °C`).
@@ -60,7 +60,8 @@
     - **Pausa Notturna Basso Carico (`LOW_LOAD_PAUSE`)**: per `10.0–15.5 °C` in `01:30–10:00` con `OAT > +0.5 °C`, evita marcia al minimo e ripartenze fredde mattutine (rientro auto se `T_in ≤ tgt - 0.8` o `OAT ≤ -0.5`).
     - **Step-down rapido `-2 K`** uscendo da `PREHEAT_NORMAL → APPROACH` (`app_cd = 15m`), `Pre-carica Diurna` (`12:30–16:30`, `+0.3 °C`), `ACS Pre-Sera` (`15:00–16:30`, `+2 °C` ≤ `50 °C`), `Pausa Solare` predittiva (`+0.5 °C`, stop GF coda `20m`/`+8.5K`).
 - **Diagnostica & Audit (`web/js/synoptic.js`, `scripts/audit_strategy.py`)**: damping rapido `7209` su **3 campioni (`0.75/0.25`)**, fallback `M1` aggiornato (`-0.15 + 4.42*`, `eta 0.36/0.355/0.35`), finestra `7209` estesa a **240 min (`< 14400 s`)**, fetch live da GitHub anche per `autopilot_config/state` e `weather_forecast`.
-- **PWA SCADA (`web/`, SW `vitocal-remote-v68`)**:
+- **PWA SCADA (`web/`, SW `vitocal-remote-v69`)**:
+  - **Fix `v69`**: (1) `cloud_commander.py` preserva `Shift`/`SP` e `day_preheat` su aggiornamenti ACS/Notte senza cambio target/rampa + guardia `EWT 7209`; (2) `autopilot.py` protegge `trim_k += 1` da `day_preheat`, ACS attiva e discese `Shift` recenti (`90m`) e rinvia scritture `Shift` durante carica ACS; (3) `detect_oil_recovery_events` (Py/JS) abortisce su blackout/offline o ACS recente (`≤ 16m`, eliminato falso `15:15`); (4) `resolveLiveDisplaySample` in `app.js`/`commands.js` gestisce i singoli micro-ritardi ViCare (`≤ 12m`) con banner ambra e fase reale (`· ⏳ ritardo ViCare`); (5) etichette sinottico `PAUSA NOTTE 🌙` / `ATTESA ARRIVO 🗓️` e epoch Grundfos Curva III (`0.045 kW` dal `23/12 15:19`).
   - Bolletta Hera reale (`0.27973 €/kWh` + `37.17 €/mese` fissi), puffer **`150 L`**, canale `Setpoint Casa Richiesto`, Defrost (`T_suc ≥ 18 °C`), Recupero Olio 2-poll, boot splash con pillole aggiornate.
   - **"Donatina Meter" (`v67–v68`)**: 10 ritratti WebP `320×320` (`web/icons/mood/mood-01-saint.webp`..`mood-10-inferno.webp`, `170.8 KB` totali, generati con `gemini-nano-banana-3`; sorgenti raw in `immagini per popup/` escluse da `.gitignore`). Stage animato `#homeMamaStage` con fumetto cliccabile sopra il dial in `#cardHomeComfort` (`#homeTempMoodBadge` preservato) + banner giudicanti `#cmdConfirmMamaBox` / `#comfortActMamaBox` in `#commandConfirmModal` e `#comfortActivateModal`. Rimossa la card ridondante `#homeEnergyQuickCard` in fondo a `#tab-home` (coperta dalla tab `Energia`). In `v68` affinata la battuta a `19.0 °C`. Zero occorrenze parola bare vietata da `security_check.py`.
   - **Conferma inline contestuale (`v66`)**: `#homeComfortDirtyBar` non è più flottante in fondo alla viewport, ma si posiziona direttamente nello slot della sezione modificata (`#homeComfortTempDirtySlot`, `#homeComfortNightDirtySlot`, `#homeComfortDhwDirtySlot`) con riepilogo automatico se più sezioni sono in sospeso. Stesso stile evidenziato per `#homeSummerDirtyBar`.

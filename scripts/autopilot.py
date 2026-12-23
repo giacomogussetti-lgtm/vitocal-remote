@@ -2311,6 +2311,14 @@ def _run_comfort_home_tick(
         last_pause_exit_dt is not None
         and (now_utc - last_pause_exit_dt).total_seconds() < 3.0 * 3600.0
     )
+    is_dhw_now = _is_dhw_charging_sample(sample)
+    last_curve_dt = _parse_iso(st.get("comfort_last_curve_write_utc"))
+    trim_ref_t = min(base_target_eval, eff_target_t)
+    recent_shift_down = (
+        int(st.get("comfort_last_shift_dir") or 0) < 0
+        and last_curve_dt is not None
+        and (now_utc - last_curve_dt).total_seconds() < 90.0 * 60.0
+    )
 
     if prev_phase not in ("OVERHEAT_PAUSE", "LOW_LOAD_PAUSE", "NIGHT_SETBACK_PAUSE", "SCHEDULED_WAIT") and hours_running >= 1.0 and trim_cd_ok:
         if (
@@ -2324,9 +2332,11 @@ def _run_comfort_home_tick(
             st["comfort_last_trim_utc"] = now_iso
         elif (
             prev_phase in ("MAINTAIN", "APPROACH")
-            and t_in_f <= eff_target_t - 0.30
-            and t_in_f >= eff_target_t - 1.2
+            and t_in_f <= trim_ref_t - 0.30
+            and t_in_f >= trim_ref_t - 1.2
             and comp_was_heating
+            and not is_dhw_now
+            and not recent_shift_down
             and not silent_capped
             and not in_post_pause_recovery
             and (not valid_1h or slope_1h <= 0.05)
@@ -2556,6 +2566,9 @@ def _run_comfort_home_tick(
 
     if fast_solar_rise or from_solar_pause:
         curve_cd_ok = True
+    elif is_dhw_now and phase in ("PREHEAT_NORMAL", "APPROACH", "MAINTAIN") and not is_mode_switch:
+        # Defer curve Shift writes until active DHW charge finishes (avoid mid-ACS LWT/EWT distortion)
+        curve_cd_ok = False
     elif phase == "PREHEAT_NORMAL" and not is_mode_switch:
         if desired_shift > live_shift:
             if in_defrost_or_recovery or comp_active != 1:

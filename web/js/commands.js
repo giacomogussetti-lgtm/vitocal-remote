@@ -3074,7 +3074,7 @@ const MAMA_MOOD_TIERS = [
     tier: 0,
     key: "saint",
     cls: "is-mood-saint",
-    img: "icons/mood/mood-01-saint.webp?v=68",
+    img: "icons/mood/mood-01-saint.webp?v=69",
     badge: "😇",
     anim: "pop",
     quotes: [
@@ -3092,7 +3092,7 @@ const MAMA_MOOD_TIERS = [
     tier: 1,
     key: "ecstatic",
     cls: "is-mood-ecstatic",
-    img: "icons/mood/mood-02-ecstatic.webp?v=68",
+    img: "icons/mood/mood-02-ecstatic.webp?v=69",
     badge: "🤩",
     anim: "pop",
     quotes: [
@@ -3110,7 +3110,7 @@ const MAMA_MOOD_TIERS = [
     tier: 2,
     key: "proud",
     cls: "is-mood-proud",
-    img: "icons/mood/mood-03-proud.webp?v=68",
+    img: "icons/mood/mood-03-proud.webp?v=69",
     badge: "😉",
     anim: "pop",
     quotes: [
@@ -3128,7 +3128,7 @@ const MAMA_MOOD_TIERS = [
     tier: 3,
     key: "happy",
     cls: "is-mood-happy",
-    img: "icons/mood/mood-04-happy.webp?v=68",
+    img: "icons/mood/mood-04-happy.webp?v=69",
     badge: "😊",
     anim: "pop",
     quotes: [
@@ -3146,7 +3146,7 @@ const MAMA_MOOD_TIERS = [
     tier: 4,
     key: "sideeye",
     cls: "is-mood-sideeye",
-    img: "icons/mood/mood-05-sideeye.webp?v=68",
+    img: "icons/mood/mood-05-sideeye.webp?v=69",
     badge: "😏",
     anim: "warn",
     quotes: [
@@ -3166,7 +3166,7 @@ const MAMA_MOOD_TIERS = [
     tier: 5,
     key: "skeptic",
     cls: "is-mood-skeptic",
-    img: "icons/mood/mood-06-skeptic.webp?v=68",
+    img: "icons/mood/mood-06-skeptic.webp?v=69",
     badge: "🤨",
     anim: "warn",
     quotes: [
@@ -3186,7 +3186,7 @@ const MAMA_MOOD_TIERS = [
     tier: 6,
     key: "annoyed",
     cls: "is-mood-annoyed",
-    img: "icons/mood/mood-07-annoyed.webp?v=68",
+    img: "icons/mood/mood-07-annoyed.webp?v=69",
     badge: "😒",
     anim: "warn",
     quotes: [
@@ -3206,7 +3206,7 @@ const MAMA_MOOD_TIERS = [
     tier: 7,
     key: "angry",
     cls: "is-mood-angry",
-    img: "icons/mood/mood-08-angry.webp?v=68",
+    img: "icons/mood/mood-08-angry.webp?v=69",
     badge: "😠",
     anim: "rage",
     quotes: [
@@ -3226,7 +3226,7 @@ const MAMA_MOOD_TIERS = [
     tier: 8,
     key: "furious",
     cls: "is-mood-furious",
-    img: "icons/mood/mood-09-furious.webp?v=68",
+    img: "icons/mood/mood-09-furious.webp?v=69",
     badge: "🤬",
     anim: "rage",
     quotes: [
@@ -3246,7 +3246,7 @@ const MAMA_MOOD_TIERS = [
     tier: 9,
     key: "inferno",
     cls: "is-mood-inferno",
-    img: "icons/mood/mood-10-inferno.webp?v=68",
+    img: "icons/mood/mood-10-inferno.webp?v=69",
     badge: "🔥",
     anim: "rage",
     quotes: [
@@ -3489,7 +3489,10 @@ function initHomeTabUI() {
     try {
       const cfg = cmdState.lastAutopilotConfig || {};
       const st = cmdState.lastAutopilotState || {};
-      const s = (typeof state !== "undefined" && state.latestSample) ? state.latestSample : null;
+      const rawS = (typeof state !== "undefined" && state.latestSample) ? state.latestSample : null;
+      const s = (typeof window !== "undefined" && typeof window.resolveLiveDisplaySample === "function" && typeof state !== "undefined" && Array.isArray(state.samples) && state.samples.length)
+        ? (window.resolveLiveDisplaySample(state.samples, st).sample || rawS)
+        : rawS;
       const phase = computeParentFriendlyLivePhase(cfg, st, s);
       if (typeof window.showCustomHelpModal === "function" && phase && phase.helpEntry) {
         window.showCustomHelpModal(phase.helpEntry);
@@ -4024,7 +4027,10 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
   const smartPlan = (st && st.comfort_smart_plan) || {};
   const dhwPreEv = Boolean(smartPlan.dhw_pre_evening_active || (st && st.comfort_dhw_pre_evening_active));
 
-  if (!s || s.viessmann_ok === false || (st && st.comm_status === "offline")) {
+  const isSingleGlitch = Boolean(s && s._singleViessGlitch);
+  if (isSingleGlitch) {
+    // Allow real operational phase to render using merged prev ViCare + live BTicino sample
+  } else if (!s || s.viessmann_ok === false || (st && st.comm_status === "offline")) {
     return {
       cls: "is-offline",
       shortText: "📡 In attesa segnale dalla casa",
@@ -4397,9 +4403,12 @@ function computeRecommendedNightTempClient(baseTargetC, startHhmm, endHhmm, oatC
 window.computeRecommendedNightTempClient = computeRecommendedNightTempClient;
 
 function renderHomeTab() {
-  const s = (typeof state !== "undefined" && state.latestSample) ? state.latestSample : null;
   const cfg = cmdState.lastAutopilotConfig || {};
   const st = cmdState.lastAutopilotState || {};
+  const rawS = (typeof state !== "undefined" && state.latestSample) ? state.latestSample : null;
+  const s = (typeof window !== "undefined" && typeof window.resolveLiveDisplaySample === "function" && typeof state !== "undefined" && Array.isArray(state.samples) && state.samples.length)
+    ? (window.resolveLiveDisplaySample(state.samples, st).sample || rawS)
+    : rawS;
 
   const cfgTarget = cfg.comfort_target_temp_c != null ? Number(cfg.comfort_target_temp_c) : 21.0;
   const cfgDhw = cfg.comfort_dhw_temp_c != null ? Math.round(Number(cfg.comfort_dhw_temp_c)) : 45;
@@ -4822,7 +4831,9 @@ window.computeNextAutoLegionellaNotice = computeNextAutoLegionellaNotice;
     if (phaseCard && phaseTxt) {
       const ph = computeParentFriendlyLivePhase(cfg, st, s);
       phaseCard.className = `home-live-phase-pill ${ph.cls}`;
-      phaseTxt.textContent = ph.shortText;
+      phaseTxt.textContent = (s && s._singleViessGlitch && ph.cls !== "is-offline")
+        ? `${ph.shortText} · ⏳ ritardo ViCare`
+        : ph.shortText;
     }
 
     const legBanner = document.getElementById("homeLegionellaAlertBanner");

@@ -171,7 +171,13 @@ def detect_oil_recovery_events(
             p_dt, p_s = window[pi]
             if (dt - p_dt).total_seconds() > 960.0:
                 break
-            if pi in def_idx_all or str(p_s.get("compressor_phase") or "").lower() in ("off", "pause", "preparing", "standby"):
+            if (
+                pi in def_idx_all
+                or blackout_flags[pi]
+                or p_s.get("viessmann_ok") is False
+                or is_dhw_sample(p_s)
+                or str(p_s.get("compressor_phase") or "").lower() in ("off", "pause", "preparing", "standby")
+            ):
                 abort_near = True
                 break
         if abort_near:
