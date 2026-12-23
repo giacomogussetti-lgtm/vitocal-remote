@@ -1859,10 +1859,10 @@
     "oat_mae_c": 0.49,
     "oat_max_abs_err_c": 1.66,
     "frost_active_hours_matched": 99,
-    "frost_penalty_scale": 0.69,
+    "frost_penalty_scale": 0.7,
     "tin_proj_samples_matched": 0,
     "tin_projection_mae_c": null,
-    "calibrated_utc": "2026-12-23T20:21:00.509696+00:00"
+    "calibrated_utc": "2026-12-23T20:25:46.777874+00:00"
   },
   "calibration_history": [
     {
@@ -3044,16 +3044,6 @@
   ],
   "calibration_log": [
     {
-      "ts_utc": "2026-12-18T03:01:31.323016+00:00",
-      "oat_samples_matched": 101,
-      "oat_bias_c": -0.09,
-      "oat_raw_mae_c": 1.38,
-      "oat_mae_c": 1.38,
-      "oat_max_abs_err_c": 3.11,
-      "frost_penalty_scale": 0.6,
-      "tin_projection_mae_c": null
-    },
-    {
       "ts_utc": "2026-12-18T04:01:34.144399+00:00",
       "oat_samples_matched": 102,
       "oat_bias_c": -0.0,
@@ -3441,6 +3431,16 @@
       "oat_mae_c": 0.49,
       "oat_max_abs_err_c": 1.66,
       "frost_penalty_scale": 0.69,
+      "tin_projection_mae_c": null
+    },
+    {
+      "ts_utc": "2026-12-23T20:25:46.777866+00:00",
+      "oat_samples_matched": 118,
+      "oat_bias_c": 0.54,
+      "oat_raw_mae_c": 0.67,
+      "oat_mae_c": 0.49,
+      "oat_max_abs_err_c": 1.66,
+      "frost_penalty_scale": 0.7,
       "tin_projection_mae_c": null
     }
   ],
@@ -4242,7 +4242,7 @@
       "icon": "☁️",
       "temp_c": 6.1,
       "rh_pct": 74,
-      "cop_net": 5.12,
+      "cop_net": 5.11,
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 147.0,
@@ -4420,7 +4420,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "23/12 21:21",
+    "evaluated_local": "23/12 21:25",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -4472,8 +4472,8 @@
     },
     "projection_to_tomorrow": {
       "start_tin_c": 18.0,
-      "min_tin_c": 16.21,
-      "end_tin_c": 16.21,
+      "min_tin_c": 16.22,
+      "end_tin_c": 16.22,
       "hours_simulated": 13.6,
       "target_local": "24/12 11:00",
       "first_below_tmin_local": null,
@@ -4506,7 +4506,7 @@
       "oat_mae_c": 0.49,
       "oat_max_abs_err_c": 1.66,
       "oat_samples_matched": 118,
-      "frost_penalty_scale": 0.69,
+      "frost_penalty_scale": 0.7,
       "tin_projection_mae_c": null
     }
   }
