@@ -67,6 +67,11 @@ def _validate_schedule_params(params: dict[str, Any]) -> dict[str, Any]:
 def _validate_comfort_night_params(params: dict[str, Any], clean: dict[str, Any]) -> None:
     if "comfort_night_sched_enabled" in params:
         clean["comfort_night_sched_enabled"] = bool(params["comfort_night_sched_enabled"])
+    if params.get("comfort_night_sched_mode") is not None:
+        nm = str(params["comfort_night_sched_mode"]).strip().lower()
+        if nm not in ("auto", "manual"):
+            raise ValueError("comfort_night_sched_mode deve essere 'auto' o 'manual'.")
+        clean["comfort_night_sched_mode"] = nm
     if params.get("comfort_night_sched_temp_c") is not None:
         nt = round(float(params["comfort_night_sched_temp_c"]) * 2) / 2.0
         if not (10.0 <= nt <= 23.0):
@@ -557,6 +562,11 @@ def _validate_autopilot_params(params: dict[str, Any], force_enable: bool = Fals
         if params.get(tkey) is not None:
             clean[tkey] = _validate_hhmm(str(params[tkey]), tkey)
 
+    if params.get("comfort_night_sched_mode") is not None:
+        nm = str(params["comfort_night_sched_mode"]).strip().lower()
+        if nm not in ("auto", "manual"):
+            raise ValueError("comfort_night_sched_mode deve essere 'auto' o 'manual'.")
+        clean["comfort_night_sched_mode"] = nm
     if params.get("comfort_night_sched_temp_c") is not None:
         nt = round(float(params["comfort_night_sched_temp_c"]) * 2) / 2.0
         if not (10.0 <= nt <= 23.0):
@@ -1024,6 +1034,7 @@ def execute_command(
                 update_cronjob_frequency,
                 record_api_usage,
                 compute_comfort_desired_shift,
+                compute_comfort_smart_target,
                 compute_comfort_warmup_eta,
                 eval_comfort_custom_night_schedule,
                 _get_rome_tz,
@@ -1123,16 +1134,30 @@ def execute_command(
                 elif hours_left < eco_h_min + 0.5:
                     cfg_eff["comfort_ramp_mode"] = "fast"
 
+            now_loc_act = now_utc.astimezone(_get_rome_tz())
+            wx_sp_act = compute_comfort_smart_target(
+                base_target_c=target_t,
+                oat_c=oat_f,
+                now_local=now_loc_act,
+                cfg=dict(cfg_eff, comfort_night_eco_enabled=False),
+                weather_hourly=wx_hourly,
+                oat_bias_c=wx_bias,
+                t_in_c=t_in_f,
+            )
             night_sched_act = eval_comfort_custom_night_schedule(
                 base_target_c=target_t,
                 t_in_c=t_in_f,
-                now_local=now_utc.astimezone(_get_rome_tz()),
+                now_local=now_loc_act,
                 cfg=cfg_eff,
                 prev_latched=False,
                 prev_phase=None,
                 ramp_mode_eff=str(cfg_eff.get("comfort_ramp_mode") or "eco"),
                 scheduled_wait_active=scheduled_wait_active,
                 arrival_active_ramp=False,
+                oat_c=oat_f,
+                upcoming_night_min_oat_c=wx_sp_act.get("upcoming_night_min_oat_c"),
+                next_day_max_oat_c=wx_sp_act.get("next_day_max_oat_c"),
+                next_day_max_solar_wm2=wx_sp_act.get("next_day_max_solar_wm2"),
             )
             night_pause_act = (
                 (not scheduled_wait_active)
@@ -1234,9 +1259,12 @@ def execute_command(
                     "reason": night_sched_act["reason"],
                     "in_night_window": True,
                     "night_sched_enabled": True,
+                    "night_sched_mode": str(night_sched_act["mode"]),
                     "night_sched_active": True,
                     "night_sched_bypassed_warmup": False,
+                    "night_sched_bypassed_freeze": False,
                     "night_sched_temp_c": round(eval_t_act, 1),
+                    "night_sched_recommended_c": round(float(night_sched_act["recommended_temp_c"]), 1),
                     "night_sched_start": str(night_sched_act["start_hhmm"]),
                     "night_sched_end": str(night_sched_act["end_hhmm"]),
                     "night_setback_pause": bool(night_pause_act),
@@ -1290,6 +1318,7 @@ def execute_command(
                 save_state,
                 record_api_usage,
                 compute_comfort_desired_shift,
+                compute_comfort_smart_target,
                 compute_comfort_warmup_eta,
                 eval_comfort_custom_night_schedule,
                 _get_rome_tz,
@@ -1407,17 +1436,31 @@ def execute_command(
                 if not scheduled_wait_active and new_t >= t_in_f + 1.0 and new_t >= old_t + 1.0:
                     st["comfort_start_temp_c"] = t_in_f
 
+                now_loc_upd = now_utc.astimezone(_get_rome_tz())
+                wx_sp_upd = compute_comfort_smart_target(
+                    base_target_c=eval_t,
+                    oat_c=oat_f,
+                    now_local=now_loc_upd,
+                    cfg=dict(cfg_eff, comfort_night_eco_enabled=False),
+                    weather_hourly=wx_hourly,
+                    oat_bias_c=wx_bias,
+                    t_in_c=t_in_f,
+                )
                 reset_latch = (new_t >= old_t + 1.0) or (not bool(saved_cfg.get("comfort_night_sched_enabled", False)))
                 night_sched_upd = eval_comfort_custom_night_schedule(
                     base_target_c=eval_t,
                     t_in_c=t_in_f,
-                    now_local=now_utc.astimezone(_get_rome_tz()),
+                    now_local=now_loc_upd,
                     cfg=cfg_eff,
                     prev_latched=(False if reset_latch else bool(st.get("comfort_night_sched_latched"))),
                     prev_phase=st.get("comfort_phase"),
                     ramp_mode_eff=str(cfg_eff.get("comfort_ramp_mode") or "eco"),
                     scheduled_wait_active=scheduled_wait_active,
                     arrival_active_ramp=False,
+                    oat_c=oat_f,
+                    upcoming_night_min_oat_c=wx_sp_upd.get("upcoming_night_min_oat_c"),
+                    next_day_max_oat_c=wx_sp_upd.get("next_day_max_oat_c"),
+                    next_day_max_solar_wm2=wx_sp_upd.get("next_day_max_solar_wm2"),
                 )
                 night_pause_now = False
                 eval_t_live = eval_t
@@ -1508,9 +1551,12 @@ def execute_command(
                 sp_upd = dict(prev_sp)
                 sp_upd["base_target_c"] = round(eval_t, 1)
                 sp_upd["night_sched_enabled"] = bool(saved_cfg.get("comfort_night_sched_enabled", False))
+                sp_upd["night_sched_mode"] = str(night_sched_upd["mode"])
                 sp_upd["night_sched_active"] = bool((not scheduled_standby_pause) and (not scheduled_wait_active) and night_sched_upd["active"])
                 sp_upd["night_sched_bypassed_warmup"] = bool((not scheduled_standby_pause) and (not scheduled_wait_active) and night_sched_upd["bypassed_warmup"])
+                sp_upd["night_sched_bypassed_freeze"] = bool((not scheduled_standby_pause) and (not scheduled_wait_active) and night_sched_upd["bypassed_freeze"])
                 sp_upd["night_sched_temp_c"] = round(float(night_sched_upd["night_target_c"]), 1)
+                sp_upd["night_sched_recommended_c"] = round(float(night_sched_upd["recommended_temp_c"]), 1)
                 sp_upd["night_sched_start"] = str(night_sched_upd["start_hhmm"])
                 sp_upd["night_sched_end"] = str(night_sched_upd["end_hhmm"])
                 sp_upd["night_setback_pause"] = bool(night_pause_now)
@@ -1556,8 +1602,9 @@ def execute_command(
                 messages.extend([msg_c, msg_d, msg_b, st["last_action_reason"]])
             else:
                 night_note = (
-                    f", Notte {float(saved_cfg.get('comfort_night_sched_temp_c') or 17.0):.1f}°C "
-                    f"({saved_cfg.get('comfort_night_sched_start') or '23:00'}–{saved_cfg.get('comfort_night_sched_end') or '08:00'})"
+                    f", Notte {'Auto ' if saved_cfg.get('comfort_night_sched_mode', 'auto') == 'auto' else ''}"
+                    f"{float(saved_cfg.get('comfort_night_sched_temp_c') or 17.0):.1f}°C "
+                    f"({saved_cfg.get('comfort_night_sched_start') or '22:30'}–{saved_cfg.get('comfort_night_sched_end') or '08:30'})"
                     if saved_cfg.get("comfort_night_sched_enabled")
                     else ""
                 )

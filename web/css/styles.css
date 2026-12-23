@@ -5590,3 +5590,23 @@ nav.bottom-nav {
   color: #94a3b8;
   line-height: 1.35;
 }
+.home-night-mode-pills {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 6px;
+}
+.home-night-mode-pill.is-active {
+  border-color: rgba(129, 140, 248, 0.85);
+  background: rgba(99, 102, 241, 0.25);
+  color: #e0e7ff;
+}
+.home-night-auto-summary {
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(129, 140, 248, 0.35);
+  background: rgba(99, 102, 241, 0.12);
+  color: #c7d2fe;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  font-weight: 600;
+}

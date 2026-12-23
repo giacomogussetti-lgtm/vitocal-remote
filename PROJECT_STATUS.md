@@ -1,6 +1,6 @@
-# PROJECT STATUS — VITOCAL REMOTE (`v57`)
+# PROJECT STATUS — VITOCAL REMOTE (`v58`)
 
-> **Ultimo aggiornamento:** `23/12/2026` | **Versione PWA/SW:** `vitocal-remote-v57` | **Test Suite:** `78/78 PASS` + `check_web_js.py 100%`
+> **Ultimo aggiornamento:** `23/12/2026` | **Versione PWA/SW:** `vitocal-remote-v58` | **Test Suite:** `79/79 PASS` + `check_web_js.py 100%`
 > **Storico dettagliato `v1–v53`:** archiviato in `docs/PROJECT_STATUS_ARCHIVE_v1_v53.md` per ridurre il consumo di token.
 
 ---
@@ -12,7 +12,14 @@
 
 ---
 
-## Rilascio Corrente: `v57` (`23/12/2026`)
+## Rilascio Corrente: `v58` (`23/12/2026`)
+- **Fascia Notturna Ottimale (`22:30–08:30`), Temperatura Notturna Adattiva (`🤖 Auto` vs `🎛️ Manuale`) & Fix Trim Post-Pausa**:
+  - **Backend (`scripts/autopilot.py`, `scripts/cloud_commander.py`)**: nuovi default **`22:30 → 08:30`** e `comfort_night_sched_mode = "auto"`, funzione `compute_recommended_night_temp_c` (`-1.0 / -1.5 °C` in base a meteo/sole/durata finestra, cap `-1.5 °C` per rientro sempre in `APPROACH`, bypass gelo polare `night_min ≤ -7 °C` o `next_day_max < 0 °C`), anti-pendolamento `v57.1` (`+0.3 °C` 1° ingresso, min `45m` pausa, dopo riavvio min `90m` marcia + `+0.5 °C`), e fix `and comp_was_heating` su `comfort_trim_k += 1` (evita drift `+1 K` al risveglio dopo pausa).
+  - **PWA (`vitocal-remote-v58`)**: pillole `🤖 Auto (consigliata)` / `🎛️ Manuale` in `#homeNightConfigPanel`, riepilogo live `computeRecommendedNightTempClient` 1:1 con Python, stepper visibile solo in Manuale, help `home_comfort_night` aggiornato.
+
+---
+
+## Rilascio Precedente: `v57` (`23/12/2026`)
 - **Fascia Notturna Personalizzabile con Pausa Reale (`NIGHT_SETBACK_PAUSE`)**:
   - **Backend (`scripts/autopilot.py`, `scripts/cloud_commander.py`, `scripts/cloud_logger.py`)**: 4 nuovi parametri opt-in (`comfort_night_sched_enabled=False`, `comfort_night_sched_temp_c=17.0`, `comfort_night_sched_start="23:00"`, `comfort_night_sched_end="08:00"`), helper `eval_comfort_custom_night_schedule` con **latch anti-falso-bypass** e **guardia risalita a freddo** (`SCHEDULED_WAIT`, `arrival_active_ramp`, `fast`, `PREHEAT_NORMAL`, o `T_in < base_t - 0.8` non latched), disattivazione automatica di `Eco Notte` quando abilitata, vera pausa PdC (`standby`/`dhw` + scarico puffer `20m/+8.5K` + Grundfos OFF) finché `T_in > T_notte + 0.1`, uscita predittiva/riavvio dolce, congelamento `trim_k`, transizione immediata via `cloud_commander.py` e logging target notturno in `cloud_logger.py`.
   - **PWA (`web/index.html`, `web/css/styles.css`, `web/js/commands.js`, `web/js/help.js`, `web/js/app.js`, `web/sw.js`)**: toggle `🌙 Temperatura Notturna` nella tab principale (`#homeComfortActivePanel`) con stepper `10.0–23.0 °C`, selettori `Dalle/Alle` (`00:00–23:30`), dirty-state integrato in `✅ Conferma e Invia`, help `home_comfort_night`, badge fase live `NIGHT_SETBACK_PAUSE` / `night_custom`, SW `vitocal-remote-v57`.

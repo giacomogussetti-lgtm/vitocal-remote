@@ -4506,6 +4506,7 @@ def test_77_v57_custom_night_schedule_true_pause_and_warmup_guard(cfg_file: Path
         comfort_dhw_enabled=False,
         comfort_night_eco_enabled=True,
         comfort_night_sched_enabled=True,
+        comfort_night_sched_mode="manual",
         comfort_night_sched_temp_c=17.0,
         comfort_night_sched_start="23:00",
         comfort_night_sched_end="08:00",
@@ -4787,7 +4788,126 @@ def test_78_v57_night_commander_logger_and_pwa_ui(cfg_file: Path, st_file: Path,
     assert "NIGHT_SETBACK_PAUSE" in cmd_js and "comfort_night_sched_enabled" in cmd_js and "night_custom" in cmd_js
     assert ".home-night-subblock" in css_src and ".home-night-hours-row" in css_src
     assert 'night_custom' in logger_py and 'autopilot_state.json' in logger_py
-    assert 'const APP_VERSION = "v57"' in app_js and "CACHE_NAME = 'vitocal-remote-v57'" in sw_js
+    assert 'const APP_VERSION = "v' in app_js and "CACHE_NAME = 'vitocal-remote-v" in sw_js
+
+
+def test_79_v58_adaptive_night_temp_and_post_pause_trim_guard(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    from scripts import cloud_commander as cc
+    tz = _rome_tz()
+
+    # 1) Adaptive recommended night temperature rules
+    # 18.0 C, 22:30-08:30 (10h), cold night (0.0 C -> est_drop 1.35 >= 1.25) & sunny mild tomorrow (+8 C) -> -1.5 C (16.5 C)
+    r_mild = autopilot.compute_recommended_night_temp_c(18.0, 10.0, 1.0, upcoming_night_min_oat_c=0.0, next_day_max_oat_c=8.0, next_day_max_solar_wm2=250.0)
+    assert r_mild["target_c"] == 16.5 and r_mild["delta_c"] == 1.5 and r_mild["bypassed_freeze"] is False
+
+    # 18.0 C, 10h, milder night (+1.5 C -> est_drop 1.23 < 1.25) -> -1.0 C (17.0 C)
+    r_milder = autopilot.compute_recommended_night_temp_c(18.0, 10.0, 2.0, upcoming_night_min_oat_c=1.5, next_day_max_oat_c=8.0, next_day_max_solar_wm2=250.0)
+    assert r_milder["target_c"] == 17.0 and r_milder["delta_c"] == 1.0 and r_milder["bypassed_freeze"] is False
+
+    # 18.0 C, 10h, cloudy/cool tomorrow (+3.5 C, 0 W/m2) -> -1.0 C (17.0 C)
+    r_cloud = autopilot.compute_recommended_night_temp_c(18.0, 10.0, 3.0, upcoming_night_min_oat_c=3.5, next_day_max_oat_c=3.5, next_day_max_solar_wm2=0.0)
+    assert r_cloud["target_c"] == 17.0 and r_cloud["delta_c"] == 1.0 and r_cloud["bypassed_freeze"] is False
+
+    # 20.0 C, 10h, night +1.0 C, tomorrow +6.0 C -> -1.5 C (18.5 C)
+    r_20 = autopilot.compute_recommended_night_temp_c(20.0, 10.0, 2.0, upcoming_night_min_oat_c=1.0, next_day_max_oat_c=6.0, next_day_max_solar_wm2=180.0)
+    assert r_20["target_c"] == 18.5 and r_20["delta_c"] == 1.5
+
+    # Polar freeze bypass: night <= -7.0 C OR next_day_max < 0.0 C
+    r_frz1 = autopilot.compute_recommended_night_temp_c(18.0, 10.0, -5.0, upcoming_night_min_oat_c=-8.0, next_day_max_oat_c=2.0)
+    assert r_frz1["bypassed_freeze"] is True and r_frz1["delta_c"] == 0.0 and r_frz1["target_c"] == 18.0
+    r_frz2 = autopilot.compute_recommended_night_temp_c(18.0, 10.0, -2.0, upcoming_night_min_oat_c=-4.0, next_day_max_oat_c=-1.0)
+    assert r_frz2["bypassed_freeze"] is True and r_frz2["delta_c"] == 0.0
+
+    # Sweep: delta never exceeds 1.5 C and never equals 0.5 C
+    for bt in (12.0, 15.0, 15.5, 16.0, 18.0, 20.0, 21.5):
+        for n_min in (-5.0, -2.0, 1.0, 3.0, 6.0):
+            for d_max in (1.0, 3.0, 6.0, 10.0):
+                rr = autopilot.compute_recommended_night_temp_c(bt, 10.0, n_min + 1.0, n_min, d_max, 200.0)
+                assert rr["delta_c"] in (1.0, 1.5), f"Unexpected delta {rr} for {(bt, n_min, d_max)}"
+
+    # 2) eval_comfort_custom_night_schedule: auto vs manual & freeze bypass
+    cfg_auto = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_target_temp_c=18.0, comfort_night_sched_enabled=True, comfort_night_sched_mode="auto", comfort_night_sched_temp_c=17.0, comfort_night_sched_start="22:30", comfort_night_sched_end="08:30")
+    cfg_man = dict(cfg_auto, comfort_night_sched_mode="manual", comfort_night_sched_temp_c=17.0)
+    res_auto = autopilot.eval_comfort_custom_night_schedule(18.0, 17.8, datetime(2026, 12, 23, 23, 0, tzinfo=tz), cfg_auto, oat_c=1.0, upcoming_night_min_oat_c=0.0, next_day_max_oat_c=8.0, next_day_max_solar_wm2=250.0)
+    assert res_auto["active"] is True and res_auto["mode"] == "auto" and res_auto["night_target_c"] == 16.5
+    res_man = autopilot.eval_comfort_custom_night_schedule(18.0, 17.8, datetime(2026, 12, 23, 23, 0, tzinfo=tz), cfg_man, oat_c=1.0, upcoming_night_min_oat_c=0.0, next_day_max_oat_c=8.0, next_day_max_solar_wm2=250.0)
+    assert res_man["active"] is True and res_man["mode"] == "manual" and res_man["night_target_c"] == 17.0
+    res_auto_frz = autopilot.eval_comfort_custom_night_schedule(18.0, 17.8, datetime(2026, 12, 23, 23, 0, tzinfo=tz), cfg_auto, oat_c=-6.0, upcoming_night_min_oat_c=-8.0, next_day_max_oat_c=-1.0)
+    assert res_auto_frz["active"] is False and res_auto_frz["bypassed_freeze"] is True
+
+    # 3) Post-pause anti-drift trim_k guard: heating_duty < 0.40 blocks trim_k += 1 right after 08:30 exit
+    now_loc = datetime(2026, 12, 23, 9, 0, tzinfo=tz)
+    now_u = now_loc.astimezone(timezone.utc)
+    recent_low_duty = []
+    for i in range(10):
+        t_s = now_u - timedelta(minutes=5 * (9 - i))
+        recent_low_duty.append({
+            "timestamp_utc": t_s.isoformat(),
+            "indoor_temp_bticino_c": 17.0,
+            "external_temp_c": 3.0,
+            "buffer_temp_c": 30.0,
+            "pdc_supply_temp_c": 31.0,
+            "pdc_return_temp_c": 29.0,
+            "compressor_active": 1 if i >= 8 else 0,  # duty = 0.20 < 0.40
+            "compressor_modulation_percent": 45 if i >= 8 else 0,
+            "active_mode": "dhwAndHeating",
+            "active_program": "normal",
+        })
+    st_trim = dict(
+        autopilot.DEFAULT_STATE,
+        state="COMFORT_ACTIVE",
+        comfort_started_utc="2026-12-20T08:00:00+00:00",
+        comfort_phase="APPROACH",
+        comfort_trim_k=1,
+        comfort_last_trim_utc=None,
+        comfort_schedule_24h_applied=True,
+        comfort_v43_trim_migrated=True,
+        comfort_v55_slope_migrated=True,
+    )
+    res_trim = autopilot._run_comfort_home_tick(
+        cfg=dict(cfg_auto),
+        st=st_trim,
+        sample=recent_low_duty[-1],
+        t_in_f=17.0,
+        oat=3.0,
+        curve_slope=0.6,
+        curve_shift=0,
+        slope_c_h=0.0,
+        gf_active=1,
+        now_utc=now_u,
+        dry_run=True,
+        recent_samples=recent_low_duty,
+        now_local=now_loc,
+        weather_hourly=[],
+        oat_bias_c=0.0,
+    )
+    assert res_trim["comfort_trim_k"] == 1, f"trim_k drifted after low-duty pause exit: {res_trim['comfort_trim_k']}"
+
+    # 4) Commander validation & PWA v58 checks
+    assert cc._validate_command("autopilot_update_comfort_targets", {"comfort_night_sched_mode": "auto"})["comfort_night_sched_mode"] == "auto"
+    assert cc._validate_command("autopilot_update_comfort_targets", {"comfort_night_sched_mode": "manual"})["comfort_night_sched_mode"] == "manual"
+    bad_raised = False
+    try:
+        cc._validate_command("autopilot_update_comfort_targets", {"comfort_night_sched_mode": "invalid"})
+    except ValueError:
+        bad_raised = True
+    assert bad_raised, "Expected ValueError for invalid comfort_night_sched_mode"
+
+    assert autopilot.DEFAULT_CONFIG["comfort_night_sched_mode"] == "auto"
+    assert autopilot.DEFAULT_CONFIG["comfort_night_sched_start"] == "22:30"
+    assert autopilot.DEFAULT_CONFIG["comfort_night_sched_end"] == "08:30"
+
+    html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
+    css_src = (BASE_DIR / "web" / "css" / "styles.css").read_text(encoding="utf-8")
+    cmd_js = (BASE_DIR / "web" / "js" / "commands.js").read_text(encoding="utf-8")
+    help_js = (BASE_DIR / "web" / "js" / "help.js").read_text(encoding="utf-8")
+    app_js = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    sw_js = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
+    assert "homeNightModePills" in html_src and "homeNightAutoSummary" in html_src and "homeNightManualRow" in html_src
+    assert ".home-night-mode-pills" in css_src and ".home-night-auto-summary" in css_src
+    assert "computeRecommendedNightTempClient" in cmd_js and "comfort_night_sched_mode" in cmd_js
+    assert "22:30–08:30" in help_js
+    assert 'const APP_VERSION = "v58"' in app_js and "CACHE_NAME = 'vitocal-remote-v58'" in sw_js
 
 
 def main() -> int:
@@ -4873,6 +4993,7 @@ def main() -> int:
         ("76. Modali scrollabili con Chiudi fisso & layout caratteri giganti iOS (v56)", test_76_v56_scrollable_modals_and_ios_accessibility_layout),
         ("77. Fascia notturna custom 23-08 con pausa reale & guardia risalita (v57)", test_77_v57_custom_night_schedule_true_pause_and_warmup_guard),
         ("78. Commander, logger & PWA Temperatura Notturna (v57)", test_78_v57_night_commander_logger_and_pwa_ui),
+        ("79. Notte adattiva Auto/Manuale 22:30-08:30 & fix trim post-pausa (v58)", test_79_v58_adaptive_night_temp_and_post_pause_trim_guard),
     ]
     for title, fn in cases:
         _run_case(title, fn)
