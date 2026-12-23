@@ -31,8 +31,8 @@ const HELP_CATALOG = {
   },
   home_comfort_night: {
     title: "🌙 Temperatura Notturna Adattiva (22:30–08:30)",
-    what: "Controllo a 3 vie «Spenta / ✨ Auto / Manuale» sulla fascia consigliata 22:30–08:30 (10 ore). Sfrutta la Silent Mode serale (22:00) e salta le ore più fredde e umide dell'alba (06:00–08:30): finché casa è sopra la soglia, la pompa di calore si spegne davvero (scarico puffer e stop Grundfos) così il pavimento si rinfresca e si evitano sbrinamenti notturni.",
-    impact: "In «✨ Auto» sceglie da sola −1,0 / −1,5 °C dal meteo e blocca quel target per tutta la notte (evitando riavvii da aggiornamenti meteo), con bypass automatico in gelo intenso (previsione ≤ −7 °C o esterno live ≤ −6 °C). In qualsiasi modalità una guardia di sicurezza riattiva la circolazione se il puffer nel box scende ≤ 14 °C. L'isteresi anti-pendolamento garantisce 45 min di pausa min e, dopo un riavvio, 90 min di marcia min e +0,5 °C prima di poter ristaccare.",
+    what: "Controllo a 3 vie «Spenta / ✨ Auto / Manuale» sulla fascia consigliata 22:30–08:30 (10 ore). Finché casa è sopra la soglia, la pompa di calore si spegne davvero (scarico puffer e stop Grundfos) evitando sbrinamenti notturni.",
+    impact: "In «✨ Auto» sceglie −1,0 / −1,5 °C dal meteo (bloccato per tutta la notte contro oscillazioni meteo) con bypass gelo live ≤ −6 °C e Anticipo Intelligente (Optimum Start, 0–90 min prima di fine fascia dopo le 06:00 in base a calo reale e puffer, limitato a 45 min se sta arrivando il sole) + avvio dolce 60 min (+1,5 K) per non schizzare all'88%. In ogni modalità una guardia riattiva la circolazione se il puffer scende ≤ 14 °C, con isteresi anti-pendolamento 45m pausa / 90m marcia.",
     tip: "Se la casa è fredda in risalita dopo un'assenza, la riduzione notturna si sospende da sola finché non arrivate a regime. Dopo ogni modifica premi «✅ Conferma e Invia»."
   },
   home_comfort_dhw: {

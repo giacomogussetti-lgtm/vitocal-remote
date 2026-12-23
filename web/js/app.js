@@ -3,7 +3,7 @@
  * Manages GitHub Sync, Direct API requests, PWA lifecycle, and UI navigation.
  */
 
-const APP_VERSION = "v59";
+const APP_VERSION = "v60";
 window.APP_VERSION = APP_VERSION;
 
 const BOOT_TIPS = [
@@ -12,7 +12,7 @@ const BOOT_TIPS = [
   { cat: "🔥 MODULAZIONE CONTINUA", text: "A casa abitata (18–21 °C), tenere la Vitocal accesa continua al 30–45% consuma dal 12% al 30% in meno rispetto a spegnerla la notte." },
   { cat: "🎛️ TERMOSTATO A MURO", text: "Non modificare la temperatura dal BTicino in corridoio: serve solo come relè della pompa Grundfos. Cambia sempre i gradi da questa app!" },
   { cat: "☀️ PAUSA SOLARE", text: "Quando il sole scalda la casa oltre il target (+0,5 °C), l'Autopilota ferma PdC e Grundfos conservando il calore nel puffer da 150 L." },
-  { cat: "🌙 NOTTE AUTO (22:30–08:30)", text: "Con «✨ Auto» la pompa sceglie −1,0 o −1,5 °C in base al meteo e si spegne davvero nelle ore fredde, con bypass gelo live ≤ −6 °C e guardia puffer ≤ 14 °C." },
+  { cat: "🌙 NOTTE AUTO + OPTIMUM START", text: "Con «✨ Auto» (22:30–08:30) la pompa si spegne la notte e anticipa dolcemente prima del risveglio solo se serve, evitando picchi all'88% e defrost inutili." },
   { cat: "🚿 ACQUA CALDA (ACS)", text: "Tra le 15:00 e le 16:30 «ACS Pre-Sera» può pre-caricare il bollitore di +2 °C con aria esterna più calda per risparmiare prima delle docce." },
   { cat: "🛡️ SICUREZZA 6,5 kW", text: "La resistenza elettrica (L1) è abilitata solo di notte (22:20–05:50) in Silent Mode per non superare mai il limite carichi Gewiss da 6,5 kW." },
   { cat: "📊 GRAFICI INTERATTIVI", text: "Nella scheda Grafici puoi attivare «Setpoint Casa Richiesto», COP istantaneo e vedere i marker automatici di Defrost e Recupero Olio." },

@@ -1,6 +1,6 @@
-# PROJECT STATUS — VITOCAL REMOTE (`v59`)
+# PROJECT STATUS — VITOCAL REMOTE (`v60`)
 
-> **Ultimo aggiornamento:** `23/12/2026` | **Versione PWA/SW:** `vitocal-remote-v59` | **Test Suite:** `80/80 PASS` + `check_web_js.py 100%`
+> **Ultimo aggiornamento:** `23/12/2026` | **Versione PWA/SW:** `vitocal-remote-v60` | **Test Suite:** `81/81 PASS` + `check_web_js.py 100%`
 > **Storico dettagliato `v1–v53`:** archiviato in `docs/PROJECT_STATUS_ARCHIVE_v1_v53.md` per ridurre il consumo di token.
 
 ---
@@ -12,7 +12,18 @@
 
 ---
 
-## Rilascio Corrente: `v59` (`23/12/2026`)
+## Rilascio Corrente: `v60` (`23/12/2026`)
+- **Audit Reale 1ª Notte `NIGHT_SETBACK_PAUSE` (`23/12 01:52–11:05 CET`) → Optimum Start, Soft-Start Post-Notte & Fix Step-Down EWT `7209`**:
+  - **Evidenze telemetria reale**: pausa `01:52–06:30` perfetta (`0.21 kWhₑ`, 0 defrost, puffer `25.6 → 24.6 °C` in 4h10m, calo `-0.13 °C/h` identico al modello `UA=0.191`). Ma il riavvio alle `06:35` (`OAT +0.4 °C`) con salto diretto `Shift 0 → +4` (`Target 36.0 °C`) ha inchiodato il compressore all'`88%` per 3h15m con 4 defrost (`15.09 kWhₑ`, `COP 2.47`) e `T_in` ancora a `16.9 °C` alle `08:30`; inoltre tra le `10:05` e le `11:05` il vecchio `buf_drop_guard (BUF - 1.5)` ha tenuto bloccato `Shift = +4` pur con `EWT = 34.2 °C` (`+1.4 K` margine sotto `7209`).
+  - **Fix backend (`scripts/autopilot.py`, `scripts/cloud_commander.py`)**:
+    1. **Optimum Start adattivo in `Auto`**: negli ultimi `90 min` prima di `Alle` (solo `ora ≥ 06:00`), anticipa l'avvio (`0–90m`, con latch `comfort_night_optimum_start_active`) in funzione di `gap`, gradiente `dT/dt` e temperatura puffer; se `next_2h_oat ≥ OAT + 2.0 °C` (sole in arrivo) limita l'anticipo a `45 min` per preriscaldare il massetto senza sprecare ore nel picco di brina.
+    2. **Post-Pause Soft-Start (`60m`)**: all'uscita da `NIGHT_SETBACK_PAUSE` / `LOW_LOAD_PAUSE` con `OAT ≤ 3.5 °C`, limita l'extra `APPROACH` a `+1.5 K` (anziché `+3.8 K`) evitando spunti all'`88%` e raffiche di defrost.
+    3. **Sblocco step-down su `EWT` reale (`7209 = +2.0 K`)**: sostituita la vecchia guardia `BUF - 1.5` con `Tgt ≥ EWT - 0.7 K` (`-1.9 K` sopra target) e `max_step_down = 1` in `APPROACH`, sbloccando la discesa graduale del `Shift` appena sale la OAT.
+  - **PWA (`vitocal-remote-v60`)**: badge/stato live `🌅 Anticipo risveglio`, chip `· anticipo`, dettaglio tecnico `night_optimum_start`, help `home_comfort_night` e pillola boot aggiornati.
+
+---
+
+## Rilascio Precedente: `v59` (`23/12/2026`)
 - **Audit Sicurezza PdC per Notte Auto Live + Restyling Moderno Home UI**:
   - **4 fix sicurezza backend (`scripts/autopilot.py`, `scripts/cloud_commander.py`)**:
     1. **Lock target `Auto` anti-oscillazione meteo** (`comfort_night_auto_locked_temp_c`): blocca la T notturna scelta a inizio notte contro gli aggiornamenti Open-Meteo ogni 3h; il bypass gelo live (`OAT ≤ -6.0 °C` o `night_min ≤ -7.0 °C` o `next_day_max < 0.0 °C`) rompe sempre il lock.

@@ -205,6 +205,7 @@ DEFAULT_STATE: dict[str, Any] = {
     "comfort_solar_gf_paused": False,
     "comfort_solar_gf_reopened_utc": None,
     "comfort_last_pause_exit_utc": None,
+    "comfort_last_night_pause_exit_utc": None,
     "comfort_v43_trim_migrated": False,
     "comfort_v55_slope_migrated": False,
     "comfort_scheduled_wait_active": False,
@@ -214,6 +215,7 @@ DEFAULT_STATE: dict[str, Any] = {
     "comfort_night_pause_since_utc": None,
     "comfort_night_restarted_utc": None,
     "comfort_night_auto_locked_temp_c": None,
+    "comfort_night_optimum_start_active": False,
     "comfort_smart_plan": None,
     "comfort_dhw_pre_evening_active": False,
     "comfort_dhw_pre_evening_date": None,
@@ -852,6 +854,10 @@ def compute_recommended_night_temp_c(
     next_day_max_oat_c: Optional[float] = None,
     next_day_max_solar_wm2: Optional[float] = None,
     prev_auto_locked_temp_c: Optional[float] = None,
+    slope_c_h: Optional[float] = None,
+    buf_temp_c: Optional[float] = None,
+    next_2h_oat_c: Optional[float] = None,
+    prev_optimum_start_active: bool = False,
 ) -> dict[str, Any]:
     """
     Computes the adaptive recommended night target temperature (v58):
@@ -921,6 +927,10 @@ def eval_comfort_custom_night_schedule(
     next_day_max_oat_c: Optional[float] = None,
     next_day_max_solar_wm2: Optional[float] = None,
     prev_auto_locked_temp_c: Optional[float] = None,
+    slope_c_h: Optional[float] = None,
+    buf_temp_c: Optional[float] = None,
+    next_2h_oat_c: Optional[float] = None,
+    prev_optimum_start_active: bool = False,
 ) -> dict[str, Any]:
     """
     Evaluates the user-configurable custom night temperature schedule (v58, default 22:30-08:30, Auto).
@@ -969,6 +979,8 @@ def eval_comfort_custom_night_schedule(
                 "latched": False,
                 "bypassed_warmup": False,
                 "bypassed_freeze": bool(enabled and in_window),
+                "optimum_start_active": False,
+                "optimum_start_lead_min": 0,
                 "in_window": in_window,
                 "mode": sched_mode,
                 "night_target_c": base_r,
@@ -996,6 +1008,8 @@ def eval_comfort_custom_night_schedule(
             "latched": False,
             "bypassed_warmup": False,
             "bypassed_freeze": False,
+            "optimum_start_active": False,
+            "optimum_start_lead_min": 0,
             "in_window": in_window,
             "mode": sched_mode,
             "night_target_c": eff_night_t,
@@ -1006,6 +1020,68 @@ def eval_comfort_custom_night_schedule(
             "end_hhmm": end_str,
             "reason": None,
         }
+
+    # v60: Optimum Start (Auto mode only) — adaptive morning pre-start in the last 90 min before end_hhmm
+    # based on real indoor gap, cooling slope (dT/dt), puffer lag, and sunrise OAT jump guard (>=06:00).
+    if sched_mode == "auto":
+        mins_to_end = (end_m - now_m) % 1440
+        if prev_optimum_start_active and 0 < mins_to_end <= 95:
+            return {
+                "active": False,
+                "latched": False,
+                "bypassed_warmup": False,
+                "bypassed_freeze": False,
+                "optimum_start_active": True,
+                "optimum_start_lead_min": int(mins_to_end),
+                "in_window": True,
+                "mode": sched_mode,
+                "night_target_c": eff_night_t,
+                "auto_locked_temp_c": None,
+                "recommended_temp_c": float(rec["target_c"]),
+                "recommended_reason": rec["reason"],
+                "start_hhmm": start_str,
+                "end_hhmm": end_str,
+                "reason": f"🌅 Anticipo intelligente attivo (fine fascia {end_str}): preriscaldo dolce verso {base_r:.1f}°C.",
+            }
+        if prev_latched and (0 < mins_to_end <= 90) and (now_local.hour >= 6) and (t_in_c is not None):
+            gap_day = max(0.0, base_r - float(t_in_c))
+            drop_rate = max(0.0, -float(slope_c_h)) if slope_c_h is not None else 0.0
+            buf_lag_min = (
+                max(0.0, min(20.0, (24.0 - float(buf_temp_c)) * 4.0))
+                if buf_temp_c is not None else 0.0
+            )
+            if gap_day >= 0.75 or drop_rate >= 0.14:
+                raw_lead = 25.0 + 45.0 * max(0.0, gap_day - 0.6) + 120.0 * max(0.0, drop_rate - 0.10) + buf_lag_min
+                max_lead = 90.0
+                if (
+                    next_2h_oat_c is not None
+                    and float(next_2h_oat_c) >= float(oat_c) + 2.0
+                    and drop_rate < 0.18
+                    and gap_day < 1.5
+                ):
+                    max_lead = 45.0
+                lead_min = max(0.0, min(max_lead, raw_lead))
+                if lead_min > 0.0 and mins_to_end <= lead_min:
+                    return {
+                        "active": False,
+                        "latched": False,
+                        "bypassed_warmup": False,
+                        "bypassed_freeze": False,
+                        "optimum_start_active": True,
+                        "optimum_start_lead_min": int(round(lead_min)),
+                        "in_window": True,
+                        "mode": sched_mode,
+                        "night_target_c": eff_night_t,
+                        "auto_locked_temp_c": None,
+                        "recommended_temp_c": float(rec["target_c"]),
+                        "recommended_reason": rec["reason"],
+                        "start_hhmm": start_str,
+                        "end_hhmm": end_str,
+                        "reason": (
+                            f"🌅 Anticipo intelligente (-{int(round(lead_min))}m prima delle {end_str}): "
+                            f"casa {float(t_in_c):.1f}°C (calo {drop_rate:.2f}°C/h), preriscaldo dolce verso {base_r:.1f}°C."
+                        ),
+                    }
 
     warmup_bypass = bool(
         scheduled_wait_active
@@ -1021,6 +1097,8 @@ def eval_comfort_custom_night_schedule(
             "latched": False,
             "bypassed_warmup": True,
             "bypassed_freeze": False,
+            "optimum_start_active": False,
+            "optimum_start_lead_min": 0,
             "in_window": True,
             "mode": sched_mode,
             "night_target_c": eff_night_t,
@@ -1038,6 +1116,8 @@ def eval_comfort_custom_night_schedule(
         "latched": True,
         "bypassed_warmup": False,
         "bypassed_freeze": False,
+        "optimum_start_active": False,
+        "optimum_start_lead_min": 0,
         "in_window": True,
         "mode": sched_mode,
         "night_target_c": eff_night_t,
@@ -1241,6 +1321,7 @@ def compute_comfort_desired_shift(
     overheat_ref_target_c: Optional[float] = None,
     slope_c_h: Optional[float] = None,
     next_2h_oat_c: Optional[float] = None,
+    post_night_pause_soft: bool = False,
 ) -> tuple[str, int, float, int]:
     """
     Computes the continuous physics-based Comfort H24 curve target (v55):
@@ -1387,7 +1468,9 @@ def compute_comfort_desired_shift(
         if gap >= 0.0:
             oat_f = float(oat_c)
             approach_gain = min(3.4, max(2.8, 3.0 + 0.08 * max(0.0, 4.0 - oat_f)))
-            if ramp_mode == "fast" and gap > 0.6:
+            if post_night_pause_soft and -2.0 <= oat_f <= 3.5 and ramp_mode != "fast":
+                approach_max_extra = 1.5
+            elif ramp_mode == "fast" and gap > 0.6:
                 approach_max_extra = 4.8
             elif -2.0 <= oat_f <= 3.5:
                 approach_max_extra = 3.8
@@ -2089,9 +2172,14 @@ def _run_comfort_home_tick(
         next_day_max_oat_c=smart_plan.get("next_day_max_oat_c"),
         next_day_max_solar_wm2=smart_plan.get("next_day_max_solar_wm2"),
         prev_auto_locked_temp_c=st.get("comfort_night_auto_locked_temp_c"),
+        slope_c_h=slope_pause,
+        buf_temp_c=sample.get("buffer_temp_c"),
+        next_2h_oat_c=smart_plan.get("next_2h_oat_c"),
+        prev_optimum_start_active=bool(st.get("comfort_night_optimum_start_active")),
     )
     st["comfort_night_sched_latched"] = bool(night_sched["latched"])
     st["comfort_night_auto_locked_temp_c"] = night_sched.get("auto_locked_temp_c")
+    st["comfort_night_optimum_start_active"] = bool(night_sched.get("optimum_start_active"))
     eff_target_t = float(smart_plan["effective_target_c"])
     if night_sched["active"]:
         eff_target_t = float(night_sched["night_target_c"])
@@ -2100,6 +2188,9 @@ def _run_comfort_home_tick(
         smart_plan["regime"] = "night_custom"
         smart_plan["reason"] = night_sched["reason"]
         smart_plan["in_night_window"] = True
+    elif night_sched.get("optimum_start_active"):
+        smart_plan["regime"] = "night_optimum_start"
+        smart_plan["reason"] = night_sched["reason"]
     elif night_sched["bypassed_freeze"]:
         smart_plan["reason"] = night_sched["reason"]
     elif night_sched["bypassed_warmup"]:
@@ -2109,6 +2200,8 @@ def _run_comfort_home_tick(
     smart_plan["night_sched_active"] = bool(night_sched["active"])
     smart_plan["night_sched_bypassed_warmup"] = bool(night_sched["bypassed_warmup"])
     smart_plan["night_sched_bypassed_freeze"] = bool(night_sched["bypassed_freeze"])
+    smart_plan["night_optimum_start_active"] = bool(night_sched.get("optimum_start_active"))
+    smart_plan["night_optimum_start_lead_min"] = int(night_sched.get("optimum_start_lead_min") or 0)
     smart_plan["night_sched_temp_c"] = float(night_sched["night_target_c"])
     smart_plan["night_sched_auto_locked_c"] = night_sched.get("auto_locked_temp_c")
     smart_plan["night_sched_recommended_c"] = float(night_sched["recommended_temp_c"])
@@ -2264,6 +2357,11 @@ def _run_comfort_home_tick(
         else None
     )
 
+    last_np_exit_dt = _parse_iso(st.get("comfort_last_night_pause_exit_utc"))
+    post_night_pause_soft = (
+        prev_phase in ("NIGHT_SETBACK_PAUSE", "LOW_LOAD_PAUSE")
+        or (last_np_exit_dt is not None and (now_utc - last_np_exit_dt).total_seconds() < 60.0 * 60.0)
+    )
     live_shift = int(round(float(curve_shift)))
     if scheduled_standby_pause:
         phase = "SCHEDULED_WAIT"
@@ -2286,6 +2384,7 @@ def _run_comfort_home_tick(
             overheat_ref_target_c=max(base_target_eval, eff_target_t),
             slope_c_h=slope_pause,
             next_2h_oat_c=smart_plan.get("next_2h_oat_c"),
+            post_night_pause_soft=post_night_pause_soft,
         )
 
     # v57.1 + v59: NIGHT_SETBACK_PAUSE (wide anti-chatter hysteresis + 90m min run + BUF <= 14.0 C freeze guard)
@@ -2394,6 +2493,8 @@ def _run_comfort_home_tick(
     )
     if from_solar_pause:
         st["comfort_last_pause_exit_utc"] = now_iso
+        if prev_phase in ("NIGHT_SETBACK_PAUSE", "LOW_LOAD_PAUSE"):
+            st["comfort_last_night_pause_exit_utc"] = now_iso
 
     if phase == "PREHEAT_NORMAL" and not is_mode_switch and desired_shift < live_shift:
         desired_shift = max(desired_shift, live_shift - 1)
@@ -2420,14 +2521,21 @@ def _run_comfort_home_tick(
             desired_shift = live_shift
             desired_lwt = round(compute_wo1c_lwt(float(oat), float(sp_int), float(curve_slope), float(desired_shift)), 1)
         else:
-            max_step_down = (
-                2
-                if (prev_phase == "PREHEAT_NORMAL" or (live_shift - desired_shift >= 3 and t_in_f >= eff_target_t - 1.5))
-                else 1
-            )
+            max_step_down = 2 if prev_phase == "PREHEAT_NORMAL" else 1
             desired_shift = max(live_shift - max_step_down, desired_shift)
-            buf_drop_guard = 2.5 if (t_in_f >= eff_target_t + 0.1) else 1.5
-            if buf_live is not None:
+            ewt_live = sample.get("pdc_return_temp_c")
+            if ewt_live is not None:
+                # Official WO1C 7209=+2.0 K cutoff trips only when BUF > Tgt AND EWT > Tgt + 2.0 K;
+                # keep >= +1.3 K safety margin below EWT cutoff while warming (ewt_margin=0.7),
+                # and allow braking up to 7209 (+1.9 K) when room is already over target.
+                ewt_margin = 1.9 if (t_in_f >= eff_target_t + 0.1) else 0.7
+                while (
+                    desired_shift < live_shift
+                    and compute_wo1c_lwt(float(oat), float(sp_int), float(curve_slope), float(desired_shift)) < float(ewt_live) - ewt_margin
+                ):
+                    desired_shift += 1
+            elif buf_live is not None:
+                buf_drop_guard = 3.0 if (t_in_f >= eff_target_t + 0.1) else 2.2
                 while (
                     desired_shift < live_shift
                     and compute_wo1c_lwt(float(oat), float(sp_int), float(curve_slope), float(desired_shift)) < float(buf_live) - buf_drop_guard
@@ -2739,6 +2847,8 @@ def _run_comfort_home_tick(
     regime_note = ""
     if smart_plan["regime"] == "night_custom":
         regime_note = f" [🌙 Notte {smart_plan['night_sched_start']}–{smart_plan['night_sched_end']} {eff_target_t:.1f}°C]"
+    elif smart_plan.get("night_optimum_start_active"):
+        regime_note = " [🌅 Anticipo intelligente]"
     elif smart_plan.get("night_sched_bypassed_freeze"):
         regime_note = " [❄️ Gelo intenso: notte sospesa]"
     elif smart_plan.get("night_sched_bypassed_warmup"):

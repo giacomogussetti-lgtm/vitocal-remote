@@ -995,6 +995,7 @@ def execute_command(
             st["comfort_solar_gf_paused"] = False
             st["comfort_solar_gf_reopened_utc"] = None
             st["comfort_last_pause_exit_utc"] = None
+            st["comfort_last_night_pause_exit_utc"] = None
             st["comfort_schedule_24h_applied"] = False
             st["comfort_scheduled_wait_active"] = False
             st["comfort_scheduled_start_est_utc"] = None
@@ -1003,6 +1004,7 @@ def execute_command(
             st["comfort_night_pause_since_utc"] = None
             st["comfort_night_restarted_utc"] = None
             st["comfort_night_auto_locked_temp_c"] = None
+            st["comfort_night_optimum_start_active"] = False
             st["last_defrost_ended_utc"] = None
             st["clean_finish_started_utc"] = None
             st["last_action_utc"] = now_iso
@@ -1239,9 +1241,11 @@ def execute_command(
             st["comfort_night_pause_since_utc"] = now_iso if night_pause_act else None
             st["comfort_night_restarted_utc"] = None
             st["comfort_night_auto_locked_temp_c"] = night_sched_act.get("auto_locked_temp_c")
+            st["comfort_night_optimum_start_active"] = False
             st["comfort_solar_gf_paused"] = bool(act_gf_paused)
             st["comfort_solar_gf_reopened_utc"] = None
             st["comfort_last_pause_exit_utc"] = None
+            st["comfort_last_night_pause_exit_utc"] = None
             st["comfort_scheduled_wait_active"] = bool(scheduled_wait_active)
             st["comfort_scheduled_start_est_utc"] = scheduled_start_est_utc
             st["comfort_schedule_24h_applied"] = False
@@ -1546,6 +1550,8 @@ def execute_command(
                     if (not scheduled_standby_pause and not scheduled_wait_active)
                     else None
                 )
+                st["comfort_night_optimum_start_active"] = False
+                st["comfort_last_night_pause_exit_utc"] = None
                 st["comfort_solar_gf_paused"] = bool(gf_paused_out)
                 st["comfort_solar_gf_reopened_utc"] = None
                 st["comfort_scheduled_wait_active"] = bool(scheduled_wait_active)
@@ -1673,6 +1679,7 @@ def execute_command(
             st["comfort_solar_gf_paused"] = False
             st["comfort_solar_gf_reopened_utc"] = None
             st["comfort_last_pause_exit_utc"] = None
+            st["comfort_last_night_pause_exit_utc"] = None
             st["comfort_scheduled_wait_active"] = False
             st["comfort_scheduled_start_est_utc"] = None
             st["comfort_low_load_pause_since_utc"] = None
@@ -1680,6 +1687,7 @@ def execute_command(
             st["comfort_night_pause_since_utc"] = None
             st["comfort_night_restarted_utc"] = None
             st["comfort_night_auto_locked_temp_c"] = None
+            st["comfort_night_optimum_start_active"] = False
             st["last_action_utc"] = now_iso
             st["last_action_reason"] = f"☀️ Estate Solo Acqua Calda ATTIVATA (ACS {dhw_t}°C, riscaldamento spento)."
             summer_cron = int(saved_cfg.get("cron_summer_minutes") or 15)

@@ -3514,6 +3514,7 @@ function buildLivePhaseTechDetailHtml(cfg, st, s) {
   };
   const regMap = {
     night_custom: "🌙 Fascia Notturna Custom",
+    night_optimum_start: "🌅 Anticipo Intelligente (Optimum Start)",
     night_eco: "🌙 Eco Notte pieno",
     night_eco_mild: "🌙 Eco Notte dolce (nuvoloso)",
     night_eco_wakeup: "🌅 Risveglio dolce (uscita Eco Notte)",
@@ -3584,7 +3585,9 @@ function buildLivePhaseTechDetailHtml(cfg, st, s) {
   const nightModeLbl = sp.night_sched_mode === "manual" ? "Manuale" : "Auto";
   const nightStateLbl = sp.night_sched_bypassed_freeze
     ? "sospesa per gelo intenso"
-    : (sp.night_sched_bypassed_warmup ? "sospesa per risalita da freddo" : (sp.night_sched_active ? "ATTIVA ora" : "in attesa"));
+    : (sp.night_optimum_start_active
+      ? `anticipo intelligente (-${sp.night_optimum_start_lead_min || 0}m)`
+      : (sp.night_sched_bypassed_warmup ? "sospesa per risalita da freddo" : (sp.night_sched_active ? "ATTIVA ora" : "in attesa")));
   const nightSchedRowTxt = hasNightSched
     ? `${nightModeLbl} ${Number(sp.night_sched_temp_c != null ? sp.night_sched_temp_c : 17.0).toFixed(1)} °C (${sp.night_sched_start || "22:30"}–${sp.night_sched_end || "08:30"}) · ${nightStateLbl}`
     : "";
@@ -3792,8 +3795,12 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
       let impactTxt = "La resistenza elettrica resta spenta: il motore regola la potenza dolcemente al minimo necessario per consumare poco.";
       if (reg === "night_custom") {
         lbl = `🌙 Fascia Notturna${powerHint} · Mantiene ${cT.toFixed(1)} °C`;
-        whatTxt = `È attiva la fascia notturna personalizzata (${smartPlan.night_sched_start || "23:00"}–${smartPlan.night_sched_end || "08:00"}): casa mantiene dolcemente ${cT.toFixed(1)} °C invece di ${baseCT.toFixed(1)} °C.`;
+        whatTxt = `È attiva la fascia notturna personalizzata (${smartPlan.night_sched_start || "22:30"}–${smartPlan.night_sched_end || "08:30"}): casa mantiene dolcemente ${cT.toFixed(1)} °C invece di ${baseCT.toFixed(1)} °C.`;
         impactTxt = "Si spegne automaticamente se la casa torna sopra soglia e riparte da sola verso la temperatura giorno a fine fascia.";
+      } else if (reg === "night_optimum_start" || smartPlan.night_optimum_start_active) {
+        lbl = `🌅 Anticipo risveglio${powerHint} · Preriscalda verso ${baseCT.toFixed(1)} °C`;
+        whatTxt = `L'anticipo intelligente (Optimum Start) ha avviato il riscaldamento dolcemente prima della fine fascia (${smartPlan.night_sched_end || "08:30"}) in base a calo e temperatura puffer.`;
+        impactTxt = "Scalda il massetto con rampa dolce anti-defrost così al risveglio trovi il pavimento già tiepido senza picchi all'88%.";
       } else if (reg === "night_eco" || reg === "night_eco_mild") {
         lbl = `🌙 Eco Notte${powerHint} · Riposo dolce ${cT.toFixed(1)} °C`;
         whatTxt = `È notte (casa ora a ${tInTxt}): invece di spingere forte al freddo per i ${baseCT.toFixed(1)} °C, manteniamo un tepore dolce da riposo a ${cT.toFixed(1)} °C.`;
@@ -4231,9 +4238,11 @@ function renderHomeTab() {
     if (homeTabState.nightSchedEnabled) {
       const liveTag = (cfgNightEnabled && spN.night_sched_bypassed_freeze)
         ? " · pausa gelo"
-        : ((cfgNightEnabled && spN.night_sched_bypassed_warmup)
-          ? " · risalita"
-          : (cfgNightEnabled && spN.night_sched_active ? " · attiva" : ""));
+        : ((cfgNightEnabled && spN.night_optimum_start_active)
+          ? " · anticipo"
+          : ((cfgNightEnabled && spN.night_sched_bypassed_warmup)
+            ? " · risalita"
+            : (cfgNightEnabled && spN.night_sched_active ? " · attiva" : "")));
       const tgtTxt = nightModeEff === "auto"
         ? (recNightLive.bypassedFreeze ? "Bypass gelo" : `Auto → ${effAutoNightC.toFixed(1)}°`)
         : `${homeTabState.nightSchedTempC.toFixed(1)}°`;
