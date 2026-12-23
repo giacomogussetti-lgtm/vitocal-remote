@@ -12,10 +12,10 @@ const HELP_CATALOG = {
     tip: "Per modificare qualsiasi temperatura usa invece i tasti + e − nelle schede qui sotto e premi poi «✅ Conferma e Invia»."
   },
   home_mode_comfort: {
-    title: "🔥 Riscaldamento Casa & Guida Temperature",
-    what: "Porta e mantiene la casa alla temperatura scelta H24 usando solo la pompa di calore ad alta efficienza. In rampa puoi lasciare «Ottimizzato» (default: meno defrost e bolletta più bassa), scegliere «Rapido» oppure indicare quando arrivi.",
-    impact: "Sotto trovi una tabellina pratica basata sulla bolletta reale Hera (~0,28 €/kWh variabile) e sui consumi misurati della mansarda senza cappotto, più la stima aggiornata con il meteo dei prossimi giorni.",
-    tip: "Se lasci 15 °C o meno per qualche giorno, tra le 01:30 e le 10:00 con esterno > +0,5 °C la pompa fa una pausa notturna automatica per risparmiare."
+    title: "🔥 Riscaldamento Casa",
+    what: "Porta e mantiene la casa alla temperatura scelta H24 usando la pompa di calore ad alta efficienza. Con il riscaldamento attivo trovi qui dentro anche le opzioni «Riduzione notturna» e «Acqua calda (docce)».",
+    impact: "Sotto i grandi tasti + e − puoi regolare la temperatura desiderata (da 10 a 24 °C). Se la casa è fredda, la pompa sceglie in automatico la modalità «Ottimizzata» (meno sbrinamenti e bolletta più bassa), oppure puoi selezionare «Rapida» o indicare l'orario di arrivo.",
+    tip: "Per sapere quale temperatura conviene impostare in base ai giorni di assenza, tocca «📖 Quanti gradi impostare?» sotto il termostato."
   },
   ap_legionella: {
     title: "🦠 Antilegionella Notturna Automatica (60 °C)",
@@ -30,16 +30,16 @@ const HELP_CATALOG = {
     tip: "Preserva l'inerzia termica evitando lo svuotamento completo del puffer e i picchi serali all'88% di modulazione."
   },
   home_comfort_night: {
-    title: "🌙 Temperatura di Notte",
-    what: "Il riscaldamento resta sempre acceso e sicuro. Scegli tra 3 opzioni: «☀️ Uguale al giorno» (nessun cambio), «✨ Auto fresca» (fa tutto da sola: abbassa di −1,0 o −1,5 °C guardando il meteo e gestisce automaticamente la fascia 22:30–08:30 con risveglio anticipato) oppure «🎛️ Scegli io» (imposti tu sia i gradi sia gli orari).",
-    impact: "Quando è più fresca la pompa riposa davvero di notte ed evita sbrinamenti inutili. In «✨ Auto fresca» blocca il valore scelto per tutta la notte, anticipa dolcemente il risveglio (0–90 min dopo le 06:00) se serve e riparte piano per non consumare troppo. Se il puffer scende sotto 14 °C si riaccende da sola.",
-    tip: "Se la casa è ancora fredda dopo un arrivo, la riduzione notturna si sospende da sola finché non siete al caldo. Dopo ogni modifica premi «✅ Conferma e Invia»."
+    title: "🌙 Riduzione Notturna",
+    what: "Il riscaldamento resta sempre attivo e protetto. Puoi scegliere tra 3 opzioni: «☀️ Stessa del giorno» (nessun abbassamento), «✨ Automatica» (abbassa da sola di 1,0–1,5 °C in base al meteo e gestisce automaticamente la fascia 22:30–08:30 con risveglio anticipato) oppure «🎛️ Manuale» (imposti tu sia i gradi sia gli orari).",
+    impact: "Abbassando la soglia notturna la pompa può riposare mentre dormite, evitando sbrinamenti inutili. In «✨ Automatica» il valore scelto resta bloccato per tutta la notte, il risveglio viene anticipato dolcemente (0–90 min dopo le 06:00) se serve e la ripartenza è morbida. Se il puffer scende sotto 14 °C si riaccende da sola.",
+    tip: "Se la casa è ancora fredda dopo un arrivo, la riduzione notturna si sospende da sola finché non si raggiunge il caldo desiderato. Dopo ogni modifica premi «✅ Conferma e Invia»."
   },
   home_comfort_dhw: {
-    title: "🚿 Acqua Calda (Docce)",
-    what: "È la scheda dedicata solo all'acqua delle docce e dei rubinetti: completamente separata dal riscaldamento dei pavimenti. Con l'interruttore la accendi o la spegni; da spenta puoi programmare l'ora di arrivo per farla partire da sola 2 ore prima.",
+    title: "🚿 Acqua calda (docce)",
+    what: "Riquadro integrato dentro «Riscaldamento Casa» dedicato all'acqua dei rubinetti e delle docce. Con l'interruttore la accendi o la spegni; da spenta puoi programmare l'ora di arrivo per farla partire da sola 2 ore prima.",
     impact: "Ogni modifica (interruttore o gradi) va confermata con «✅ Conferma e Invia» nella barra in basso prima di essere inviata alla pompa di calore (~35 secondi). Da freddo il bollitore impiega circa 1 ora e mezza.",
-    tip: "Se siete in tanti a fare la doccia di fila, premi «⚡ Doccia Extra»."
+    tip: "Se siete in tanti a fare la doccia di fila, premi «⚡ Doccia extra»."
   },
   home_mode_away: {
     title: "🛡️ Casa Vuota (Antigelo)",
@@ -79,15 +79,15 @@ const HELP_CATALOG = {
   },
   ap_delta_lwt: {
     title: "🎯 Salto Acqua ΔT (K) su Puffer",
-    what: "Differenza aggiunta alla temperatura casa per calcolare l'obiettivo acqua sulla Sonda Puffer 150L (su cui regola la WO1C): Target Acqua = clamp(T_in + ΔT, Min, Max).",
-    impact: "Sui log reali (k_radiante ≈ 0.34 kW/K), +15.5 K porta il puffer a ~22.5–23.5 °C (mandata ~24 °C): il pavimento assorbe ~4.8 kWₜ continui facendo modulare la 11 kW dolce al 35–55% con pochissimi defrost.",
-    tip: "15.0–16.0 K è lo sweet spot: più basso rischierebbe di avvicinare la potenza minima (~3.5 kWₜ); oltre 18 K alza la modulazione e moltiplica la brina a OAT 2–5 °C."
+    what: "Differenza aggiunta alla temperatura casa per calcolare l'obiettivo acqua sulla Sonda Puffer 150 L (su cui regola la WO1C): Target Acqua = clamp(T_in + ΔT, Min, Max).",
+    impact: "Sui log reali (k_rad ≈ 0.33 kW/K), +16.5..17.0 K porta il puffer a ~24.5–25.5 °C in Casa Vuota: il pavimento assorbe il calore continuo facendo modulare la macchina al 38–50% con pochissimi defrost.",
+    tip: "16.0–17.0 K è lo sweet spot per Casa Vuota; più basso avvicina troppo la potenza minima del compressore, oltre 18 K alza la modulazione e favorisce la brina a OAT 0–5 °C."
   },
   ap_lwt_bounds: {
     title: "🌡️ Limiti Min / Max Target Acqua (°C)",
-    what: "Pavimento e soffitto di sicurezza per il Target Acqua (Puffer) calcolato dall'Autopilota.",
-    impact: "Min = 22.0 °C garantisce sempre un salto sufficiente sul radiante per evitare cicli ON/OFF brevi; Max = 26.5 °C evita sovratemperature inutili a basso COP.",
-    tip: "Mantieni 22.0–26.5 °C in custodia invernale; alza solo se vuoi riscaldare casa rapidamente prima di un arrivo."
+    what: "Pavimento e soffitto di sicurezza per il Target Acqua (Puffer) calcolato dall'Autopilota in Casa Vuota.",
+    impact: "Min = 24.5 °C garantisce sempre stabilità sopra la potenza minima e protezione BPHE durante gli sbrinamenti; Max = 26.5 °C evita sovratemperature inutili a basso COP.",
+    tip: "Mantieni 24.5–26.5 °C in custodia invernale; alza solo se vuoi riscaldare casa rapidamente prima di un arrivo."
   },
   ap_soft_start: {
     title: "🚀 Rampa Soft-Start Anti-Overshoot",
@@ -109,15 +109,15 @@ const HELP_CATALOG = {
   },
   ap_bphe_floors: {
     title: "🛡️ Pavimenti Sicurezza BPHE, Soft-Start & Anti-ON/OFF",
-    what: "Soglie minime fisiche configurabili (mai hardcoded): Pavimento BPHE Defrost (22.0 °C) protegge lo scambiatore durante l'inversione di sbrinamento; Pavimento Soft-Start (21.8 °C) limita il gradino d'avvio a freddo; ΔT Min Anti-ON/OFF (+13.5 K) impedisce al Target di scendere sotto la capacità minima di assorbimento del pavimento.",
-    impact: "Sui dati reali del 24/11 ogni sbrinamento fa scendere LWT di 8–10 K: mantenere il puffer ≥ 22.0 °C garantisce LWT ≥ 13–14 °C in defrost (zero errori antigelo BPHE, zero resistenza elettrica S1/S2) e mantiene il compressore sopra il suo pavimento continuo (38%).",
-    tip: "Lascia 22.0 °C / 21.8 °C / 13.5 K come base sicura; il Modello Fisico li affinerà man mano che raccogliamo cicli più freddi."
+    what: "Soglie minime fisiche configurabili: Pavimento BPHE Defrost (23.0 °C) protegge lo scambiatore durante l'inversione di sbrinamento; Pavimento Soft-Start (22.8 °C) limita il gradino d'avvio a freddo; ΔT Min Anti-ON/OFF (+13.5 K) impedisce al Target di scendere sotto la capacità minima di assorbimento del pavimento.",
+    impact: "Durante uno sbrinamento la mandata scende di 8–10 K: mantenere il puffer ≥ 23.0 °C garantisce acqua di sicurezza nello scambiatore BPHE evitando blocchi antigelo e mantenendo l'inverter sopra la sua modulazione minima.",
+    tip: "Lascia 23.0 °C / 22.8 °C / 13.5 K come base sicura; in Comfort H24 vige inoltre il pavimento rigido ≥ 24.8 °C."
   },
   ap_inverter_floor: {
     title: "⚙️ Floor Inverter Rilevato (%)",
-    what: "Percentuale minima reale di modulazione continua osservata sul compressore Vitocal 111-S (38% su 556 campioni attivi).",
+    what: "Percentuale minima reale di modulazione continua osservata sul compressore Vitocal 111-S: 30% in Comfort (LWT 26–31 °C) e ~38–39% a bassa mandata in Casa Vuota (LWT 24.5 °C).",
     impact: "Serve al Modello Matematico e alle diagnostiche per non chiedere mai al radiante meno calore di quanto la macchina riesca a erogare al minimo (evitando stacchi secchi per isteresi).",
-    tip: "Se in giornate miti osservi la macchina modulare stabilmente più in basso, il modello aggiornerà automaticamente questo valore."
+    tip: "Ogni ~4 ore di marcia continua al 30% la WO1C esegue un breve Recupero Olio (6–10 min al 74%): è del tutto normale."
   },
   ap_adaptive_model: {
     title: "🧠 Modello Matematico Auto-Convergente",
@@ -295,9 +295,9 @@ const HELP_CATALOG = {
   },
   sonde_rod: {
     title: "🔧 Diagnostica Defrost, Antigelo, Ventola ODU & Resistenza",
-    what: "Mostra le sonde frigorifere Viessmann (gas caldo, liquido, aspirazione), la fase compressore (incluso sbrinamento 'defrost'), la Ventola ODU (in terminologia ufficiale Viessmann WO1C 'Primary Circuit' = circuito aria esterna evaporatore, mentre 'Secondary Circuit' = acqua IDU↔Puffer con circolatore interno SEK_PUMPE1), lo stato antigelo WO1C (attivo con OAT ≤ 1 °C o mandata < 5 °C, stop > 15 °C) e le ore cumulative S1/S2.",
-    impact: "Un incremento dei secondi S1/S2 indica la chiamata software della resistenza WO1C (richiede insieme 7900=1/3, 7902=1, fascia oraria attiva, OAT < 790B, LWT < Target−2K, integrale > 7312 e ritardo 7905 scaduto). Se i secondi salgono ma ΔT acqua e crollo defrost restano invariati, il magnetotermico in box è spento o limitato (7907). Per sicurezza condensatore, il blocco hardware 'AA Cancel defrost' scatta solo se il flusso scende sotto soglia antigelo (riavvio a mandata ≥ 15 °C).",
-    tip: "Venerdì in box verifica su menu servizio WO1C (OK + ≡ per 4 s) i parametri 7900/7902/7907/790B/7312 e se i magnetotermici S1/S2 nel quadro sono armati."
+    what: "Mostra le sonde frigorifere Viessmann (gas caldo, liquido, aspirazione), la fase compressore (incluso sbrinamento 'defrost'), la Ventola ODU (in terminologia ufficiale WO1C 'Primary Circuit' = aria esterna evaporatore, mentre 'Secondary Circuit' = acqua IDU↔Puffer 150 L con pompa SEK_PUMPE1), l'antigelo WO1C e le ore cumulative della resistenza.",
+    impact: "Configurazione Cod.1 verificata il 06/12: 7900=3, 7902=0, 7905=3, 7907=1, 790B=500, 6040=0 (parallelo AND), 7204=430 (43.0 °C), 7209=20 (+2.0 K). Resistenza monostadio L1 (~3 kW, L2/L3 liberi) abilitata solo di notte (22:20–05:50) insieme a Silent Mode (22:00–06:00) per restare sotto il controllo carichi Gewiss a 6,5 kW.",
+    tip: "Un incremento dei secondi L1 di notte durante Antilegionella (60 °C) è normale; di giorno resta sempre bloccata da programmazione oraria WO1C."
   },
   wo1c_cutoff_margin: {
     title: "🛡️ Indicatore Live Anti-Stacco WO1C (7209 / 7204)",
@@ -389,12 +389,8 @@ function openHelpModal(helpKey) {
   if (impactEl) impactEl.textContent = entry.impact;
   if (tipEl) tipEl.textContent = entry.tip;
   if (dynEl) {
-    if (helpKey === "home_mode_comfort" && typeof window.renderHomeWarmupIntoHelp === "function") {
-      window.renderHomeWarmupIntoHelp(dynEl);
-    } else {
-      dynEl.style.display = "none";
-      dynEl.innerHTML = "";
-    }
+    dynEl.style.display = "none";
+    dynEl.innerHTML = "";
   }
 
   const sb = document.getElementById("helpModalScrollBody");
@@ -438,7 +434,12 @@ function initHelpSystem() {
       if (key) openHelpModal(key);
     });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") closeHelpModal();
+      if (e.key !== "Escape") return;
+      document.querySelectorAll(".modal-overlay.open").forEach(m => {
+        m.classList.remove("open");
+        m.setAttribute("aria-hidden", "true");
+      });
+      document.body.classList.remove("modal-open");
     });
   }
 }

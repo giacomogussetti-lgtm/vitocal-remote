@@ -5217,20 +5217,20 @@ def test_83_v62_boomer_friendly_split_home_cards_and_night_modal(cfg_file: Path,
     app_js = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
     sw_js = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
 
-    # 1) Split cards (House Heat vs DHW), playful thermostat mood badge, sticky floating confirm bar
+    # 1) Nested DHW inside RISCALDAMENTO CASA, thermostat mood badge, sticky floating confirm bar
     for marker in (
         'id="cardHomeDhw"',
         'id="nightSchedModal"',
         'id="btnOpenNightModal"',
         'id="homeTempMoodBadge"',
         'home-dirty-bar is-floating',
-        'CALDO IN CASA',
-        'Uguale al giorno',
-        'Auto fresca',
-        'Scegli io',
+        'RISCALDAMENTO CASA',
+        'Stessa del giorno',
+        'Automatica',
+        'Manuale',
     ):
         assert marker in html_src, f"Missing {marker} in index.html"
-    assert "Vado via (Casa Vuota)" in cmd_js
+    assert "PASSA A CASA VUOTA" in cmd_js
 
     # Scrollable night modal with red close pill
     nm_pos = html_src.find('id="nightSchedModal"')
@@ -5243,8 +5243,8 @@ def test_83_v62_boomer_friendly_split_home_cards_and_night_modal(cfg_file: Path,
 
     # JS mood badge, modal handlers, decluttered ETA threshold (<= target - 1.2)
     assert "getHomeTempMood" in cmd_js and "openNightSchedModal" in cmd_js and "cfgTarget - 1.2" in cmd_js
-    assert "Uguale al giorno" in help_js and "Auto fresca" in help_js
-    assert ".home-dirty-bar.is-floating" in css_src and ".home-mode-card-dhw" in css_src and ".home-thermostat-hero" in css_src
+    assert "Stessa del giorno" in help_js and "Automatica" in help_js
+    assert ".home-dirty-bar.is-floating" in css_src and ".home-nested-dhw-card" in css_src and ".home-thermostat-hero" in css_src
 
     # Version sync
     assert 'const APP_VERSION = "v' in app_js and "CACHE_NAME = 'vitocal-remote-v" in sw_js
@@ -5297,7 +5297,54 @@ def test_84_v63_auto_night_manages_window_and_hides_time_pickers(cfg_file: Path,
     assert 'id="homeNightHoursRow"' in html_src
     assert 'nightHoursRow.style.display = (homeTabState.nightSchedEnabled && nightModeEff === "manual") ? "flex" : "none";' in cmd_js
     assert "Orario automatico 22:30 → 08:30" in cmd_js
-    assert 'const APP_VERSION = "v63"' in app_js and "CACHE_NAME = 'vitocal-remote-v63'" in sw_js
+    assert 'const APP_VERSION = "v' in app_js and "CACHE_NAME = 'vitocal-remote-v" in sw_js
+
+
+def test_85_v64_nested_dhw_focused_temp_guide_eta_calibration_and_copy_audit(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    import re
+    html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
+    css_src = (BASE_DIR / "web" / "css" / "styles.css").read_text(encoding="utf-8")
+    cmd_js = (BASE_DIR / "web" / "js" / "commands.js").read_text(encoding="utf-8")
+    help_js = (BASE_DIR / "web" / "js" / "help.js").read_text(encoding="utf-8")
+    app_js = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    sw_js = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
+
+    # 1) DHW card is strictly nested INSIDE #cardHomeComfort / #homeComfortActivePanel (before #cardHomeAway)
+    p_comf = html_src.find('id="cardHomeComfort"')
+    p_act = html_src.find('id="homeComfortActivePanel"')
+    p_dhw = html_src.find('id="cardHomeDhw"')
+    p_away = html_src.find('id="cardHomeAway"')
+    assert 0 <= p_comf < p_act < p_dhw < p_away, "DHW card must be nested inside #homeComfortActivePanel inside #cardHomeComfort"
+    assert "home-nested-dhw-card" in html_src and ".home-nested-dhw-card" in css_src
+
+    # 2) Dedicated focused #tempGuideModal & trigger button without data-help-key
+    assert 'id="tempGuideModal"' in html_src and 'id="btnOpenTempGuideModal"' in html_src
+    btn_m = re.search(r'<button[^>]*id="btnOpenTempGuideModal"[^>]*>', html_src)
+    assert btn_m and "data-help-key" not in btn_m.group(0)
+    tg_pos = html_src.find('id="tempGuideModal"')
+    tg_slice = html_src[tg_pos:tg_pos + 550]
+    assert "has-scroll-body" in tg_slice and "modal-close-pill" in tg_slice
+    assert "openTempGuideModal" in cmd_js and "data-pick-temp" in cmd_js
+    assert "renderHomeWarmupIntoHelp" not in help_js
+
+    # 3) Short-gap ETA physics calibration + "Domani" label + start_temp guard
+    tz = _rome_tz()
+    now_local = datetime(2026, 12, 23, 13, 0, tzinfo=tz)
+    now_utc = now_local.astimezone(timezone.utc)
+    hourly_48 = _make_hourly_series(now_local, hours=48, day1_temp_fn=lambda h: 3.9, day1_rh_fn=lambda h: 65, day2_temp_fn=lambda h: 4.5, day2_rh_fn=lambda h: 60)
+    eta_small = autopilot.compute_comfort_warmup_eta(
+        t_in_c=17.5, target_temp_c=18.0, oat_c=3.9, start_temp_c=17.8,
+        dhw_enabled=False, now_utc=now_utc, weather_hourly=hourly_48,
+    )
+    assert eta_small["hours_max"] <= 3.0, f"Expected realistic <=3.0h for 17.5->18.0 C, got {eta_small}"
+    assert eta_small["progress_pct"] == 0, f"Expected 0% (no negative/weird) when start_temp_c > t_in_c, got {eta_small['progress_pct']}"
+    assert any(d["day_label"] == "Domani" for d in eta_small["daily_outlook"]), eta_small["daily_outlook"]
+    assert '"Domani"' in cmd_js
+
+    # 4) Bad/obsolete Italian copy eliminated across web/ & v64 synced
+    for bad in ("Scegli io", "Comodo in casa", "Auto fresca", "sposta il cursore", "Venerdì in box", "Forza Ricarica App"):
+        assert bad not in html_src and bad not in cmd_js and bad not in help_js and bad not in app_js, f"Obsolete phrase left: {bad}"
+    assert 'const APP_VERSION = "v64"' in app_js and "CACHE_NAME = 'vitocal-remote-v64'" in sw_js
 
 
 def main() -> int:
@@ -5389,6 +5436,7 @@ def main() -> int:
         ("82. Fix mega-zoom Android, header versione non tagliata & v61 (v61)", test_82_v61_android_no_zoom_and_unclipped_header_version),
         ("83. Home UX v62: schede separate, termostato giocoso & popup Notte", test_83_v62_boomer_friendly_split_home_cards_and_night_modal),
         ("84. Notte Auto gestisce 22:30-08:30 da sola e nasconde orari (v63)", test_84_v63_auto_night_manages_window_and_hides_time_pickers),
+        ("85. DHW annidata, modale Guida Gradi, fix ETA brevi & copy IT (v64)", test_85_v64_nested_dhw_focused_temp_guide_eta_calibration_and_copy_audit),
     ]
     for title, fn in cases:
         _run_case(title, fn)

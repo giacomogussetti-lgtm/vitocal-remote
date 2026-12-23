@@ -10,13 +10,13 @@
   <title>Vitocal Remote - SCADA Mobile</title>
   
   <!-- PWA Manifest & Icons -->
-  <link rel="manifest" href="manifest.json?v=63">
-  <link rel="icon" type="image/png" sizes="192x192" href="icons/logo-app-192.png?v=63">
-  <link rel="apple-touch-icon" sizes="180x180" href="icons/logo-app-180.png?v=63">
-  <link rel="apple-touch-icon" sizes="192x192" href="icons/logo-app-192.png?v=63">
+  <link rel="manifest" href="manifest.json?v=64">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/logo-app-192.png?v=64">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/logo-app-180.png?v=64">
+  <link rel="apple-touch-icon" sizes="192x192" href="icons/logo-app-192.png?v=64">
 
   <!-- CSS Stylesheet -->
-  <link rel="stylesheet" href="css/styles.css?v=63">
+  <link rel="stylesheet" href="css/styles.css?v=64">
 
   <!-- Chart.js & Continuous Time Date Adapter (Offline First & PWA Ready) -->
   <script src="js/chart.min.js"></script>
@@ -29,7 +29,7 @@
     <div class="app-boot-aurora"></div>
     <div class="app-boot-overlay">
       <div class="app-boot-brand-row">
-        <img src="icons/logo-app-192.png?v=63" alt="Vitocal" class="app-boot-avatar">
+        <img src="icons/logo-app-192.png?v=64" alt="Vitocal" class="app-boot-avatar">
         <div>
           <div class="app-boot-title">VITOCAL REMOTE</div>
           <div class="app-boot-sub">Casa in Montagna · SCADA</div>
@@ -47,10 +47,10 @@
   <!-- Top Navigation Header -->
   <header>
     <div class="brand">
-      <img src="icons/logo-app-192.png?v=63" alt="Logo" class="brand-icon">
+      <img src="icons/logo-app-192.png?v=64" alt="Logo" class="brand-icon">
       <div class="brand-title">VITOCAL REMOTE</div>
       <span class="brand-badge">SCADA</span>
-      <span class="brand-version-pill" id="appVersionBadge" title="Versione app installata">v63</span>
+      <span class="brand-version-pill" id="appVersionBadge" title="Versione app installata">v64</span>
     </div>
 
     <div class="header-actions">
@@ -153,30 +153,30 @@
         </div>
       </div>
 
-      <!-- Giant Parent-Proof Mode Buttons (Split Cards: House Heat / DHW / Away / Summer) -->
+      <!-- Giant Parent-Proof Mode Cards (3 Modes: House Heat [with nested Night & DHW], Away, Summer) -->
       <div class="home-modes-stack" id="homeModeButtons">
-        <!-- 1. CALDO IN CASA (Playful Thermostat + 1-row Night Trigger) -->
+        <!-- 1. RISCALDAMENTO CASA (Mega-card containing Thermostat + nested Night & DHW options) -->
         <div class="home-mode-card" id="cardHomeComfort">
           <div class="home-mode-header">
             <div class="home-mode-btn-left">
               <span class="home-mode-icon">🔥</span>
               <div class="home-mode-texts">
-                <span class="home-mode-title">CALDO IN CASA</span>
+                <span class="home-mode-title">RISCALDAMENTO CASA</span>
               </div>
             </div>
             <div class="home-header-right">
               <span class="home-active-pill" id="homeComfortPill">SPENTO</span>
               <span class="home-collapse-arrow" aria-hidden="true">▾</span>
-              <button type="button" class="help-info-btn help-q-btn" data-help-key="home_mode_comfort" aria-label="Aiuto Caldo in Casa e stima tempo">?</button>
+              <button type="button" class="help-info-btn help-q-btn" data-help-key="home_mode_comfort" aria-label="Aiuto Riscaldamento Casa">?</button>
             </div>
           </div>
 
           <div class="home-card-body">
-            <!-- Playful centered thermostat hero -->
+            <!-- Thermostat hero -->
             <div class="home-targets-panel home-targets-top-border">
               <div class="home-thermostat-hero">
                 <div class="home-thermostat-top">
-                  <span class="home-temp-mood-pill is-comfy" id="homeTempMoodBadge">😊 Comodo in casa</span>
+                  <span class="home-temp-mood-pill is-comfy" id="homeTempMoodBadge">😊 Comfort ideale in casa</span>
                   <span class="home-dirty-pill" id="homeComfortTempDirtyTag" style="display: none;">Da inviare</span>
                 </div>
                 <div class="home-thermostat-dial">
@@ -184,7 +184,7 @@
                   <span class="home-step-value home-step-hero-val" id="homeTargetTempVal">21.0 °C</span>
                   <button type="button" class="home-step-btn home-step-hero" id="btnHomeTempPlus" aria-label="Alza temperatura casa">+</button>
                 </div>
-                <button type="button" class="home-guide-link-btn is-subtle" data-help-key="home_mode_comfort">📖 Quanti gradi impostare?</button>
+                <button type="button" class="home-guide-link-btn is-subtle" id="btnOpenTempGuideModal">📖 Quanti gradi impostare?</button>
               </div>
 
               <div class="home-eta-strip" id="homeComfortEtaStrip" style="display: none;">
@@ -200,10 +200,10 @@
               </div>
 
               <div class="home-ramp-box" id="homeComfortRampBox" style="display: none;">
-                <div class="home-ramp-label">Come vuoi scaldare casa?</div>
+                <div class="home-ramp-label">Modalità di riscaldamento</div>
                 <div class="home-ramp-pills">
-                  <button type="button" class="home-ramp-pill is-active" data-ramp-mode="eco">🌿 Ottimizzato</button>
-                  <button type="button" class="home-ramp-pill" data-ramp-mode="fast">⚡ Rapido</button>
+                  <button type="button" class="home-ramp-pill is-active" data-ramp-mode="eco">🌿 Ottimizzata</button>
+                  <button type="button" class="home-ramp-pill" data-ramp-mode="fast">⚡ Rapida</button>
                   <button type="button" class="home-ramp-pill" data-ramp-mode="arrival">🗓️ Scegli arrivo</button>
                 </div>
                 <div class="home-arrival-chips" id="homeArrivalChips" style="display: none;"></div>
@@ -219,70 +219,73 @@
               <span id="homeComfortBtnLabel">ACCENDI RISCALDAMENTO</span>
             </button>
 
-            <!-- Compact 1-row Night Mode trigger when Riscaldamento Casa is ACTIVE -->
+            <!-- Nested options inside RISCALDAMENTO CASA (shown when active) -->
             <div class="home-targets-panel home-night-row-panel" id="homeComfortActivePanel" style="display: none;">
+              <div class="home-nested-section-lbl">Opzioni con riscaldamento attivo</div>
+
+              <!-- Sub-card 1: Riduzione notturna -->
               <button type="button" class="home-night-trigger-btn" id="btnOpenNightModal">
                 <span class="home-night-trigger-ico" id="homeNightTriggerIco" aria-hidden="true">☀️</span>
                 <div class="home-night-trigger-texts">
                   <div class="home-subrow-title-wrap">
-                    <span class="home-night-trigger-title">Di notte</span>
+                    <span class="home-night-trigger-title">Riduzione notturna</span>
                     <span class="home-dirty-pill" id="homeNightDirtyTag" style="display: none;">Da inviare</span>
                   </div>
-                  <span class="home-night-trigger-sub" id="homeNightSubHint">Uguale al giorno · tocca per cambiare</span>
+                  <span class="home-night-trigger-sub" id="homeNightSubHint">Stessa temperatura del giorno · tocca per cambiare</span>
                 </div>
                 <span class="home-night-trigger-chev" aria-hidden="true">›</span>
               </button>
-            </div>
-          </div>
-        </div>
 
-        <!-- 2. ACQUA CALDA (DOCCE) — Independent Card shown when Comfort is ACTIVE -->
-        <div class="home-mode-card home-mode-card-dhw" id="cardHomeDhw" style="display: none;">
-          <div class="home-dhw-card-inner">
-            <div class="home-dhw-row-top">
-              <label class="home-dhw-check-card home-switch-row" id="homeDhwCheckCard" for="chkHomeComfortDhw">
-                <div class="home-dhw-subbtn-left">
-                  <div class="home-subrow-title-wrap">
-                    <span class="home-dhw-card-ico" aria-hidden="true">🚿</span>
-                    <span class="home-subrow-title">ACQUA CALDA (DOCCE)</span>
-                    <span class="home-dirty-pill" id="homeComfortDhwToggleDirtyTag" style="display: none;">Da inviare</span>
+              <!-- Sub-card 2: Acqua calda (docce) — clearly nested INSIDE RISCALDAMENTO CASA -->
+              <div class="home-nested-dhw-card" id="cardHomeDhw">
+                <div class="home-dhw-card-inner">
+                  <div class="home-dhw-row-top">
+                    <label class="home-dhw-check-card home-switch-row" id="homeDhwCheckCard" for="chkHomeComfortDhw">
+                      <div class="home-dhw-subbtn-left">
+                        <div class="home-subrow-title-wrap">
+                          <span class="home-dhw-card-ico" aria-hidden="true">🚿</span>
+                          <span class="home-subrow-title">Acqua calda (docce)</span>
+                          <span class="home-dirty-pill" id="homeComfortDhwToggleDirtyTag" style="display: none;">Da inviare</span>
+                        </div>
+                        <span class="home-dhw-subbtn-hint" id="homeDhwSubHint">Spenta — tocca l'interruttore per accenderla</span>
+                      </div>
+                      <input type="checkbox" id="chkHomeComfortDhw" class="home-switch-input">
+                      <span class="home-switch-track" aria-hidden="true"></span>
+                    </label>
+                    <button type="button" class="help-info-btn help-q-btn" data-help-key="home_comfort_dhw" aria-label="Aiuto Acqua calda">?</button>
                   </div>
-                  <span class="home-dhw-subbtn-hint" id="homeDhwSubHint">Spenta — tocca per accenderla</span>
-                </div>
-                <input type="checkbox" id="chkHomeComfortDhw" class="home-switch-input">
-                <span class="home-switch-track" aria-hidden="true"></span>
-              </label>
-              <button type="button" class="help-info-btn help-q-btn" data-help-key="home_comfort_dhw" aria-label="Aiuto Acqua Calda">?</button>
-            </div>
 
-            <!-- Auto-ON Timer Strip (when DHW switch is OFF) -->
-            <div class="home-dhw-auto-strip" id="homeDhwAutoTimerBox" style="display: none;">
-              <span id="homeDhwAutoTimerText" class="home-dhw-auto-text"></span>
-              <div class="home-dhw-auto-actions">
-                <button type="button" class="home-mini-link-btn" id="btnHomeEditDhwTimer">⏰ Imposta ora</button>
-                <button type="button" class="home-mini-link-btn is-danger" id="btnHomeClearDhwTimer" style="display: none;">✕ Annulla</button>
-              </div>
-            </div>
+                  <!-- Auto-ON Timer Strip (when DHW switch is OFF) -->
+                  <div class="home-dhw-auto-strip" id="homeDhwAutoTimerBox" style="display: none;">
+                    <span id="homeDhwAutoTimerText" class="home-dhw-auto-text"></span>
+                    <div class="home-dhw-auto-actions">
+                      <button type="button" class="home-mini-link-btn" id="btnHomeEditDhwTimer">⏰ Imposta ora</button>
+                      <button type="button" class="home-mini-link-btn is-danger" id="btnHomeClearDhwTimer" style="display: none;">✕ Annulla</button>
+                    </div>
+                  </div>
 
-            <div class="home-stepper-row home-stepper-row-sm" id="homeDhwStepperRow" style="display: none;">
-              <div class="home-stepper-info">
-                <span class="home-stepper-label-sm">Quanto calda l'acqua?</span>
-                <div class="home-stepper-subactions">
-                  <span class="home-dirty-pill" id="homeComfortDhwDirtyTag" style="display: none;">Da inviare</span>
-                  <button type="button" class="home-mini-boost-btn" id="btnHomeDhwBoost" style="display: none;">⚡ Doccia Extra</button>
+                  <div class="home-stepper-row home-stepper-row-sm" id="homeDhwStepperRow" style="display: none;">
+                    <div class="home-stepper-info">
+                      <span class="home-stepper-label-sm">Temperatura acqua</span>
+                      <div class="home-stepper-subactions">
+                        <span class="home-dirty-pill" id="homeComfortDhwDirtyTag" style="display: none;">Da inviare</span>
+                        <button type="button" class="home-mini-boost-btn" id="btnHomeDhwBoost" style="display: none;">⚡ Doccia extra</button>
+                      </div>
+                    </div>
+                    <div class="home-stepper-ctrl home-stepper-sm">
+                      <button type="button" class="home-step-btn-sm" id="btnHomeDhwMinus" aria-label="Abbassa acqua calda">−</button>
+                      <span class="home-step-value-sm" id="homeDhwTempVal">45 °C</span>
+                      <button type="button" class="home-step-btn-sm" id="btnHomeDhwPlus" aria-label="Alza acqua calda">+</button>
+                    </div>
+                  </div>
+                  <div class="home-dhw-legionella-next" id="homeComfortLegionellaNext" style="display: none;"></div>
                 </div>
               </div>
-              <div class="home-stepper-ctrl home-stepper-sm">
-                <button type="button" class="home-step-btn-sm" id="btnHomeDhwMinus" aria-label="Abbassa acqua calda">−</button>
-                <span class="home-step-value-sm" id="homeDhwTempVal">45 °C</span>
-                <button type="button" class="home-step-btn-sm" id="btnHomeDhwPlus" aria-label="Alza acqua calda">+</button>
-              </div>
             </div>
-            <div class="home-dhw-legionella-next" id="homeComfortLegionellaNext" style="display: none;"></div>
           </div>
         </div>
 
-        <!-- 3. CASA VUOTA (ANTIGELO) -->
+        <!-- 2. CASA VUOTA (ANTIGELO) -->
         <div class="home-mode-card" id="cardHomeAway">
           <div class="home-mode-header">
             <div class="home-mode-btn-left">
@@ -1612,36 +1615,52 @@
     </div>
   </div>
 
-  <!-- Night Temperature Modal (Parent- & Kid-Friendly, zero "Spenta" confusion) -->
+  <!-- Dedicated Focused Temperature Guide Modal ("Quanti gradi impostare?") -->
+  <div id="tempGuideModal" class="modal-overlay" aria-hidden="true">
+    <div class="modal-card has-scroll-body" role="dialog" aria-modal="true" aria-labelledby="tempGuideModalTitle">
+      <div class="modal-header">
+        <h4 id="tempGuideModalTitle">📖 Quanti gradi impostare?</h4>
+        <button type="button" class="modal-close-btn modal-close-pill" id="btnCloseTempGuideModal" aria-label="Chiudi">✕ Chiudi</button>
+      </div>
+      <div class="modal-scroll-body" id="tempGuideModalScrollBody">
+        <div id="tempGuideModalBody"></div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn-action btn-primary" id="btnOkTempGuideModal">✕ Chiudi</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Night Temperature Modal (clean, natural Italian) -->
   <div id="nightSchedModal" class="modal-overlay" aria-hidden="true">
     <div class="modal-card has-scroll-body" role="dialog" aria-modal="true" aria-labelledby="nightModalTitle">
       <div class="modal-header">
-        <h4 id="nightModalTitle">🌙 Temperatura di Notte</h4>
+        <h4 id="nightModalTitle">🌙 Riduzione Notturna</h4>
         <div class="home-header-right">
-          <button type="button" class="help-info-btn help-q-btn" data-help-key="home_comfort_night" aria-label="Aiuto Temperatura di Notte">?</button>
+          <button type="button" class="help-info-btn help-q-btn" data-help-key="home_comfort_night" aria-label="Aiuto Riduzione Notturna">?</button>
           <button type="button" class="modal-close-btn modal-close-pill" id="btnCloseNightModal" aria-label="Chiudi">✕ Chiudi</button>
         </div>
       </div>
       <div class="modal-scroll-body" id="nightModalScrollBody">
         <p class="modal-hint" style="color: var(--text-main); font-size: 0.85rem; line-height: 1.45; margin-bottom: 10px;">
-          Vuoi la casa <strong>più fresca mentre dormi</strong>? Il riscaldamento <strong>resta sempre acceso</strong>: scegli solo come si comporta di notte.
+          Vuoi l'aria più fresca mentre dormite? Il riscaldamento resta <strong>attivo e protetto</strong>: scegli solo come si regola di notte.
         </p>
 
-        <div class="home-seg-ctrl home-night-modal-seg" id="homeNightSegCtrl" role="group" aria-label="Modalità temperatura notturna">
-          <button type="button" class="home-seg-btn is-active" data-night-seg="off">☀️ Uguale al giorno</button>
-          <button type="button" class="home-seg-btn" data-night-seg="auto">✨ Auto fresca</button>
-          <button type="button" class="home-seg-btn" data-night-seg="manual">🎛️ Scegli io</button>
+        <div class="home-seg-ctrl home-night-modal-seg" id="homeNightSegCtrl" role="group" aria-label="Modalità riduzione notturna">
+          <button type="button" class="home-seg-btn is-active" data-night-seg="off">☀️ Stessa del giorno</button>
+          <button type="button" class="home-seg-btn" data-night-seg="auto">✨ Automatica</button>
+          <button type="button" class="home-seg-btn" data-night-seg="manual">🎛️ Manuale</button>
         </div>
 
         <div id="homeNightOffNote" class="home-night-off-note">
-          ☀️ Di notte la casa mantiene la stessa temperatura del giorno. Zero pensieri!
+          ☀️ Nessuna riduzione: di notte la casa mantiene la stessa temperatura del giorno.
         </div>
 
         <div id="homeNightConfigPanel" class="home-night-config-panel" style="display: none;">
           <div class="home-night-auto-summary" id="homeNightAutoSummary" style="display: none;"></div>
           <div class="home-stepper-row home-stepper-row-sm" id="homeNightManualRow" style="display: none;">
             <div class="home-stepper-info">
-              <span class="home-stepper-label-sm">Gradi desiderati di notte</span>
+              <span class="home-stepper-label-sm">Temperatura notturna</span>
               <span class="home-night-delta-warn" id="homeNightDeltaWarn" style="display: none;"></span>
             </div>
             <div class="home-stepper-ctrl home-stepper-sm">
@@ -1651,7 +1670,7 @@
             </div>
           </div>
           <div class="home-night-hours-row" id="homeNightHoursRow">
-            <span class="home-night-hours-lbl">🕒 Orario notte</span>
+            <span class="home-night-hours-lbl">🕒 Fascia oraria</span>
             <div class="home-night-time-pair">
               <select id="selHomeNightStart" class="home-night-time-select" aria-label="Inizio fascia notturna"></select>
               <span class="home-night-time-sep" aria-hidden="true">→</span>
@@ -1661,7 +1680,7 @@
         </div>
 
         <p class="home-night-safe-note">
-          🛡️ <strong>Sicurezza automatica:</strong> se fuori gela forte o la casa si sta ancora scaldando dopo un arrivo, tiene il caldo senza spegnere.
+          🛡️ <strong>Sicurezza automatica:</strong> se fuori gela forte o la casa si sta ancora scaldando dopo un arrivo, la riduzione viene sospesa da sola.
         </p>
       </div>
       <div class="modal-actions">
@@ -1702,7 +1721,7 @@
       <div class="cmd-subbox" style="margin-bottom: 10px;">
         <p style="margin: 0; font-size: 0.78rem;">Modalità attuale: <strong id="backendStatusBadge" style="color: #38bdf8;">Cloud GitHub (24/7)</strong></p>
         <div class="settings-version-row">
-          <span>Versione app: <strong id="settingsAppVersionBadge" style="color: #10b981;">v63</strong></span>
+          <span>Versione app: <strong id="settingsAppVersionBadge" style="color: #10b981;">v64</strong></span>
           <button type="button" class="btn-mini-tool" id="btnForcePwaReload">↻ Forza aggiornamento</button>
         </div>
       </div>
@@ -1869,12 +1888,12 @@
   <div id="toast"></div>
 
   <!-- Scripts -->
-  <script src="js/synoptic.js?v=63"></script>
-  <script src="js/charts.js?v=63"></script>
-  <script src="js/analytics.js?v=63"></script>
-  <script src="js/commands.js?v=63"></script>
-  <script src="js/help.js?v=63"></script>
-  <script src="js/invite.js?v=63"></script>
-  <script src="js/app.js?v=63"></script>
+  <script src="js/synoptic.js?v=64"></script>
+  <script src="js/charts.js?v=64"></script>
+  <script src="js/analytics.js?v=64"></script>
+  <script src="js/commands.js?v=64"></script>
+  <script src="js/help.js?v=64"></script>
+  <script src="js/invite.js?v=64"></script>
+  <script src="js/app.js?v=64"></script>
 </body>
 </html>

@@ -3,22 +3,22 @@
  * Manages GitHub Sync, Direct API requests, PWA lifecycle, and UI navigation.
  */
 
-const APP_VERSION = "v63";
+const APP_VERSION = "v64";
 window.APP_VERSION = APP_VERSION;
 
 const BOOT_TIPS = [
   { cat: "⚡ PILLOLA CONSUMI", text: "Ogni grado in meno a casa vuota conta: scendere da 16 °C a 10–12 °C taglia i consumi del 35–50% grazie al salto termico ridotto." },
   { cat: "💶 BOLLETTA HERA", text: "Tariffa reale Hera (6 kW non res.): 0,280 €/kWh variabile (energia + rete + accisa + IVA 10%) più 37,17 €/mese di quote fisse (1,22 €/g)." },
-  { cat: "🔥 MODULAZIONE CONTINUA", text: "A casa abitata (18–21 °C), tenere la Vitocal accesa continua al 30–45% consuma dal 12% al 30% in meno rispetto a spegnerla la notte." },
+  { cat: "🔥 MODULAZIONE CONTINUA", text: "A casa abitata (18–21 °C), la modulazione continua dolce al 30–45% (o una leggera riduzione notturna di 1–1,5 °C) evita riaccensioni pesanti all'88%." },
   { cat: "🎛️ TERMOSTATO A MURO", text: "Non modificare la temperatura dal BTicino in corridoio: serve solo come relè della pompa Grundfos. Cambia sempre i gradi da questa app!" },
   { cat: "☀️ PAUSA SOLARE", text: "Quando il sole scalda la casa oltre il target (+0,5 °C), l'Autopilota ferma PdC e Grundfos conservando il calore nel puffer da 150 L." },
-  { cat: "🌙 NOTTE AUTO + OPTIMUM START", text: "Con «✨ Auto» (22:30–08:30) la pompa si spegne la notte e anticipa dolcemente prima del risveglio solo se serve, evitando picchi all'88% e defrost inutili." },
+  { cat: "🌙 RIDUZIONE NOTTURNA AUTOMATICA", text: "Con «✨ Automatica» (22:30–08:30) la pompa riposa di notte e anticipa dolcemente prima del risveglio solo se serve, evitando picchi all'88% e defrost inutili." },
   { cat: "🚿 ACQUA CALDA (ACS)", text: "Tra le 15:00 e le 16:30 «ACS Pre-Sera» può pre-caricare il bollitore di +2 °C con aria esterna più calda per risparmiare prima delle docce." },
   { cat: "🛡️ SICUREZZA 6,5 kW", text: "La resistenza elettrica (L1) è abilitata solo di notte (22:20–05:50) in Silent Mode per non superare mai il limite carichi Gewiss da 6,5 kW." },
   { cat: "📊 GRAFICI INTERATTIVI", text: "Nella scheda Grafici puoi attivare «Setpoint Casa Richiesto», COP istantaneo e vedere i marker automatici di Defrost e Recupero Olio." },
   { cat: "❄️ ANTIGELO CASA VUOTA", text: "Quando la casa resta vuota per giorni, usa la modalità «Casa Vuota (Antigelo)»: scalda solo nelle ore più calde (11:00–17:00) al massimo COP." },
   { cat: "🛢️ RECUPERO OLIO", text: "Ogni ~4 ore di marcia dolce al 30%, la Vitocal fa uno spunto breve (6–10 min al 74%) per riportare l'olio al compressore: è del tutto normale!" },
-  { cat: "🔄 AGGIORNAMENTO APP", text: "In Impostazioni trovi il tasto «Forza Ricarica App» per svuotare subito la cache e avere sempre l'ultima versione SCADA installata." },
+  { cat: "🔄 AGGIORNAMENTO APP", text: "In Impostazioni trovi il tasto «↻ Forza aggiornamento» per svuotare subito la cache e avere sempre l'ultima versione SCADA installata." },
 ];
 
 const APP_CONFIG = {
@@ -668,14 +668,20 @@ function initSettingsModal() {
   if (!modal) return;
 
   const openFn = () => {
+    const sb = document.getElementById("settingsModalScrollBody");
+    if (sb) sb.scrollTop = 0;
     modal.classList.add("open");
     modal.setAttribute("aria-hidden", "false");
+    document.body.classList.add("modal-open");
     if (typeof renderApiQuotaMonitor === "function") renderApiQuotaMonitor();
     if (typeof refreshInviteSettingsUI === "function") refreshInviteSettingsUI(false);
   };
   const closeFn = () => {
     modal.classList.remove("open");
     modal.setAttribute("aria-hidden", "true");
+    if (!document.querySelector(".modal-overlay.open")) {
+      document.body.classList.remove("modal-open");
+    }
   };
   window.openSettingsModal = openFn;
 

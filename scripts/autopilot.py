@@ -1646,7 +1646,7 @@ def compute_comfort_warmup_eta(
         if d_obj == today_date:
             d_lbl = "Oggi"
         elif d_obj == today_date + timedelta(days=1):
-            d_lbl = "Dom"
+            d_lbl = "Domani"
         else:
             d_lbl = f"{day_names_it[d_obj.weekday()]} {d_obj.day}/{d_obj.month}"
         mid_item = min(items, key=lambda x: abs(x["dt"].hour - 13))
@@ -1710,6 +1710,10 @@ def compute_comfort_warmup_eta(
         return (s_t, s_rh, s_wind, s_prec, s_snow)
 
     def _sim(c_eff: float, mode_key: str) -> tuple[float, dict[str, Any]]:
+        gap_init = max(0.2, t_tgt - t_now)
+        swing_ratio = min(1.0, max(0.0, (gap_init - 0.35) / 2.45))
+        c_eff_sim = c_eff * (0.30 + 0.70 * swing_ratio)
+        min_app_frac = 0.36 * (1.0 - swing_ratio)
         t = t_now
         h = 0.0
         dt = 0.25
@@ -1751,12 +1755,12 @@ def compute_comfort_warmup_eta(
                 if gap > 0.8:
                     lwt = max(lwt_maint, min(lwt_cap, max(34.0, t + 24.0)))
                 else:
-                    frac = max(0.0, min(1.0, (gap - 0.3) / 0.5))
+                    frac = max(min_app_frac, min(1.0, (gap - 0.3) / 0.5))
                     lwt = lwt_maint + frac * max(0.0, lwt_cap - lwt_maint)
                 q_floor = max(0.0, k_rad * ((lwt - 1.8) - t))
                 q_del = min(p_mode_cap, q_floor)
                 q_loss = h_tot * wind_mult * (t - oat_h)
-                t += ((q_del - q_loss) * dt) / c_eff
+                t += ((q_del - q_loss) * dt) / c_eff_sim
                 cop_base = 3.55 + 0.055 * (oat_h - 3.5) - 0.085 * max(0.0, lwt - 31.0)
                 high_push = max(0.0, lwt - 36.5) / 3.0
                 frost_cop_pen = (0.9 + 0.55 * high_push) * f_derate
@@ -1829,7 +1833,7 @@ def compute_comfort_warmup_eta(
             eco_h_min, eco_h_max, eco_ready_min, eco_ready_max, eco_stats_max, eco_cost_eur
         )
 
-    t_base = float(start_temp_c) if start_temp_c is not None else t_now
+    t_base = float(start_temp_c) if (start_temp_c is not None and float(start_temp_c) < t_now - 0.05) else t_now
     denom = max(0.5, arrival_t - t_base)
     prog = int(max(0, min(99, round(100.0 * (t_now - t_base) / denom))))
 

@@ -1,6 +1,6 @@
-# PROJECT STATUS — VITOCAL REMOTE (`v63`)
+# PROJECT STATUS — VITOCAL REMOTE (`v64`)
 
-> **Ultimo aggiornamento:** `23/12/2026` | **Versione PWA/SW:** `vitocal-remote-v63` | **Test Suite:** `84/84 PASS` + `check_web_js.py 100%`
+> **Ultimo aggiornamento:** `23/12/2026` | **Versione PWA/SW:** `vitocal-remote-v64` | **Test Suite:** `85/85 PASS` + `check_web_js.py 100%`
 > **Storico dettagliato `v1–v53`:** archiviato in `docs/PROJECT_STATUS_ARCHIVE_v1_v53.md` per ridurre il consumo di token.
 
 ---
@@ -12,7 +12,17 @@
 
 ---
 
-## Rilascio Corrente: `v63` (`23/12/2026`)
+## Rilascio Corrente: `v64` (`23/12/2026`)
+- **Refactoring Home, Guida Gradi dedicata, calibrazione ETA piccoli scarti & audit italiano/obsoleti su tutta l'app**:
+  - **Gerarchia annidata**: `#cardHomeDhw` (`🚿 Acqua calda (docce)`) spostata **dentro** `#homeComfortActivePanel` dentro **`🔥 RISCALDAMENTO CASA`** (`.home-nested-dhw-card`), accanto a `🌙 Riduzione notturna`, evitando ambiguità con `SOLO ACQUA CALDA (Estate)`.
+  - **Italiano naturale**: `Stessa del giorno | ✨ Automatica | 🎛️ Manuale`, badge fascia `Mantenimento / Casa tiepida / Clima mite / Comfort ideale in casa / Caldo intenso`, `tocca l'interruttore per accenderla`, `PASSA A CASA VUOTA`.
+  - **Modale dedicata `#tempGuideModal`** (`#btnOpenTempGuideModal`) con tabellina 1-tap `Imposta` e stima pulita separata dall'help breve `home_mode_comfort`.
+  - **Fix fisica ETA & `"Domani"` (`scripts/autopilot.py`, `web/js/commands.js`)**: scala `C_eff` + floor `APPROACH` per piccoli scarti (`gap < 2.8 °C`, `17.5 → 18.0 °C` scende da `10–12h` a `~2h` reali), guard `start_temp_c < t_now`, `"Dom"` → `"Domani"`, pre-sera ACS dinamico (`base + 2`), orari Auto `22:30–08:30` ovunque.
+  - **Audit `help.js` / `app.js` / modali**: aggiornati `sonde_rod` (`06/12`: `7902=0`, `L1` solo notte), floor `30%/38%`, limiti `24.5–26.5 °C`, `BOOT_TIPS`, `modal-open` + `Escape` globale, `btnHomeActivateComfort` delega a `btnHomeApplyTargets`. SW **`vitocal-remote-v64`**, **`test_85` PASS (`85/85`)**.
+
+---
+
+## Rilascio Precedente: `v63` (`23/12/2026`)
 - **`✨ Auto fresca` gestisce automaticamente anche la fascia oraria `22:30–08:30` (+ Optimum Start) e nasconde i selettori orario**:
   - **Backend (`scripts/autopilot.py`, `scripts/cloud_commander.py`)**: in `eval_comfort_custom_night_schedule`, quando `sched_mode == "auto"` usa sempre **`22:30 → 08:30`** ignorando eventuali orari manuali residui (come `23:00–06:30` sul cloud), mentre `manual` continua a rispettare gli orari scelti dall'utente.
   - **PWA (`web/index.html`, `web/js/commands.js`, `web/js/help.js`, SW `vitocal-remote-v63`)**: nascosta `#homeNightHoursRow` quando è attiva `✨ Auto fresca` (visibile solo in `🎛️ Scegli io`), testo riepilogo auto esplicito (`Orario automatico 22:30 → 08:30`), `nightDirty` ignora differenze orarie in Auto. Aggiornato `test_78` (esplicita `mode="manual"`) e aggiunto `test_84` (**84/84 PASS**).
@@ -58,41 +68,12 @@
 
 ---
 
-## Rilascio Precedente: `v58` (`23/12/2026`)
-- **Fascia Notturna Ottimale (`22:30–08:30`), Temperatura Notturna Adattiva (`🤖 Auto` vs `🎛️ Manuale`) & Fix Trim Post-Pausa**:
-  - **Backend (`scripts/autopilot.py`, `scripts/cloud_commander.py`)**: nuovi default **`22:30 → 08:30`** e `comfort_night_sched_mode = "auto"`, funzione `compute_recommended_night_temp_c` (`-1.0 / -1.5 °C` in base a meteo/sole/durata finestra, cap `-1.5 °C` per rientro sempre in `APPROACH`, bypass gelo polare `night_min ≤ -7 °C` o `next_day_max < 0 °C`), anti-pendolamento `v57.1` (`+0.3 °C` 1° ingresso, min `45m` pausa, dopo riavvio min `90m` marcia + `+0.5 °C`), e fix `and comp_was_heating` su `comfort_trim_k += 1` (evita drift `+1 K` al risveglio dopo pausa).
-  - **PWA (`vitocal-remote-v58`)**: pillole `🤖 Auto (consigliata)` / `🎛️ Manuale` in `#homeNightConfigPanel`, riepilogo live `computeRecommendedNightTempClient` 1:1 con Python, stepper visibile solo in Manuale, help `home_comfort_night` aggiornato.
-
----
-
-## Rilascio Precedente: `v57` (`23/12/2026`)
-- **Fascia Notturna Personalizzabile con Pausa Reale (`NIGHT_SETBACK_PAUSE`)**:
-  - **Backend (`scripts/autopilot.py`, `scripts/cloud_commander.py`, `scripts/cloud_logger.py`)**: 4 nuovi parametri opt-in (`comfort_night_sched_enabled=False`, `comfort_night_sched_temp_c=17.0`, `comfort_night_sched_start="23:00"`, `comfort_night_sched_end="08:00"`), helper `eval_comfort_custom_night_schedule` con **latch anti-falso-bypass** e **guardia risalita a freddo** (`SCHEDULED_WAIT`, `arrival_active_ramp`, `fast`, `PREHEAT_NORMAL`, o `T_in < base_t - 0.8` non latched), disattivazione automatica di `Eco Notte` quando abilitata, vera pausa PdC (`standby`/`dhw` + scarico puffer `20m/+8.5K` + Grundfos OFF) finché `T_in > T_notte + 0.1`, uscita predittiva/riavvio dolce, congelamento `trim_k`, transizione immediata via `cloud_commander.py` e logging target notturno in `cloud_logger.py`.
-  - **PWA (`web/index.html`, `web/css/styles.css`, `web/js/commands.js`, `web/js/help.js`, `web/js/app.js`, `web/sw.js`)**: toggle `🌙 Temperatura Notturna` nella tab principale (`#homeComfortActivePanel`) con stepper `10.0–23.0 °C`, selettori `Dalle/Alle` (`00:00–23:30`), dirty-state integrato in `✅ Conferma e Invia`, help `home_comfort_night`, badge fase live `NIGHT_SETBACK_PAUSE` / `night_custom`, SW `vitocal-remote-v57`.
-
----
-
-## Rilascio Precedente: `v56` (`22/12/2026`)
-- **Modali scrollabili con chiusura sempre visibile (`web/index.html`, `web/css/styles.css`, `web/js/help.js`, `web/js/commands.js`)**: `#helpInfoModal`, `#comfortActivateModal` e `#settingsModal` passano a layout flex `has-scroll-body` (`max-height: calc(100dvh - ...)`), header e footer fissi, `.modal-scroll-body` indipendente (reset `scrollTop = 0`, blocco scroll sotto con `body.modal-open`), pillola rossa **`✕ Chiudi`** ben visibile e footer **`✕ Chiudi guida`**.
-- **Accessibilità iPhone caratteri giganti**: rimosso `maximum-scale=1.0, user-scalable=no`, aggiunto `-webkit-text-size-adjust: 100%`, header/bottom-nav/badge/stepper/pillole rampa e card Energia resi fluidi con `flex-wrap`, `auto-fit`, `clamp(...)` e `.help-table-scroll` (zero overflow orizzontale su display stretti).
-
----
-
-## Rilascio Precedente: `v55` (`22/12/2026`)
-1. **Audit 7 giorni (`15–22/12`, `170 h`, `2.045` campioni)**:
-   - Totali: `198.82 kWhₑ` (`55.62 €` variabili), `670.5 kWhₜ` netti, `COP = 3.37`, `15` cicli (`536 min/avvio`), `55` defrost espliciti + `7` nascosti, `5` recuperi olio, `heatingRod = +0 s`.
-   - Individuati 9 stacchi `7209` (`60–185m`, tutti a `15–16 °C` e 0 a `18 °C`), aggravati dal floor `_solve_shift` non rigido (`23.7–24.3 °C`); `audit_strategy.py` li nascondeva per filtro `< 3600 s`.
-   - Confermata pendenza equilibrio senza vicini sotto `≈ 0.76 K/°C` (vs `0.62` che saturava `trim_k` a `+3/+4 K`), e stallo `Eco Notte` durante la rampa `21/12` (`17.1 °C` per 8h).
-2. **Aggiornamenti Codice & PWA (`v55`)**:
-   - **Termodinamica & Autopilota (`scripts/autopilot.py`, `scripts/cloud_commander.py`)**: pendenza `0.76` + migrazione one-shot `trim_k - 2`; floor rigido **`≥ 24.8 °C`** in `_solve_shift`; bypass `Eco Notte` in risalita attiva e per `≤ 15.5 °C` (`OAT > +0.5 °C`); modalità rampa **`eco` (default, tetto anti-defrost `~36.0–37.2 °C` con margine `≥ +3.5 K` sopra `LWT_eq`)** vs **`fast` (`39.5 °C`, auto-reset a `eco`)**; **`LOW_LOAD_PAUSE`** (`10.0–15.5 °C`, `01:30–10:00`, `OAT > +0.5 °C`); **`SCHEDULED_WAIT`** (arrivo programmato con `hold` o `standby` + auto-accelerazione); step-down rapido `-2 K` uscendo da `PREHEAT_NORMAL` (`app_cd = 15m`).
-   - **Modello ETA & Costo Hera calibrati**: `h_tot=0.265`, `k_rad=0.35`, `C_eff=25..30`, Silent cap `22–06`, `eff_frost_scale ≥ 0.85`, e **COP continuo basato su `LWT`, `OAT` e brina** (Python & JS allineati 1:1).
-   - **Diagnostica (`web/js/synoptic.js`, `scripts/audit_strategy.py`)**: damping rapido `7209` su 3 campioni (`0.75/0.25`), fallback `M1` allineato (`-0.15 + 4.42*`, `eta 0.36/0.355/0.35`), finestra `7209` estesa a `240 min` (`< 14400 s`), fetch cloud live per `config/state/weather`.
-   - **PWA parent-proof (`vitocal-remote-v55`)**: link `📖 Quanti gradi impostare?` con tabellina break-even (`19.5–21 / 18 / 15 / 12 / Away ~8 °C`), strip ETA/costo live (`#homeComfortEtaStrip`), selettore 3 pillole `🌿 Ottimizzato / ⚡ Rapido / 🗓️ Scegli arrivo` visibile solo in risalita (`gap ≥ 1.5 °C`) o pianificazione attiva (sincronizzato con `#comfortArrivalInput` in modale).
-
----
-
-## Rilascio Precedente: `v54` (`15/12/2026`)
-- Bolletta Hera reale (`0.27973 €/kWh` + `37.17 €/mese`), Puffer `150 L` ovunque, setpoint `10.0–25.0 °C` + canale grafici `_target_indoor_temp_c`, Oil Recovery 2-poll, boot splash con 12 pillole, `MAX_HOT_SAMPLES = 15000` e `git_maintenance.yml`.
+## Rilasci Precedenti (`v54–v58`, sintesi)
+- **`v58`**: default `22:30–08:30` & `comfort_night_sched_mode="auto"` (`-1.0 / -1.5 °C`), fix `trim_k` post-pausa.
+- **`v57`**: fascia notturna opt-in (`NIGHT_SETBACK_PAUSE`, latch anti-bypass, guardia risalita a freddo).
+- **`v56`**: modali `has-scroll-body` (`100dvh`, `✕ Chiudi` rossa) e accessibilità caratteri grandi iOS.
+- **`v55`**: audit 7 gg, pendenza `0.76`, floor `24.8 °C`, `eco/fast`, `LOW_LOAD_PAUSE`, `SCHEDULED_WAIT`, `audit_strategy` 240m.
+- **`v54`**: bolletta Hera reale (`0.27973 €/kWh` + `37.17 €/mese`), puffer `150 L`, `10–25 °C`, Oil 2-poll, boot splash, `git_maintenance.yml`.
 
 ---
 
