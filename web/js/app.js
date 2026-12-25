@@ -3,7 +3,7 @@
  * Manages GitHub Sync, Direct API requests, PWA lifecycle, and UI navigation.
  */
 
-const APP_VERSION = "v69";
+const APP_VERSION = "v70";
 window.APP_VERSION = APP_VERSION;
 
 const BOOT_TIPS = [

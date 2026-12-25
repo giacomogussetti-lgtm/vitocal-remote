@@ -52,6 +52,8 @@ def eval_wo1c_7209_sample(
         return {"mode": "standby", "tone": "idle", "pct": 0, "margin_off_c": None, "margin_buf": None, "margin_ewt": None}
     if "defrost" in phase:
         return {"mode": "defrost", "tone": "defrost", "pct": 0, "margin_off_c": None, "margin_buf": None, "margin_ewt": None}
+    if comp and is_dhw_sample(s):
+        return {"mode": "dhw", "tone": "idle", "pct": 0, "margin_off_c": None, "margin_buf": None, "margin_ewt": None}
     if not comp and prog != "standby":
         return {"mode": "pause", "tone": "pause", "pct": 0, "margin_off_c": None, "margin_buf": None, "margin_ewt": None}
 
@@ -164,7 +166,11 @@ def detect_oil_recovery_events(
     for wi, (dt, s) in enumerate(window):
         if blackout_flags[wi] or wi in def_idx_all or is_dhw_sample(s):
             continue
-        if str(s.get("compressor_phase") or "").lower() != "heating":
+        phase_cur = str(s.get("compressor_phase") or "").lower()
+        mod_cur = float(s.get("compressor_modulation_percent") or 0)
+        if phase_cur != "heating" and not (
+            phase_cur == "pause" and (s.get("compressor_active") == 1 or mod_cur >= 62.0)
+        ):
             continue
         abort_near = False
         for pi in range(wi - 1, -1, -1):
@@ -230,7 +236,7 @@ def detect_oil_recovery_events(
         if is_mod_jump and drops_soon:
             if lwt_o is not None and plwt_o is not None and (float(lwt_o) - float(plwt_o)) >= 0.8 and buf_o is not None and pbuf_o is not None and (float(buf_o) - float(pbuf_o)) >= -0.2:
                 if (thg_o is not None and pthg_o is not None and (float(thg_o) - float(pthg_o)) >= 4.0) or (phg_o is not None and pphg_o is not None and (float(phg_o) - float(pphg_o)) >= 0.7):
-                    oil_kind = "OIL_PEAK"
+                    oil_kind = "OIL_CUTOFF" if phase_cur == "pause" else "OIL_PEAK"
         if not oil_kind and pmod_o <= 58 and mod_o <= 58 and thg_o is not None and pthg_o is not None and (float(thg_o) - float(pthg_o)) >= 8.0:
             if buf_o is not None and pbuf_o is not None and (float(buf_o) - float(pbuf_o)) >= 0.5 and lwt_o is not None and plwt_o is not None and (float(lwt_o) - float(plwt_o)) >= 0.5:
                 oil_kind = "OIL_WAKE"
@@ -791,19 +797,46 @@ def main() -> int:
     if short_with_gf > 0:
         print(f"  [!] {short_with_gf} cicli brevi (<35m) nonostante Grundfos accesa: valutare aumento target_lwt_delta_k (+1..+2K) o verificare portata/velocità circolatore in box.")
     if dr1 > 0 or dr2 > 0 or rod_on_cnt > 0:
-        rod_dts = [
-            float(s["pdc_supply_temp_c"]) - float(s["pdc_return_temp_c"])
-            for wi, (_, s) in enumerate(window)
-            if not blackout_flags[wi]
-            and s.get("compressor_phase") == "heating"
-            and s.get("pdc_supply_temp_c") is not None
-            and s.get("pdc_return_temp_c") is not None
-        ]
+        rod_dts: list[float] = []
+        rod_dhw_vals: list[float] = []
+        prev_r1_val: Optional[int] = None
+        prev_r2_val: Optional[int] = None
+        for wi, (_, s) in enumerate(window):
+            if blackout_flags[wi]:
+                continue
+            r1_cur = int(s["heating_rod_level1_s"]) if s.get("heating_rod_level1_s") is not None else None
+            r2_cur = int(s["heating_rod_level2_s"]) if s.get("heating_rod_level2_s") is not None else None
+            r_inc = (
+                (r1_cur is not None and prev_r1_val is not None and r1_cur > prev_r1_val)
+                or (r2_cur is not None and prev_r2_val is not None and r2_cur > prev_r2_val)
+            )
+            is_rod_row = (s.get("heating_rod_active") == 1) or r_inc
+            if r1_cur is not None:
+                prev_r1_val = r1_cur
+            if r2_cur is not None:
+                prev_r2_val = r2_cur
+            if not is_rod_row:
+                continue
+            if s.get("dhw_storage_temp_c") is not None and (is_dhw_sample(s) or s.get("dhw_onetime_charge_active") is True or s.get("compressor_active") == 0):
+                rod_dhw_vals.append(float(s["dhw_storage_temp_c"]))
+            if (
+                s.get("compressor_phase") == "heating"
+                and not is_dhw_sample(s)
+                and s.get("pdc_supply_temp_c") is not None
+                and s.get("pdc_return_temp_c") is not None
+            ):
+                rod_dts.append(float(s["pdc_supply_temp_c"]) - float(s["pdc_return_temp_c"]))
+        dhw_rod_rise = (max(rod_dhw_vals) - min(rod_dhw_vals)) if len(rod_dhw_vals) >= 2 else 0.0
         avg_rod_dt = (sum(rod_dts) / len(rod_dts)) if rod_dts else None
-        if avg_rod_dt is not None and avg_rod_dt < 5.0 and (dr1 > 600 or dr2 > 600):
+        if dhw_rod_rise >= 3.0 and (dr1 > 0 or dr2 > 0):
+            print(
+                f"  [✓] Resistenza L1 attiva su ACS/Antilegionella (S1 +{dr1}s, S2 +{dr2}s, ON={rod_on_cnt}): "
+                f"bollitore +{dhw_rod_rise:.1f}K, erogazione termica confermata."
+            )
+        elif avg_rod_dt is not None and avg_rod_dt < 5.0 and (dr1 > 600 or dr2 > 600):
             print(
                 f"  [!] Rilevata chiamata resistenza backup WO1C (S1 +{dr1}s, S2 +{dr2}s, ON={rod_on_cnt}), "
-                f"ma ΔT medio={avg_rod_dt:.2f}K (< 5.0K): possibile magnetotermico resistenza staccato o limite potenza in box!"
+                f"ma ΔT medio a resistenza ON={avg_rod_dt:.2f}K (< 5.0K): possibile magnetotermico resistenza staccato o limite potenza in box!"
             )
         else:
             print(f"  [!] Rilevata attività resistenza backup (S1 +{dr1}s, S2 +{dr2}s, ON={rod_on_cnt}): correlare con defrost, OAT e cicli ACS.")

@@ -206,6 +206,7 @@ DEFAULT_STATE: dict[str, Any] = {
     "comfort_solar_gf_reopened_utc": None,
     "comfort_last_pause_exit_utc": None,
     "comfort_last_night_pause_exit_utc": None,
+    "comfort_last_day_preheat_utc": None,
     "comfort_v43_trim_migrated": False,
     "comfort_v55_slope_migrated": False,
     "comfort_scheduled_wait_active": False,
@@ -860,14 +861,15 @@ def compute_recommended_night_temp_c(
     prev_optimum_start_active: bool = False,
 ) -> dict[str, Any]:
     """
-    Computes the adaptive recommended night target temperature (v58):
+    Computes the adaptive recommended night target temperature (v58 -> v70):
       - Clamped to a safe delta of [1.0, 1.5] C below daytime target so:
           * >= 1.0 C avoids short/useless pauses;
           * <= 1.5 C keeps morning gap < 1.6 C (always soft APPROACH, never abrupt PREHEAT_NORMAL).
-      - Uses -1.5 C when tomorrow is mild/sunny (>= 4.0 C or >= 150 W/m2) and estimated natural
-        cooling over the night window is >= 1.25 C (so the unit stays off through morning frost peak).
-      - Uses -1.0 C otherwise (mild nights, cloudy/cold days, or low base target <= 15.5 C).
-      - Polar freeze bypass: returns daytime target (delta=0) when night_min <= -7.0 C or next_day_max < 0.0 C.
+      - Uses -1.5 C when tomorrow is mild/sunny (>= 4.0 C or >= 150 W/m2), night_min > -2.0 C,
+        and estimated natural cooling over the night window is >= 1.15 C.
+      - Uses -1.0 C otherwise (mild nights, cool days 2.5..4.0 C, night_min in (-4.0..-2.0], or base <= 15.5 C).
+      - Cold-day / frost bypass (v70): returns daytime target (delta=0) when night_min <= -4.0 C,
+        live OAT <= -4.0 C, or next_day_max < 2.5 C (avoids humid morning defrost marathons without daytime COP payback).
     """
     base_r = round(float(base_target_c), 1)
     w_h = max(1.0, min(16.0, float(window_hours)))
@@ -875,22 +877,23 @@ def compute_recommended_night_temp_c(
     oat_avg_night = night_min + 1.0
     est_drop = (0.191 / 24.0) * max(2.0, base_r - oat_avg_night) * w_h
 
-    if night_min <= -7.0 or float(oat_c) <= -6.0 or (next_day_max_oat_c is not None and float(next_day_max_oat_c) < 0.0):
+    if night_min <= -4.0 or float(oat_c) <= -4.0 or (next_day_max_oat_c is not None and float(next_day_max_oat_c) < 2.5):
         cold_ref = min(night_min, float(oat_c))
+        max_part = f", max dom. {float(next_day_max_oat_c):+.1f}°C" if next_day_max_oat_c is not None else ""
         return {
             "target_c": base_r,
             "delta_c": 0.0,
             "est_drop_c": round(est_drop, 2),
             "bypassed_freeze": True,
-            "reason": f"❄️ Gelo intenso (min {cold_ref:+.1f}°C): pausa notturna sospesa per proteggere il massetto.",
+            "reason": f"❄️ Gelo o giornata rigida (min {cold_ref:+.1f}°C{max_part}): pausa notturna sospesa per evitare defrost e proteggere massetto/tubi.",
         }
 
     day_mild_or_sunny = (
         (next_day_max_oat_c is not None and float(next_day_max_oat_c) >= 4.0)
         or (next_day_max_solar_wm2 is not None and float(next_day_max_solar_wm2) >= 150.0)
     )
-    severe_cold = (night_min <= -4.5) or (next_day_max_oat_c is not None and float(next_day_max_oat_c) < 1.5)
-    if base_r <= 15.5 or severe_cold:
+    cold_caution = (night_min <= -2.0) or (next_day_max_oat_c is not None and float(next_day_max_oat_c) < 4.0)
+    if base_r <= 15.5 or cold_caution:
         delta = 1.0
     elif day_mild_or_sunny and est_drop >= 1.15:
         delta = 1.5
@@ -980,7 +983,16 @@ def eval_comfort_custom_night_schedule(
     )
 
     if sched_mode == "auto":
-        if rec["bypassed_freeze"]:
+        # Once latched mid-night, only break lock on real freeze (OAT/min <= -4.0 C or sub-zero day max < 0.0 C),
+        # ignoring minor mid-night Open-Meteo daytime-max drift (e.g. +2.6 -> +2.0 C at 01:30).
+        night_min_eff = float(upcoming_night_min_oat_c) if upcoming_night_min_oat_c is not None else float(oat_c)
+        hard_freeze_break = (
+            float(oat_c) <= -4.0
+            or night_min_eff <= -4.0
+            or (next_day_max_oat_c is not None and float(next_day_max_oat_c) < 0.0)
+        )
+        should_bypass_freeze = bool(rec["bypassed_freeze"]) and (not prev_latched or hard_freeze_break)
+        if should_bypass_freeze:
             return {
                 "active": False,
                 "latched": False,
@@ -2320,11 +2332,23 @@ def _run_comfort_home_tick(
         and (now_utc - last_curve_dt).total_seconds() < 90.0 * 60.0
     )
 
+    if smart_plan.get("regime") == "day_preheat":
+        st["comfort_last_day_preheat_utc"] = now_iso
+    last_dp_dt = _parse_iso(st.get("comfort_last_day_preheat_utc"))
+    in_post_day_preheat = (
+        smart_plan.get("regime") != "day_preheat"
+        and last_dp_dt is not None
+        and (now_utc - last_dp_dt).total_seconds() < 90.0 * 60.0
+    )
+
     if prev_phase not in ("OVERHEAT_PAUSE", "LOW_LOAD_PAUSE", "NIGHT_SETBACK_PAUSE", "SCHEDULED_WAIT") and hours_running >= 1.0 and trim_cd_ok:
         if (
             t_in_f >= max(base_target_eval, eff_target_t) + 0.35
             and slope_c_h >= -0.05
+            and comp_active == 1
             and comp_was_heating
+            and not is_dhw_now
+            and not in_post_day_preheat
             and trim_k > -4
         ):
             trim_k -= 1
@@ -2381,7 +2405,7 @@ def _run_comfort_home_tick(
     last_np_exit_dt = _parse_iso(st.get("comfort_last_night_pause_exit_utc"))
     post_night_pause_soft = (
         prev_phase in ("NIGHT_SETBACK_PAUSE", "LOW_LOAD_PAUSE")
-        or (last_np_exit_dt is not None and (now_utc - last_np_exit_dt).total_seconds() < 60.0 * 60.0)
+        or (last_np_exit_dt is not None and (now_utc - last_np_exit_dt).total_seconds() < 90.0 * 60.0)
     )
     live_shift = int(round(float(curve_shift)))
     if scheduled_standby_pause:
@@ -2408,14 +2432,20 @@ def _run_comfort_home_tick(
             post_night_pause_soft=post_night_pause_soft,
         )
 
-    # v57.1 + v59: NIGHT_SETBACK_PAUSE (wide anti-chatter hysteresis + 90m min run + BUF <= 14.0 C freeze guard)
+    # v57.1 + v59 + v70: NIGHT_SETBACK_PAUSE (wide anti-chatter hysteresis + 90m min run + BUF <= 14.0 C freeze guard + OVERHEAT_PAUSE handover)
     night_pause_active = False
     puffer_cold_guard = (buf_live is not None and float(buf_live) <= 14.0)
     night_pause_dt = _parse_iso(st.get("comfort_night_pause_since_utc"))
+    handover_from_overheat = False
     if not night_sched["active"]:
         st["comfort_night_restarted_utc"] = None
-    elif phase not in ("OVERHEAT_PAUSE", "SCHEDULED_WAIT"):
-        if prev_phase == "NIGHT_SETBACK_PAUSE":
+    elif phase != "SCHEDULED_WAIT":
+        if phase == "OVERHEAT_PAUSE":
+            night_pause_active = (not puffer_cold_guard) and (t_in_f >= eff_target_t + 0.1)
+            if night_pause_active:
+                handover_from_overheat = True
+                st["comfort_night_restarted_utc"] = None
+        elif prev_phase == "NIGHT_SETBACK_PAUSE":
             elapsed_np_min = ((now_utc - night_pause_dt).total_seconds() / 60.0) if night_pause_dt is not None else None
             np_min_hold_ok = (elapsed_np_min is None) or (float(elapsed_np_min) >= 45.0)
             lwt_night_eq = eff_target_t + 0.76 * max(0.0, eff_target_t - float(oat)) - 0.45 + float(trim_k)
@@ -2452,7 +2482,11 @@ def _run_comfort_home_tick(
     if night_pause_active:
         phase = "NIGHT_SETBACK_PAUSE"
         if prev_phase != "NIGHT_SETBACK_PAUSE" or not st.get("comfort_night_pause_since_utc"):
-            st["comfort_night_pause_since_utc"] = now_iso
+            st["comfort_night_pause_since_utc"] = (
+                st.get("comfort_solar_pause_since_utc") or now_iso
+                if handover_from_overheat
+                else now_iso
+            )
             st["comfort_night_restarted_utc"] = None
     else:
         st["comfort_night_pause_since_utc"] = None
@@ -2526,7 +2560,7 @@ def _run_comfort_home_tick(
         and desired_shift > live_shift
         and not from_solar_pause
         and prev_phase != "PREHEAT_NORMAL"
-        and (eff_target_t - t_in_f) <= 1.2
+        and (eff_target_t - t_in_f) <= 1.8
     ):
         desired_shift = min(live_shift + 1, desired_shift)
         desired_lwt = round(compute_wo1c_lwt(float(oat), float(sp_int), float(curve_slope), float(desired_shift)), 1)
@@ -2679,7 +2713,7 @@ def _run_comfort_home_tick(
             pause_elapsed_min = ((now_utc - pause_since_dt).total_seconds() / 60.0) if pause_since_dt is not None else None
             tail_done = (
                 pause_elapsed_min is not None
-                and float(pause_elapsed_min) >= 20.0
+                and float(pause_elapsed_min) >= 15.0
                 and buf_live is not None
                 and float(buf_live) <= lwt_eq_ref + 1.5
             )
@@ -2783,6 +2817,18 @@ def _run_comfort_home_tick(
         if need_curve and phase == "PREHEAT_NORMAL" and prev_phase == "PREHEAT_NORMAL" and desired_shift > live_shift and (desired_shift - live_shift) == 1:
             if curve_elapsed_min < 90.0 or (buf_live is not None and float(buf_live) < desired_lwt - 2.5):
                 need_curve = False
+        cur_live_lwt_tgt = compute_wo1c_lwt(float(oat), float(sp_int), float(curve_slope), float(live_shift))
+        if (
+            need_curve
+            and phase == "APPROACH"
+            and prev_phase == "APPROACH"
+            and desired_shift > live_shift
+            and comp_active == 1
+            and comp_mod_live >= 75.0
+            and buf_live is not None
+            and float(buf_live) < cur_live_lwt_tgt - 2.0
+        ):
+            need_curve = False
 
         if (need_mode or need_sp or need_dhw or need_curve or need_h24_sched) and not dry_run:
             v_conn = ViessmannConnector()

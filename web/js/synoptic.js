@@ -960,6 +960,10 @@ function computeLastCyclePeak7209(samplesList) {
     foundActive = true;
     lastActiveMs = tMs;
     if (phase.includes("defrost") || phase === "unreachable") continue;
+    const isDhwS = (typeof window !== "undefined" && typeof window.isDhwChargingSampleJs === "function")
+      ? window.isDhwChargingSampleJs(s)
+      : Boolean(s.dhw_charging_active === true);
+    if (isDhwS) continue;
 
     const buf = s.buffer_temp_c != null ? Number(s.buffer_temp_c) : null;
     const ewt = s.pdc_return_temp_c != null ? Number(s.pdc_return_temp_c) : null;
@@ -1026,6 +1030,9 @@ function computeWo1cCutoffMargin(d, samplesList) {
   const modNum = d.compressor_modulation_percent != null ? Number(d.compressor_modulation_percent) : 0;
   const compActive = (d.compressor_active === 1) || (modNum > 0);
   const isDefrost = phaseLower.includes("defrost");
+  const isDhwNow = (typeof window !== "undefined" && typeof window.isDhwChargingSampleJs === "function")
+    ? window.isDhwChargingSampleJs(d)
+    : Boolean(d.dhw_charging_active === true);
   const isOffline = d.viessmann_ok === false || phaseLower === "unreachable";
 
   if (isOffline) {
@@ -1187,6 +1194,54 @@ function computeWo1cCutoffMargin(d, samplesList) {
           lbl: "Fase & Ritorno",
           val: `Mod ${modNum.toFixed(0)}% · Defrost`,
           sub: ewt != null ? `EWT ${ewt.toFixed(1)}°C · Vent. ODU ${d.primary_pump_rotation_percent ?? 0}%` : "Inversione 4-vie",
+        },
+      ],
+    };
+  }
+
+  // Case A2: Active DHW charging -> 3-way valve is on domestic hot water tank, 7209 buffer cutoff is suspended
+  if (compActive && isDhwNow) {
+    const dhwT = d.dhw_storage_temp_c != null ? Number(d.dhw_storage_temp_c) : null;
+    const dhwSp = d.dhw_setpoint_c != null ? Number(d.dhw_setpoint_c) : null;
+    const dhwSummary = (dhwT != null && dhwSp != null)
+      ? `Valvola 3-vie deviata su ACS (${dhwT.toFixed(1)}° → ${dhwSp.toFixed(0)}°C): controllo anti-stacco 7209 sul puffer sospeso fino al rientro su riscaldamento.`
+      : "Valvola 3-vie deviata sul bollitore ACS: controllo anti-stacco 7209 sul puffer sospeso.";
+    return {
+      mode: "dhw",
+      title: "🚿 Carica Bollitore ACS (7209 sospeso)",
+      badge: "CARICA ACS · 7209 SOSPESO",
+      tone: "idle",
+      level: "neutral",
+      pct: 0,
+      pctLabel: "ACS",
+      ghostPct: lastPeak ? lastPeak.maxPct : null,
+      ghostTone: lastPeak ? lastPeak.maxTone : "idle",
+      satBufPct: 0,
+      satEwtPct: 0,
+      marginBuf: null,
+      marginEwt: null,
+      marginOffC: null,
+      ceilLwt: null,
+      modNum,
+      lastPeak,
+      summary: dhwSummary,
+      headline: "Carica ACS attiva",
+      detail: dhwSummary,
+      chips: [
+        {
+          lbl: "Bollitore ACS",
+          val: (dhwT != null && dhwSp != null) ? `${dhwT.toFixed(1)}° / ${dhwSp.toFixed(0)}°C` : "--",
+          sub: d.dhw_onetime_charge_active === true ? "Antilegionella / Carica 1×" : "Priorità sanitaria attiva",
+        },
+        {
+          lbl: "Mandata / Ritorno ACS",
+          val: (lwt != null && ewt != null) ? `${lwt.toFixed(1)}° / ${ewt.toFixed(1)}°C` : "--",
+          sub: `Mod ${modNum.toFixed(0)}% · 3-vie su ACS`,
+        },
+        {
+          lbl: "Puffer 150L (in attesa)",
+          val: buf != null ? `${buf.toFixed(1)} °C` : "--",
+          sub: "7209 in pausa su ACS",
         },
       ],
     };
@@ -1500,20 +1555,25 @@ function buildWo1cTachometerSvg(info) {
 
 function svgPufferAntiStaccoPortrait(x, y, w, h, g) {
   const info = g || { mode: "standby", tone: "idle", pct: 0 };
-  const isStby = info.mode === "standby" || info.mode === "offline";
+  const isStby = info.mode === "standby" || info.mode === "offline" || info.mode === "dhw";
   const pal = wo1cTonePalette(info.mode === "standby" && info.lastPeak ? info.lastPeak.maxTone : info.tone);
-  const borderCol = isStby ? "#334155" : pal.main;
+  const borderCol = info.mode === "dhw" ? "#06b6d4" : (isStby ? "#334155" : pal.main);
   const centerTxt = info.mode === "offline"
     ? "OFFL"
-    : (info.mode === "standby"
-      ? (info.lastPeak ? `+${(info.lastPeak.marginOffC ?? 0).toFixed(1)}°` : "STBY")
-      : (info.pctLabel || `${info.pct || 0}%`));
+    : (info.mode === "dhw"
+      ? "ACS"
+      : (info.mode === "standby"
+        ? (info.lastPeak ? `+${(info.lastPeak.marginOffC ?? 0).toFixed(1)}°` : "STBY")
+        : (info.pctLabel || `${info.pct || 0}%`)));
   const subTxt = info.mode === "offline"
     ? "NO LINK"
-    : (info.mode === "standby" ? (info.lastPeak ? "ULT.MIN" : "RIPOSO") : (info.mode === "defrost" ? "BPHE" : (info.mode === "heating" ? "DA OFF" : "7203")));
+    : (info.mode === "dhw"
+      ? "3-VIE ACS"
+      : (info.mode === "standby" ? (info.lastPeak ? "ULT.MIN" : "RIPOSO") : (info.mode === "defrost" ? "BPHE" : (info.mode === "heating" ? "DA OFF" : "7203"))));
 
   let pillTxt = "STANDBY";
   if (info.mode === "offline") pillTxt = "OFFLINE";
+  else if (info.mode === "dhw") pillTxt = "CARICA ACS";
   else if (!isStby) {
     if (info.mode === "defrost") pillTxt = "DEFROST BPHE";
     else if (info.mode === "pause") pillTxt = "PAUSA 7203";
@@ -1532,6 +1592,8 @@ function svgPufferAntiStaccoPortrait(x, y, w, h, g) {
   let footLine = "Attivo in marcia (LWT +3.9K · BUF +2.2K · EWT −0.4K)";
   if (info.mode === "offline") {
     footLine = "Comunicazione assente: sensori non aggiornati";
+  } else if (info.mode === "dhw") {
+    footLine = "🚿 Carica ACS attiva: controllo anti-stacco 7209 sospeso";
   } else if (!isStby && info.mode === "heating") {
     const mOff = info.marginOffC != null ? `+${info.marginOffC.toFixed(1)}°C` : "--";
     const mBufStr = info.marginBuf != null ? `${info.marginBuf >= 0 ? "+" : ""}${info.marginBuf.toFixed(1)}K` : "--";
@@ -1588,19 +1650,23 @@ function svgPufferAntiStaccoPortrait(x, y, w, h, g) {
 
 function svgPufferAntiStaccoLandscape(x, y, w, h, g) {
   const info = g || { mode: "standby", tone: "idle", pct: 0 };
-  const isStby = info.mode === "standby" || info.mode === "offline";
+  const isStby = info.mode === "standby" || info.mode === "offline" || info.mode === "dhw";
   const pal = wo1cTonePalette(info.mode === "standby" && info.lastPeak ? info.lastPeak.maxTone : info.tone);
-  const borderCol = isStby ? "#334155" : pal.main;
+  const borderCol = info.mode === "dhw" ? "#06b6d4" : (isStby ? "#334155" : pal.main);
   const centerTxt = info.mode === "offline"
     ? "OFFL"
-    : (info.mode === "standby"
-      ? (info.lastPeak ? `+${(info.lastPeak.marginOffC ?? 0).toFixed(1)}°` : "STBY")
-      : (info.pctLabel || `${info.pct || 0}%`));
+    : (info.mode === "dhw"
+      ? "ACS"
+      : (info.mode === "standby"
+        ? (info.lastPeak ? `+${(info.lastPeak.marginOffC ?? 0).toFixed(1)}°` : "STBY")
+        : (info.pctLabel || `${info.pct || 0}%`)));
   const subTxt = info.mode === "offline"
     ? "NO LINK"
-    : (info.mode === "standby"
-      ? (info.lastPeak ? `ULT. ${info.lastPeak.shortTime}` : "STANDBY")
-      : (info.mode === "defrost" ? "BPHE LWT" : (info.mode === "pause" ? "PAUSA 7203" : "DA OFF")));
+    : (info.mode === "dhw"
+      ? "CARICA ACS"
+      : (info.mode === "standby"
+        ? (info.lastPeak ? `ULT. ${info.lastPeak.shortTime}` : "STANDBY")
+        : (info.mode === "defrost" ? "BPHE LWT" : (info.mode === "pause" ? "PAUSA 7203" : "DA OFF"))));
 
   const bPct = Math.max(4, Math.min(100, Number(info.satBufPct || 0)));
   const ePct = Math.max(4, Math.min(100, Number(info.satEwtPct || 0)));
@@ -1615,9 +1681,11 @@ function svgPufferAntiStaccoLandscape(x, y, w, h, g) {
   if (!isStby && info.marginEwt != null) mEwtStr = `${info.marginEwt >= 0 ? "+" : ""}${info.marginEwt.toFixed(1)}K`;
   else if (isStby && info.lastPeak && info.lastPeak.marginEwt != null) mEwtStr = `${info.lastPeak.marginEwt >= 0 ? "+" : ""}${info.lastPeak.marginEwt.toFixed(1)}K`;
 
-  const footerTxt = isStby
-    ? (info.lastPeak ? `Ult. picco ${info.lastPeak.timeStr}` : "Attivo a PdC accesa")
-    : (info.tone === "danger" ? "🔴 RISCHIO STACCO" : (info.tone === "warn" ? "🟡 IN AVVICINAMENTO" : "🟢 MARGINE SICURO"));
+  const footerTxt = info.mode === "dhw"
+    ? "🚿 CARICA ACS (7209 OFF)"
+    : (isStby
+      ? (info.lastPeak ? `Ult. picco ${info.lastPeak.timeStr}` : "Attivo a PdC accesa")
+      : (info.tone === "danger" ? "🔴 RISCHIO STACCO" : (info.tone === "warn" ? "🟡 IN AVVICINAMENTO" : "🟢 MARGINE SICURO")));
 
   return `
     <g transform="translate(${x}, ${y})">

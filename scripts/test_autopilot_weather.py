@@ -4819,12 +4819,16 @@ def test_79_v58_adaptive_night_temp_and_post_pause_trim_guard(cfg_file: Path, st
     r_frz2 = autopilot.compute_recommended_night_temp_c(18.0, 10.0, -2.0, upcoming_night_min_oat_c=-4.0, next_day_max_oat_c=-1.0)
     assert r_frz2["bypassed_freeze"] is True and r_frz2["delta_c"] == 0.0
 
-    # Sweep: delta never exceeds 1.5 C and never equals 0.5 C
+    # Sweep: cold-day/freeze bypass (night_min <= -4.0 or live_oat <= -4.0 or d_max < 2.5) gives delta=0.0;
+    # all active nights give delta in {1.0, 1.5} (never 0.5 C, never > 1.5 C)
     for bt in (12.0, 15.0, 15.5, 16.0, 18.0, 20.0, 21.5):
         for n_min in (-5.0, -2.0, 1.0, 3.0, 6.0):
             for d_max in (1.0, 3.0, 6.0, 10.0):
                 rr = autopilot.compute_recommended_night_temp_c(bt, 10.0, n_min + 1.0, n_min, d_max, 200.0)
-                assert rr["delta_c"] in (1.0, 1.5), f"Unexpected delta {rr} for {(bt, n_min, d_max)}"
+                if n_min <= -4.0 or (n_min + 1.0) <= -4.0 or d_max < 2.5:
+                    assert rr["bypassed_freeze"] is True and rr["delta_c"] == 0.0, f"Expected bypass for {(bt, n_min, d_max)}, got {rr}"
+                else:
+                    assert rr["bypassed_freeze"] is False and rr["delta_c"] in (1.0, 1.5), f"Unexpected delta {rr} for {(bt, n_min, d_max)}"
 
     # 2) eval_comfort_custom_night_schedule: auto vs manual & freeze bypass
     cfg_auto = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_target_temp_c=18.0, comfort_night_sched_enabled=True, comfort_night_sched_mode="auto", comfort_night_sched_temp_c=17.0, comfort_night_sched_start="22:30", comfort_night_sched_end="08:30")
@@ -5445,9 +5449,10 @@ def test_88_v69_commander_preserve_curve_dhw_trim_guard_and_single_glitch(cfg_fi
     assert "live_dhw_charging" in cmd_py, "cloud_commander.py missing live_dhw_charging guard"
     assert "ewt_margin" in cmd_py, "cloud_commander.py missing EWT 7209 guard"
 
+    import re as _re
     app_js = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
     assert "function resolveLiveDisplaySample(" in app_js
-    assert 'const APP_VERSION = "v69";' in app_js
+    m_app88 = _re.search(r'const APP_VERSION = "v(\d+)";', app_js)
     cmds_js = (BASE_DIR / "web" / "js" / "commands.js").read_text(encoding="utf-8")
     assert "window.resolveLiveDisplaySample" in cmds_js
     assert "_singleViessGlitch" in cmds_js
@@ -5464,7 +5469,8 @@ def test_88_v69_commander_preserve_curve_dhw_trim_guard_and_single_glitch(cfg_fi
     an_py = (BASE_DIR / "storage" / "analytics.py").read_text(encoding="utf-8")
     assert "datetime(2026, 12, 23, 14, 19, tzinfo=timezone.utc)" in an_py
     sw_js = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
-    assert "vitocal-remote-v69" in sw_js
+    m_sw88 = _re.search(r"CACHE_NAME = 'vitocal-remote-v(\d+)'", sw_js)
+    assert m_app88 and m_sw88 and m_app88.group(1) == m_sw88.group(1) and int(m_app88.group(1)) >= 69
 
     # 2) Behavioral: autopilot_update_comfort_targets changing only DHW preserves running Shift & curve timestamp
     from unittest.mock import patch
@@ -5530,7 +5536,7 @@ def test_88_v69_commander_preserve_curve_dhw_trim_guard_and_single_glitch(cfg_fi
          patch.object(cc, "log_sample", return_value={"timestamp_utc": "2026-12-23T13:10:00+00:00"}):
         res = cc.execute_command("autopilot_update_comfort_targets", {
             "comfort_target_temp_c": 18.0, "comfort_dhw_enabled": True, "comfort_dhw_temp_c": 45,
-        })
+        }, write_receipt_file=False)
     assert res["success"], f"Commander failed: {res}"
     assert fv.curve_calls == [], f"Expected curve to be preserved on DHW-only update, got {fv.curve_calls}"
     assert fv.dhw_calls == [45]
@@ -5600,6 +5606,172 @@ def test_88_v69_commander_preserve_curve_dhw_trim_guard_and_single_glitch(cfg_fi
     bo_flags = [False, False, True, False, False]
     oil_ev = detect_oil_recovery_events(win, bo_flags, set())
     assert len(oil_ev) == 0, f"Post-blackout spike must not be flagged as oil recovery: {oil_ev}"
+
+
+def test_89_v70_night_handover_anti_windup_trim_guard_and_dhw_7209(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    import scripts.autopilot as ap
+    from scripts.audit_strategy import detect_oil_recovery_events, eval_wo1c_7209_sample
+    tz = _rome_tz()
+
+    # 1) OVERHEAT_PAUSE -> NIGHT_SETBACK_PAUSE handover at 22:31 preserving GF OFF & pause start timestamp
+    t_2231_loc = datetime(2026, 12, 24, 22, 31, tzinfo=tz)
+    t_2231_u = t_2231_loc.astimezone(timezone.utc)
+    cfg_n = dict(
+        ap.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_target_temp_c=18.0,
+        comfort_dhw_enabled=True, comfort_dhw_temp_c=45,
+        comfort_night_sched_enabled=True, comfort_night_sched_mode="auto",
+        comfort_night_sched_start="22:30", comfort_night_sched_end="08:30",
+    )
+    solar_since = (t_2231_u - timedelta(minutes=95)).isoformat()
+    st_ho = dict(
+        ap.DEFAULT_STATE, state="COMFORT_ACTIVE", active_mode_profile="comfort_home",
+        comfort_started_utc="2026-12-20T08:00:00+00:00", comfort_phase="OVERHEAT_PAUSE",
+        comfort_trim_k=3, comfort_solar_pause_since_utc=solar_since, comfort_solar_gf_paused=True,
+        comfort_schedule_24h_applied=True, comfort_v43_trim_migrated=True, comfort_v55_slope_migrated=True,
+    )
+    s_ho = {
+        "timestamp_utc": t_2231_u.isoformat(), "indoor_temp_bticino_c": 18.2, "external_temp_c": 2.5,
+        "heating_curve_slope": 0.6, "heating_curve_shift": 3, "normal_setpoint_c": 18, "reduced_setpoint_c": 18,
+        "dhw_setpoint_c": 45, "dhw_storage_temp_c": 44.0, "pdc_supply_temp_c": 25.0, "pdc_return_temp_c": 25.0,
+        "buffer_temp_c": 25.4, "compressor_active": 0, "compressor_modulation_percent": 0, "compressor_phase": "off",
+        "active_mode": "dhw", "indoor_setpoint_bticino_c": 7.0, "grundfos_pump_active": 0,
+    }
+    wx_mild = [
+        {"time_local": (t_2231_loc + timedelta(hours=h)).strftime("%Y-%m-%dT%H:00"), "temp_raw_c": (1.5 if h < 10 else 6.0), "solar_wm2": (220 if 11 <= h <= 16 else 0)}
+        for h in range(24)
+    ]
+    res_ho = ap._run_comfort_home_tick(
+        cfg=cfg_n, st=dict(st_ho), sample=s_ho, t_in_f=18.2, oat=2.5, curve_slope=0.6, curve_shift=3,
+        slope_c_h=-0.10, gf_active=0, now_utc=t_2231_u, dry_run=True, recent_samples=[s_ho],
+        now_local=t_2231_loc, weather_hourly=wx_mild, oat_bias_c=0.0,
+    )
+    assert res_ho["comfort_phase"] == "NIGHT_SETBACK_PAUSE", f"Expected handover to NIGHT_SETBACK_PAUSE, got {res_ho['comfort_phase']}"
+    assert res_ho["comfort_night_pause_since_utc"] == solar_since, "Handover must inherit solar pause timestamp"
+    assert res_ho["comfort_solar_gf_paused"] is True, "Handover must preserve Grundfos OFF state"
+
+    # 2) Morning anti-windup (24/12 08:36: minute 70 post-pause, gap=1.3 C, Mod=88%, BUF=32.5 < Tgt 35.9)
+    t_0836_loc = datetime(2026, 12, 24, 8, 36, tzinfo=tz)
+    t_0836_u = t_0836_loc.astimezone(timezone.utc)
+    st_aw = dict(
+        ap.DEFAULT_STATE, state="COMFORT_ACTIVE", active_mode_profile="comfort_home",
+        comfort_started_utc="2026-12-20T08:00:00+00:00", comfort_phase="APPROACH",
+        comfort_trim_k=4, comfort_applied_shift_k=4,
+        comfort_last_night_pause_exit_utc=(t_0836_u - timedelta(minutes=70)).isoformat(),
+        comfort_last_curve_write_utc=(t_0836_u - timedelta(minutes=40)).isoformat(),
+        comfort_schedule_24h_applied=True, comfort_v43_trim_migrated=True, comfort_v55_slope_migrated=True,
+    )
+    s_aw = {
+        "timestamp_utc": t_0836_u.isoformat(), "indoor_temp_bticino_c": 16.7, "external_temp_c": 0.4,
+        "heating_curve_slope": 0.6, "heating_curve_shift": 4, "normal_setpoint_c": 18, "reduced_setpoint_c": 18,
+        "dhw_setpoint_c": 45, "dhw_storage_temp_c": 44.0, "pdc_supply_temp_c": 35.2, "pdc_return_temp_c": 32.0,
+        "buffer_temp_c": 32.5, "compressor_active": 1, "compressor_modulation_percent": 88.0, "compressor_phase": "heating",
+        "active_mode": "dhwAndHeating", "indoor_setpoint_bticino_c": 26.0, "grundfos_pump_active": 1,
+    }
+    res_aw = ap._run_comfort_home_tick(
+        cfg=cfg_n, st=dict(st_aw), sample=s_aw, t_in_f=16.7, oat=0.4, curve_slope=0.6, curve_shift=4,
+        slope_c_h=0.10, gf_active=1, now_utc=t_0836_u, dry_run=True, recent_samples=[s_aw],
+        now_local=t_0836_loc, weather_hourly=[], oat_bias_c=0.0,
+    )
+    assert res_aw["comfort_applied_shift_k"] == 4, f"Expected anti-windup to block Shift +4 -> +7 at 88%/BUF 32.5, got {res_aw['comfort_applied_shift_k']}"
+
+    # Even after 90m soft-start expires, gap=1.3 C caps upward slew to +1 K (never +3 K) when BUF is caught up
+    st_slew = dict(st_aw, comfort_last_night_pause_exit_utc=(t_0836_u - timedelta(minutes=110)).isoformat())
+    s_slew = dict(s_aw, compressor_modulation_percent=65.0, buffer_temp_c=35.0)
+    res_slew = ap._run_comfort_home_tick(
+        cfg=cfg_n, st=st_slew, sample=s_slew, t_in_f=16.7, oat=0.4, curve_slope=0.6, curve_shift=4,
+        slope_c_h=0.10, gf_active=1, now_utc=t_0836_u, dry_run=True, recent_samples=[s_slew],
+        now_local=t_0836_loc, weather_hourly=[], oat_bias_c=0.0,
+    )
+    assert res_slew["comfort_applied_shift_k"] <= 5, f"Upward slew in APPROACH (gap=1.3) must cap at +1 K, got {res_slew['comfort_applied_shift_k']}"
+
+    # 3) trim_k -= 1 blocked when compressor OFF (24/12 20:45 fireplace) & within 90m after day_preheat (25/12 16:35)
+    t_2045_loc = datetime(2026, 12, 24, 20, 45, tzinfo=tz)
+    t_2045_u = t_2045_loc.astimezone(timezone.utc)
+    recent_high_duty_now_off = [
+        {"timestamp_utc": (t_2045_u - timedelta(minutes=120 - 10 * i)).isoformat(), "compressor_active": 1 if i < 6 else 0, "compressor_phase": "heating" if i < 6 else "off", "indoor_temp_bticino_c": 18.3}
+        for i in range(10)
+    ]
+    st_fp = dict(
+        ap.DEFAULT_STATE, state="COMFORT_ACTIVE", active_mode_profile="comfort_home",
+        comfort_started_utc="2026-12-20T08:00:00+00:00", comfort_phase="MAINTAIN", comfort_trim_k=4,
+        comfort_schedule_24h_applied=True, comfort_v43_trim_migrated=True, comfort_v55_slope_migrated=True,
+    )
+    s_fp = dict(s_ho, timestamp_utc=t_2045_u.isoformat(), indoor_temp_bticino_c=18.4, active_mode="dhwAndHeating", compressor_active=0, compressor_phase="off")
+    res_fp = ap._run_comfort_home_tick(
+        cfg=cfg_n, st=dict(st_fp), sample=s_fp, t_in_f=18.4, oat=3.0, curve_slope=0.6, curve_shift=3,
+        slope_c_h=0.05, gf_active=1, now_utc=t_2045_u, dry_run=True, recent_samples=recent_high_duty_now_off,
+        now_local=t_2045_loc, weather_hourly=[], oat_bias_c=0.0,
+    )
+    assert res_fp["comfort_trim_k"] == 4, f"trim_k -= 1 must NOT fire with compressor OFF, got {res_fp['comfort_trim_k']}"
+
+    t_1635_loc = datetime(2026, 12, 25, 16, 35, tzinfo=tz)
+    t_1635_u = t_1635_loc.astimezone(timezone.utc)
+    st_dp = dict(st_fp, comfort_trim_k=3, comfort_last_day_preheat_utc=(t_1635_u - timedelta(minutes=10)).isoformat())
+    s_dp = dict(s_aw, timestamp_utc=t_1635_u.isoformat(), indoor_temp_bticino_c=18.4, external_temp_c=6.0, compressor_active=1, compressor_modulation_percent=30.0)
+    res_dp = ap._run_comfort_home_tick(
+        cfg=cfg_n, st=st_dp, sample=s_dp, t_in_f=18.4, oat=6.0, curve_slope=0.6, curve_shift=2,
+        slope_c_h=0.0, gf_active=1, now_utc=t_1635_u, dry_run=True, recent_samples=[s_dp] * 6,
+        now_local=t_1635_loc, weather_hourly=[], oat_bias_c=0.0,
+    )
+    assert res_dp["comfort_trim_k"] == 3, f"trim_k -= 1 must NOT fire within 90m after day_preheat, got {res_dp['comfort_trim_k']}"
+
+    # 4) Calibrated cold-day/freeze bypass: 28/12 active vs 30/12 (+1.9 C max) & 31/12 (-4.0 C min) bypassed
+    r_28 = ap.compute_recommended_night_temp_c(18.0, 10.0, 0.5, upcoming_night_min_oat_c=-1.1, next_day_max_oat_c=5.5, next_day_max_solar_wm2=275.0)
+    r_30 = ap.compute_recommended_night_temp_c(18.0, 10.0, 0.0, upcoming_night_min_oat_c=-1.5, next_day_max_oat_c=1.9, next_day_max_solar_wm2=76.0)
+    r_31 = ap.compute_recommended_night_temp_c(18.0, 10.0, -3.5, upcoming_night_min_oat_c=-4.0, next_day_max_oat_c=2.8, next_day_max_solar_wm2=180.0)
+    assert r_28["bypassed_freeze"] is False and r_28["delta_c"] in (1.0, 1.5), f"28/12 sunny day should keep NIGHT_OFF: {r_28}"
+    assert r_30["bypassed_freeze"] is True and r_30["delta_c"] == 0.0, f"30/12 cold wet day (<2.5 C max) must bypass NIGHT_OFF: {r_30}"
+    assert r_31["bypassed_freeze"] is True and r_31["delta_c"] == 0.0, f"31/12 hard frost (-4.0 C min) must bypass NIGHT_OFF: {r_31}"
+
+    # 5) Voluntary OFF Grundfos drain tail_done at 15 min
+    t_tail_u = datetime(2026, 12, 25, 22, 50, tzinfo=tz).astimezone(timezone.utc)
+    st_tail = dict(
+        ap.DEFAULT_STATE, state="COMFORT_ACTIVE", active_mode_profile="comfort_home",
+        comfort_started_utc="2026-12-20T08:00:00+00:00", comfort_phase="NIGHT_SETBACK_PAUSE",
+        comfort_trim_k=2, comfort_night_pause_since_utc=(t_tail_u - timedelta(minutes=16)).isoformat(),
+        comfort_solar_gf_paused=False, comfort_night_sched_latched=True,
+        comfort_schedule_24h_applied=True, comfort_v43_trim_migrated=True, comfort_v55_slope_migrated=True,
+    )
+    s_tail = dict(s_ho, timestamp_utc=t_tail_u.isoformat(), indoor_temp_bticino_c=18.0, external_temp_c=4.0, buffer_temp_c=28.0, grundfos_pump_active=1, indoor_setpoint_bticino_c=26.0)
+    res_tail = ap._run_comfort_home_tick(
+        cfg=cfg_n, st=st_tail, sample=s_tail, t_in_f=18.0, oat=4.0, curve_slope=0.6, curve_shift=2,
+        slope_c_h=-0.10, gf_active=1, now_utc=t_tail_u, dry_run=True, recent_samples=[s_tail],
+        now_local=t_tail_u.astimezone(tz), weather_hourly=wx_mild, oat_bias_c=0.0,
+    )
+    assert res_tail["comfort_solar_gf_paused"] is True, "Expected Grundfos tail_done stop after 15m in pause"
+
+    # 6) eval_wo1c_7209_sample excludes DHW charging; detect_oil_recovery_events catches 24/12 19:40 OIL_CUTOFF
+    t_dhw = datetime(2026, 12, 25, 14, 20, tzinfo=timezone.utc)
+    ev_dhw = eval_wo1c_7209_sample(
+        t_dhw,
+        {"active_program": "normal", "compressor_phase": "heating", "compressor_active": 1, "compressor_modulation_percent": 79.0,
+         "pdc_supply_temp_c": 46.8, "pdc_return_temp_c": 41.2, "buffer_temp_c": 31.1, "dhw_charging_active": True, "target_supply_temp_c": 29.0},
+        [],
+    )
+    assert ev_dhw["mode"] == "dhw" and ev_dhw["pct"] == 0, f"DHW must return mode='dhw' with 0% 7209 saturation, got {ev_dhw}"
+
+    t_oil = datetime(2026, 12, 24, 18, 35, tzinfo=timezone.utc)
+    win_oil = [
+        (t_oil, {"compressor_phase": "heating", "compressor_active": 1, "compressor_modulation_percent": 31.0, "pdc_supply_temp_c": 32.1, "buffer_temp_c": 30.8, "hot_gas_temp_c": 38.0, "hot_gas_pressure_bar": 19.5, "viessmann_ok": True}),
+        (t_oil + timedelta(minutes=5), {"compressor_phase": "pause", "compressor_active": 1, "compressor_modulation_percent": 74.0, "pdc_supply_temp_c": 36.2, "buffer_temp_c": 31.9, "hot_gas_temp_c": 55.0, "hot_gas_pressure_bar": 22.1, "viessmann_ok": True}),
+        (t_oil + timedelta(minutes=10), {"compressor_phase": "off", "compressor_active": 0, "compressor_modulation_percent": 0.0, "pdc_supply_temp_c": 31.0, "buffer_temp_c": 32.0, "hot_gas_temp_c": 42.0, "hot_gas_pressure_bar": 11.3, "viessmann_ok": True}),
+    ]
+    ev_oil = detect_oil_recovery_events(win_oil, [False, False, False], set())
+    assert len(ev_oil) == 1 and ev_oil[0][1] == "OIL_CUTOFF", f"Expected 24/12 19:40 OIL_CUTOFF event, got {ev_oil}"
+
+    # 7) PWA JS/SW v70 parity markers
+    syn_js = (BASE_DIR / "web" / "js" / "synoptic.js").read_text(encoding="utf-8")
+    ana_js = (BASE_DIR / "web" / "js" / "analytics.js").read_text(encoding="utf-8")
+    cmd_js = (BASE_DIR / "web" / "js" / "commands.js").read_text(encoding="utf-8")
+    app_js = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    sw_js = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
+    import re as _re89
+    assert 'mode: "dhw"' in syn_js and "CARICA ACS" in syn_js
+    assert '"OIL_CUTOFF"' in ana_js
+    assert "nextDayMax < 2.5" in cmd_js and "nMinEff <= -4.0" in cmd_js
+    m_app89 = _re89.search(r'const APP_VERSION = "v(\d+)";', app_js)
+    m_sw89 = _re89.search(r"CACHE_NAME = 'vitocal-remote-v(\d+)'", sw_js)
+    assert m_app89 and m_sw89 and m_app89.group(1) == m_sw89.group(1) and int(m_app89.group(1)) >= 70
 
 
 def main() -> int:
@@ -5695,6 +5867,7 @@ def main() -> int:
         ("86. Barra conferma contestuale inline nelle sezioni Casa (v66)", test_86_v66_contextual_inline_confirm_bar),
         ("87. Avatar espressivi umore & popup giudicanti Donatina (v67)", test_87_v67_mama_mood_avatars_and_confirm_judging),
         ("88. v69: preserve curve ACS/Notte, guard trim/DHW, oil abort & single glitch", test_88_v69_commander_preserve_curve_dhw_trim_guard_and_single_glitch),
+        ("89. v70: night handover, anti-windup, trim guards, cold-day bypass, DHW 7209 & OIL_CUTOFF", test_89_v70_night_handover_anti_windup_trim_guard_and_dhw_7209),
     ]
     for title, fn in cases:
         _run_case(title, fn)

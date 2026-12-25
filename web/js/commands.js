@@ -3074,7 +3074,7 @@ const MAMA_MOOD_TIERS = [
     tier: 0,
     key: "saint",
     cls: "is-mood-saint",
-    img: "icons/mood/mood-01-saint.webp?v=69",
+    img: "icons/mood/mood-01-saint.webp?v=70",
     badge: "😇",
     anim: "pop",
     quotes: [
@@ -3092,7 +3092,7 @@ const MAMA_MOOD_TIERS = [
     tier: 1,
     key: "ecstatic",
     cls: "is-mood-ecstatic",
-    img: "icons/mood/mood-02-ecstatic.webp?v=69",
+    img: "icons/mood/mood-02-ecstatic.webp?v=70",
     badge: "🤩",
     anim: "pop",
     quotes: [
@@ -3110,7 +3110,7 @@ const MAMA_MOOD_TIERS = [
     tier: 2,
     key: "proud",
     cls: "is-mood-proud",
-    img: "icons/mood/mood-03-proud.webp?v=69",
+    img: "icons/mood/mood-03-proud.webp?v=70",
     badge: "😉",
     anim: "pop",
     quotes: [
@@ -3128,7 +3128,7 @@ const MAMA_MOOD_TIERS = [
     tier: 3,
     key: "happy",
     cls: "is-mood-happy",
-    img: "icons/mood/mood-04-happy.webp?v=69",
+    img: "icons/mood/mood-04-happy.webp?v=70",
     badge: "😊",
     anim: "pop",
     quotes: [
@@ -3146,7 +3146,7 @@ const MAMA_MOOD_TIERS = [
     tier: 4,
     key: "sideeye",
     cls: "is-mood-sideeye",
-    img: "icons/mood/mood-05-sideeye.webp?v=69",
+    img: "icons/mood/mood-05-sideeye.webp?v=70",
     badge: "😏",
     anim: "warn",
     quotes: [
@@ -3166,7 +3166,7 @@ const MAMA_MOOD_TIERS = [
     tier: 5,
     key: "skeptic",
     cls: "is-mood-skeptic",
-    img: "icons/mood/mood-06-skeptic.webp?v=69",
+    img: "icons/mood/mood-06-skeptic.webp?v=70",
     badge: "🤨",
     anim: "warn",
     quotes: [
@@ -3186,7 +3186,7 @@ const MAMA_MOOD_TIERS = [
     tier: 6,
     key: "annoyed",
     cls: "is-mood-annoyed",
-    img: "icons/mood/mood-07-annoyed.webp?v=69",
+    img: "icons/mood/mood-07-annoyed.webp?v=70",
     badge: "😒",
     anim: "warn",
     quotes: [
@@ -3206,7 +3206,7 @@ const MAMA_MOOD_TIERS = [
     tier: 7,
     key: "angry",
     cls: "is-mood-angry",
-    img: "icons/mood/mood-08-angry.webp?v=69",
+    img: "icons/mood/mood-08-angry.webp?v=70",
     badge: "😠",
     anim: "rage",
     quotes: [
@@ -3226,7 +3226,7 @@ const MAMA_MOOD_TIERS = [
     tier: 8,
     key: "furious",
     cls: "is-mood-furious",
-    img: "icons/mood/mood-09-furious.webp?v=69",
+    img: "icons/mood/mood-09-furious.webp?v=70",
     badge: "🤬",
     anim: "rage",
     quotes: [
@@ -3246,7 +3246,7 @@ const MAMA_MOOD_TIERS = [
     tier: 9,
     key: "inferno",
     cls: "is-mood-inferno",
-    img: "icons/mood/mood-10-inferno.webp?v=69",
+    img: "icons/mood/mood-10-inferno.webp?v=70",
     badge: "🔥",
     anim: "rage",
     quotes: [
@@ -4370,21 +4370,22 @@ function computeRecommendedNightTempClient(baseTargetC, startHhmm, endHhmm, oatC
   const oatAvgNight = nMinEff + 1.0;
   const estDrop = (0.191 / 24.0) * Math.max(2.0, baseR - oatAvgNight) * wH;
 
-  if (nMinEff <= -7.0 || Number(oatC != null ? oatC : 2.0) <= -6.0 || (nextDayMax != null && nextDayMax < 0.0)) {
+  if (nMinEff <= -4.0 || Number(oatC != null ? oatC : 2.0) <= -4.0 || (nextDayMax != null && nextDayMax < 2.5)) {
     const coldRef = Math.min(nMinEff, Number(oatC != null ? oatC : 2.0));
+    const maxPart = nextDayMax != null ? `, max dom. ${nextDayMax >= 0 ? "+" : ""}${nextDayMax.toFixed(1)}°C` : "";
     return {
       targetC: baseR,
       deltaC: 0.0,
       estDropC: Math.round(estDrop * 100) / 100,
       bypassedFreeze: true,
-      reason: `❄️ Gelo intenso (min ${coldRef.toFixed(1)}°C): pausa notturna sospesa per proteggere il massetto.`,
+      reason: `❄️ Gelo o giornata rigida (min ${coldRef.toFixed(1)}°C${maxPart}): pausa notturna sospesa per evitare defrost e proteggere massetto/tubi.`,
     };
   }
 
   const dayMildOrSunny = (nextDayMax != null && nextDayMax >= 4.0) || (nextDaySolar != null && nextDaySolar >= 150.0);
-  const severeCold = nMinEff <= -4.5 || (nextDayMax != null && nextDayMax < 1.5);
+  const coldCaution = nMinEff <= -2.0 || (nextDayMax != null && nextDayMax < 4.0);
   let delta = 1.0;
-  if (!(baseR <= 15.5 || severeCold) && dayMildOrSunny && estDrop >= 1.15) {
+  if (!(baseR <= 15.5 || coldCaution) && dayMildOrSunny && estDrop >= 1.15) {
     delta = 1.5;
   }
   const recT = Math.max(10.0, Math.round((baseR - delta) * 2) / 2);

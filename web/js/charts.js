@@ -2015,6 +2015,14 @@ function updateChartOffMarginStrip(entry) {
     if (fillEl) fillEl.style.width = "0%";
     return;
   }
+  if (info.mode === "dhw") {
+    setStripState("state-neutral");
+    if (titleEl) titleEl.textContent = `${prefix} · 🚿 Carica ACS`;
+    if (valueEl) valueEl.textContent = "ACS";
+    if (detailEl) detailEl.textContent = info.detail || info.summary || "Carica bollitore ACS in corso (controllo 7209 sospeso)";
+    if (fillEl) fillEl.style.width = "0%";
+    return;
+  }
   if (info.mode === "pause") {
     setStripState("state-neutral");
     const pctP = Math.max(0, Math.min(100, Math.round(Number(info.pct) || 0)));

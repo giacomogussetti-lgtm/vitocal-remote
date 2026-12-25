@@ -1,18 +1,29 @@
-# PROJECT STATUS — VITOCAL REMOTE (`v69`)
+# PROJECT STATUS — VITOCAL REMOTE (`v70`)
 
-> **Ultimo aggiornamento:** `23/12/2026` | **Versione PWA/SW:** `vitocal-remote-v69` | **Test Suite:** `88/88 PASS` + `check_web_js.py 100%`
+> **Ultimo aggiornamento:** `25/12/2026` | **Versione PWA/SW:** `vitocal-remote-v70` | **Test Suite:** `89/89 PASS` + `check_web_js.py 100%`
 > **Storico dettagliato `v1–v53`:** archiviato in `docs/PROJECT_STATUS_ARCHIVE_v1_v53.md` per ridurre il consumo di token.
 
 ---
 
 ## Stato Corrente del Sistema
-- **Modalità attiva:** `comfort_home` (`enabled=True`, `T_target=18.0 °C`, `ACS=ON 45°C`, `Notte Auto 22:30–08:30`, `d6_err=0`, `cron=5m`, quota Viessmann `~45%`).
-- **Impianto hardware verificato (`04–23/12`):** `AWBT-M-E-AC 111.A12`, Puffer **150 L**, Grundfos `ALPHA1 L 25-60 130` su **Curva III** dal **`23/12 15:19 CET`** (`~45 W`, `+23%` portata vs `17.8 L/min` su Radiante), Gewiss `6.5 kW`, `L1` attiva solo `22:20–05:50` (Silent Mode), `Cod.1`: `7204=430, 7209=20, 6040=0, 6008=70, 600D=4, 7902=0`.
+- **Modalità attiva:** `comfort_home` (`enabled=True`, `T_target=18.0 °C`, `ACS=ON 45°C`, `Notte Auto 22:30–08:30`, `d6_err=0`, `cron=5m`, quota Viessmann `~44%`).
+- **Impianto hardware verificato (`04–25/12`):** `AWBT-M-E-AC 111.A12`, Puffer **150 L**, Grundfos `ALPHA1 L 25-60 130` su **Curva III** dal **`23/12 15:19 CET`** (`~45 W`, `+23%` portata), Gewiss `6.5 kW`, `L1` attiva solo `22:20–05:50` (verificata reale `24/12 03:01→04:01 CET` su Antilegionella `53.6→59.9 °C` a `~2.84 kW` netti), `Cod.1`: `7204=430, 7209=20, 6040=0, 6008=70, 600D=4, 7902=0`. Casa **100% elettrica** (camino aperto occasionale). Dal **`25/12 ~16:20 CET`** coibentati **`~6 m` di tubi multistrato `32–33 mm`** sul puffer (sonde vicine); i montanti verticali verso il 2° piano in intercapedine nei 2 piani vuoti sono **tubi acciaio nudi (~`1"` `DN25`)**.
 - **Tariffa bolletta configurata:** Hera Ti Tutela Casa EE 24 - V16 (6 kW non res.) → **`0.27973 €/kWh`** variabile + **`37.17 €/mese`** (`1.22 €/g`) fissi IVA/accise incluse.
 
 ---
 
-## Rilascio Corrente: `v69` (`23/12/2026`)
+## Rilascio Corrente: `v70` (`25/12/2026`)
+- **Audit 52h (`23–25/12`) + Contro-Audit Neon Extra High & Fix Strategia Notturna / Anti-Windup / Diagnostica ACS-Olio**:
+  1. **Handover `OVERHEAT_PAUSE → NIGHT_SETBACK_PAUSE` (`scripts/autopilot.py`)**: quando la fascia notturna si apre (`22:30`) mentre la casa è già in pausa solare/camino, passa direttamente in `NIGHT_SETBACK_PAUSE` preservando `Grundfos=OFF`, il timestamp di inizio pausa e il tracking `comfort_last_night_pause_exit_utc` (evita il bug `24/12 22:31` con uscita anticipata e perdita del Soft-Start mattutino).
+  2. **Anti-Windup Mattutino (`scripts/autopilot.py`)**: risolto lo scatto `Shift +4 → +7` (`24/12 08:36`) con 3 protezioni: `post_night_pause_soft` esteso **`60 → 90 min`**, slew salita `+1 K/tick` su tutta `APPROACH` (`gap ≤ 1.8 °C`), e blocco salite `Shift` in `APPROACH` quando `Mod ≥ 75%` e `BUF < Tgt_corrente - 2.0 K`.
+  3. **Guardie `trim_k -= 1` (`scripts/autopilot.py`)**: ora richiede compressore **live ON** (`comp_active == 1`, no ACS) e resta bloccato per **`90 min`** dopo la fine di `day_preheat` (`comfort_last_day_preheat_utc`), eliminando le contaminazioni `24/12 20:45` (camino/off) e `25/12 16:35` (fine pre-carica).
+  4. **Taratura Bypass Freddo Notte Adattiva (`scripts/autopilot.py` + `web/js/commands.js`)**: mantiene `NIGHT_OFF` fino a `OAT_min > -4.0 °C` quando il giorno si scalda (`next_day_max ≥ +2.5 °C`, sfruttando il risparmio termico `~10–14%` da dispersione verso i 2 piani freddi sotto + montanti `1"`), e passa automaticamente a H24 continuo dolce su gelo (`≤ -4.0 °C`) o giornate rigide/umide (`next_day_max < +2.5 °C`, es. `30–31/12`); a notte già agganciata sblocca solo su vero gelo (`≤ -4 °C` / `max < 0 °C`).
+  5. **Coda Grundfos in Pausa Volontaria `20 → 15 min` (`scripts/autopilot.py`)**: riduce le perdite sui montanti nudi in acciaio `1"` durante lo stop.
+  6. **Diagnostica `7209` su ACS, `OIL_CUTOFF` & Warning `L1` (`scripts/audit_strategy.py`, `web/js/{synoptic,analytics,charts}.js`)**: esclusa la carica ACS da `eval_wo1c_7209_sample`, `computeLastCyclePeak7209` e `computeWo1cCutoffMargin` (`🚿 CARICA ACS`, azzerando i falsi `🔴 100%` come `25/12 15:20`); rilevato `OIL_CUTOFF` (`24/12 19:40` `phase=pause, mod=74%`) su Python e JS; corretto il falso allarme `L1` staccata in `audit_strategy.py` quando la resistenza scalda il bollitore ACS (`+6.3 K`). Bump PWA/SW **`vitocal-remote-v70`**.
+
+---
+
+## Rilascio Precedente: `v69` (`23/12/2026`)
 - **Fix target/Shift Comfort, guardia `day_preheat`/ACS, falso `Recupero Olio`, micro-glitch ViCare UI & Grundfos Curva III**:
   1. **`scripts/cloud_commander.py` (`autopilot_update_comfort_targets`)**: quando si aggiornano solo ACS o Notte (senza cambiare `comfort_target_temp_c` né `comfort_ramp_mode`), preserva `Shift`/`SP`/`comfort_last_curve_write_utc` e `day_preheat`, evitando i tagli spuri visti alle `12:50` (`+3 → +1`) e `14:05` (`+3 → +2`). Negli altri casi passa `prev_phase`/`current_shift` e applica guardia `EWT 7209`.
   2. **`scripts/autopilot.py`**: `trim_k += 1` usa `min(base_target_eval, eff_target_t)` (niente drift da `day_preheat +0.3 °C`) ed è bloccato durante ACS attiva o entro `90 min` da uno `Shift` in discesa; rinviate le scritture `Shift` durante carica ACS (`is_dhw_now`).
@@ -50,6 +61,7 @@
 
 ## Prossimi Passi Aperti
 - [x] **In loco (`P3`)**: misurata somma flussometri collettore = **`17.8 L/min`** (`1.07 m³/h`) in modalità Radiante (`H=3.1 m`). **Spostata Grundfos su Curva III il `23/12/2026 15:19 CET`** (`~45 W`, `+26%` modulazione a parità di `Shift +3` e `OAT 3.8–3.9 °C`; `trim_k` in osservazione 24–48 h).
+- [x] **Coibentazione 6 m tubi puffer (`25/12 ~16:20 CET`)**: registrato epoch per monitorare il decadimento notturno `BUF`/`LWT`/`EWT` e l'impatto della colonna fredda dei montanti nudi da `1"` alla prima riaccensione mattutina.
 - [ ] **In loco (`P4`)**: riallineare orologio WO1C.
 - [ ] **Remoto (`P5`)**: validare comportamento al primo vero gelo `OAT ≤ -5 °C` e nuova soglia `10–12 °C`.
 - [x] **Auto-pulizia Git Pack**: aggiunto `.github/workflows/git_maintenance.yml` (controllo settimanale automatico soglia `550 MB` con `--force-with-lease`).

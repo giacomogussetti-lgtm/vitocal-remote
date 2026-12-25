@@ -141,7 +141,9 @@ function detectOilRecoveryEventsJs(items, blackoutFlags, defFlags) {
     if (defFlags && defFlags[i]) continue;
     const s = items[i];
     if (!s || s.viessmann_ok === false || isDhwChargingSampleJs(s)) continue;
-    if (String(s.compressor_phase || "").toLowerCase() !== "heating") continue;
+    const phaseCur = String(s.compressor_phase || "").toLowerCase();
+    const modCur = Number(s.compressor_modulation_percent) || 0;
+    if (phaseCur !== "heating" && !(phaseCur === "pause" && (s.compressor_active === 1 || modCur >= 62))) continue;
     const curTs = tsList[i];
 
     // No defrost or off/preparing in previous 16 min
@@ -220,7 +222,7 @@ function detectOilRecoveryEventsJs(items, blackoutFlags, defFlags) {
     if (isModJump && dropsSoon) {
       if (lwt != null && plwt != null && (lwt - plwt) >= 0.8 && buf != null && pbuf != null && (buf - pbuf) >= -0.2) {
         if ((thg != null && pthg != null && (thg - pthg) >= 4.0) || (phg != null && pphg != null && (phg - pphg) >= 0.7)) {
-          kind = "OIL_PEAK";
+          kind = (phaseCur === "pause") ? "OIL_CUTOFF" : "OIL_PEAK";
         }
       }
     }
