@@ -5198,7 +5198,7 @@ def test_82_v61_android_no_zoom_and_unclipped_header_version(cfg_file: Path, st_
 
     # 1) Android anti-pinch-zoom & anti-double-tap-zoom (Chart.js touch-action: none preserved)
     assert "maximum-scale=1.0, user-scalable=no" in html_src
-    assert "touch-action: manipulation;" in css_src
+    assert "touch-action: pan-x pan-y;" in css_src
     assert "touch-action: none;" in css_src
 
     # 2) Direct flex child .brand-title shrinks with ellipsis so #appVersionBadge is never clipped
@@ -5774,6 +5774,60 @@ def test_89_v70_night_handover_anti_windup_trim_guard_and_dhw_7209(cfg_file: Pat
     assert m_app89 and m_sw89 and m_app89.group(1) == m_sw89.group(1) and int(m_app89.group(1)) >= 70
 
 
+def test_90_v71_fast_gzip_sync_resume_antizoom_and_samsung_dark_svg(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    import re as _re90
+    html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
+    css_src = (BASE_DIR / "web" / "css" / "styles.css").read_text(encoding="utf-8")
+    app_js = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    cmd_js = (BASE_DIR / "web" / "js" / "commands.js").read_text(encoding="utf-8")
+    syn_js = (BASE_DIR / "web" / "js" / "synoptic.js").read_text(encoding="utf-8")
+    charts_js = (BASE_DIR / "web" / "js" / "charts.js").read_text(encoding="utf-8")
+    sw_js = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
+
+    # 1) Fast gzipped sync via SHA + raw.githubusercontent.com, timeout, resume sync & spinner
+    for tok in (
+        "commits/main",
+        "application/vnd.github.sha",
+        "raw.githubusercontent.com",
+        "fetchWithTimeout",
+        "lastTelemetrySha",
+        "visibilitychange",
+        "triggerResumeSync",
+        "is-syncing",
+        "dirtyTabs",
+    ):
+        assert tok in app_js, f"Missing {tok} in web/js/app.js"
+    assert "Promise.all([" in cmd_js, "refreshAutopilotStatus must parallelize JSON fetches"
+    assert "refSha = null" in cmd_js, "fetchDataJson must accept optional refSha"
+    assert "url.origin !== self.location.origin" in sw_js, "SW must skip cross-origin GitHub requests"
+    assert ".btn-header.is-syncing" in css_src
+
+    # 2) Strict anti-pinch-zoom outside Chart.js canvas
+    assert "minimum-scale=1.0, maximum-scale=1.0, user-scalable=no" in html_src
+    assert "touch-action: pan-x pan-y;" in css_src
+    assert "touch-action: none;" in css_src
+    assert "initAntiPinchZoom" in app_js
+    assert "#telemetryChartCanvas" in app_js.split("function initAntiPinchZoom()", 1)[1][:600]
+
+    # 3) Samsung Auto Dark Mode SVG opt-out & dark gradient fills
+    assert '<meta name="color-scheme" content="dark">' in html_src
+    assert "color-scheme: dark only;" in css_src
+    assert "forced-color-adjust: none;" in css_src
+    assert 'id="synBgDark"' in syn_js and 'url(#synBgDark)' in syn_js
+    assert 'url(#synBgCard)' in syn_js and 'url(#synBgDeep)' in syn_js
+
+    # 4) Chart _wo1c_off_ceiling_c fast path
+    assert "skipLastPeak: true" in charts_js and "skipTrend: true" in charts_js
+    assert "function computeWo1cCutoffMargin(d, samplesList, options = {})" in syn_js
+
+    # 5) Version sync >= v71 across app.js, sw.js, index.html, commands.js
+    m_app90 = _re90.search(r'const APP_VERSION = "v(\d+)";', app_js)
+    m_sw90 = _re90.search(r"CACHE_NAME = 'vitocal-remote-v(\d+)'", sw_js)
+    assert m_app90 and m_sw90 and m_app90.group(1) == m_sw90.group(1) and int(m_app90.group(1)) >= 71
+    v_str = m_app90.group(1)
+    assert f"js/app.js?v={v_str}" in html_src and f"mood-04-happy.webp?v={v_str}" in cmd_js
+
+
 def main() -> int:
     print("=" * 72)
     print("  VITOCAL REMOTE - TEST SUITE METEO & CASI LIMITE AUTOPILOTA")
@@ -5868,6 +5922,7 @@ def main() -> int:
         ("87. Avatar espressivi umore & popup giudicanti Donatina (v67)", test_87_v67_mama_mood_avatars_and_confirm_judging),
         ("88. v69: preserve curve ACS/Notte, guard trim/DHW, oil abort & single glitch", test_88_v69_commander_preserve_curve_dhw_trim_guard_and_single_glitch),
         ("89. v70: night handover, anti-windup, trim guards, cold-day bypass, DHW 7209 & OIL_CUTOFF", test_89_v70_night_handover_anti_windup_trim_guard_and_dhw_7209),
+        ("90. v71: fast gzip SHA sync, resume auto-sync, anti-pinch-zoom & Samsung dark SVG", test_90_v71_fast_gzip_sync_resume_antizoom_and_samsung_dark_svg),
     ]
     for title, fn in cases:
         _run_case(title, fn)

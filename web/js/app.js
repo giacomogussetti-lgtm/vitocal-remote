@@ -3,7 +3,7 @@
  * Manages GitHub Sync, Direct API requests, PWA lifecycle, and UI navigation.
  */
 
-const APP_VERSION = "v70";
+const APP_VERSION = "v71";
 window.APP_VERSION = APP_VERSION;
 
 const BOOT_TIPS = [
@@ -35,14 +35,105 @@ const state = {
   isSyncing: false,
   autoPollTimer: null,
   lastSyncTime: null,
+  lastTelemetrySha: null,
+  activeSyncController: null,
+  syncStartedAt: 0,
+  notifyOnSyncDone: false,
+  lastResumeSyncAt: 0,
+  dirtyTabs: { charts: false, analytics: false, synoptic: false, sonde: false },
   backendConnected: false,
   analyticsHours: "today",
 };
 
+function isTabActive(tabId) {
+  const el = document.getElementById(tabId);
+  return Boolean(el && el.classList.contains("active"));
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = 15000, parentSignal = null) {
+  const controller = new AbortController();
+  let timedOut = false;
+  const onParentAbort = () => controller.abort();
+  if (parentSignal) {
+    if (parentSignal.aborted) {
+      controller.abort();
+    } else {
+      parentSignal.addEventListener("abort", onParentAbort, { once: true });
+    }
+  }
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (err) {
+    if (timedOut) {
+      const timeoutErr = new Error(`Timeout dopo ${Math.round(timeoutMs / 1000)}s`);
+      timeoutErr.name = "AbortError";
+      throw timeoutErr;
+    }
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    if (parentSignal) {
+      parentSignal.removeEventListener("abort", onParentAbort);
+    }
+  }
+}
+window.fetchWithTimeout = fetchWithTimeout;
+
+function initAntiPinchZoom() {
+  const isInsideChartCanvas = (target) => Boolean(target && target.closest && target.closest("#telemetryChartCanvas"));
+  document.addEventListener("touchstart", (e) => {
+    if (e.touches && e.touches.length > 1 && !isInsideChartCanvas(e.target)) {
+      e.preventDefault();
+    }
+  }, { passive: false });
+  document.addEventListener("touchmove", (e) => {
+    if (e.touches && e.touches.length > 1 && !isInsideChartCanvas(e.target)) {
+      e.preventDefault();
+    }
+  }, { passive: false });
+  document.addEventListener("gesturestart", (e) => {
+    if (!isInsideChartCanvas(e.target)) e.preventDefault();
+  }, { passive: false });
+  document.addEventListener("gesturechange", (e) => {
+    if (!isInsideChartCanvas(e.target)) e.preventDefault();
+  }, { passive: false });
+}
+
+function initResumeAutoSync() {
+  const triggerResumeSync = () => {
+    const now = Date.now();
+    if (now - state.lastResumeSyncAt < 5000) return;
+    state.lastResumeSyncAt = now;
+    const isStale = !state.lastSyncTime || (now - state.lastSyncTime.getTime()) >= 15000 || state.samples.length === 0;
+    if (isStale) {
+      syncWithGitHub(false);
+    }
+    startAutoPoll();
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") {
+      checkPwaSwUpdate();
+      triggerResumeSync();
+    }
+  });
+  window.addEventListener("pageshow", (e) => {
+    if (e && e.persisted) triggerResumeSync();
+  });
+  window.addEventListener("online", () => {
+    syncWithGitHub(false);
+  });
+}
+
 // DOM Initialization
 document.addEventListener("DOMContentLoaded", () => {
   initBootSplash();
+  initAntiPinchZoom();
   initPWA();
+  initResumeAutoSync();
   initAppVersionUI();
   initNavigation();
   initSettingsForm();
@@ -68,8 +159,7 @@ document.addEventListener("DOMContentLoaded", () => {
   checkBackendConnection().then(() => {
     if (typeof updateCommandsTransportUI === "function") updateCommandsTransportUI();
     if (typeof refreshHomeSetupBanners === "function") refreshHomeSetupBanners();
-    if (typeof refreshAutopilotStatus === "function") refreshAutopilotStatus();
-    syncWithGitHub();
+    syncWithGitHub(false);
   });
 
   // Start Auto-Polling
@@ -135,9 +225,6 @@ function initPWA() {
         try { reg.update(); } catch (e) {}
       })
       .catch(err => console.warn("Registrazione Service Worker fallita:", err));
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") checkPwaSwUpdate();
-    });
   }
 }
 
@@ -209,11 +296,15 @@ function initNavigation() {
         }
         if (tabId === "tab-charts") {
           setTimeout(() => {
-            updateChartData(state.samples);
+            if (state.dirtyTabs.charts || typeof telemetryChart === "undefined" || !telemetryChart) {
+              updateChartData(state.samples);
+              state.dirtyTabs.charts = false;
+            }
             if (typeof telemetryChart !== "undefined" && telemetryChart) telemetryChart.resize();
           }, 50);
         } else if (tabId === "tab-analytics") {
           updateAnalyticsUI(state.analyticsHours);
+          state.dirtyTabs.analytics = false;
           setTimeout(() => {
             if (typeof resizeFamilySimpleChart === "function") resizeFamilySimpleChart();
           }, 60);
@@ -223,7 +314,19 @@ function initNavigation() {
           if (typeof refreshAutopilotStatus === "function") refreshAutopilotStatus();
           if (typeof renderApiQuotaMonitor === "function") renderApiQuotaMonitor();
         } else if (tabId === "tab-synoptic" && state.latestSample) {
-          renderSynoptic(state.latestSample);
+          const apSt = (typeof cmdState !== "undefined" && cmdState.lastAutopilotState) ? cmdState.lastAutopilotState : null;
+          const displaySample = resolveLiveDisplaySample(state.samples, apSt).sample || state.latestSample;
+          renderSynoptic(displaySample);
+          updateSynopticQuickCards(displaySample);
+          state.dirtyTabs.synoptic = false;
+        } else if (tabId === "tab-sonde" && state.latestSample) {
+          const sondeContainer = document.getElementById("sondeCardsContainer");
+          if (state.dirtyTabs.sonde || !sondeContainer || !sondeContainer.children.length) {
+            const apSt = (typeof cmdState !== "undefined" && cmdState.lastAutopilotState) ? cmdState.lastAutopilotState : null;
+            const displaySample = resolveLiveDisplaySample(state.samples, apSt).sample || state.latestSample;
+            renderDetailedSondeList(displaySample);
+            state.dirtyTabs.sonde = false;
+          }
         } else if (tabId === "tab-home") {
           if (typeof renderHomeTab === "function") renderHomeTab();
         }
@@ -682,8 +785,18 @@ function initSettingsModal() {
 async function checkBackendConnection() {
   const badge = document.getElementById("backendStatusBadge");
   const btnDirect = document.getElementById("btnDirectApi");
+  const host = (typeof window !== "undefined" && window.location) ? window.location.hostname : "";
+  const proto = (typeof window !== "undefined" && window.location) ? window.location.protocol : "";
+  if (host.endsWith("github.io") || proto === "capacitor:" || proto === "file:") {
+    state.backendConnected = false;
+    if (badge) {
+      badge.textContent = "Offline (Modalità Cloud GitHub)";
+      badge.style.color = "#38bdf8";
+    }
+    return false;
+  }
   try {
-    const res = await fetch("./api/status", { method: "GET", cache: "no-cache" });
+    const res = await fetchWithTimeout("./api/status", { method: "GET", cache: "no-cache" }, 2500);
     if (res.ok) {
       state.backendConnected = true;
       if (badge) {
@@ -703,85 +816,171 @@ async function checkBackendConnection() {
   return false;
 }
 
+async function resolveLatestHeadSha(signal, allowUnauth = false) {
+  if (!state.githubToken && !allowUnauth) return null;
+  try {
+    const url = `https://api.github.com/repos/${state.repo}/commits/main?t=${Date.now()}`;
+    const headers = { "Accept": "application/vnd.github.sha" };
+    if (state.githubToken) {
+      headers["Authorization"] = `Bearer ${state.githubToken}`;
+      if (typeof trackClientGithubCall === "function") trackClientGithubCall(1);
+    }
+    const res = await fetchWithTimeout(url, { headers, cache: "no-store" }, 10000, signal);
+    if (!res.ok) return null;
+    const sha = (await res.text()).trim();
+    return /^[0-9a-f]{40}$/i.test(sha) ? sha : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function formatShortTimeHHMM(sampleOrDate) {
+  let d = null;
+  if (sampleOrDate instanceof Date) {
+    d = sampleOrDate;
+  } else if (sampleOrDate && sampleOrDate.timestamp_utc) {
+    d = new Date(sampleOrDate.timestamp_utc);
+  }
+  if (!d || isNaN(d.getTime())) return "--:--";
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
 // -------------------------------------------------------------
 // GITHUB TELEMETRY SYNC
 // -------------------------------------------------------------
 async function syncWithGitHub(showNotification = false) {
-  if (state.isSyncing) return;
-  if (showNotification) checkPwaSwUpdate();
+  if (state.isSyncing) {
+    const elapsedMs = Date.now() - state.syncStartedAt;
+    if (showNotification) {
+      if (elapsedMs < 3000) {
+        state.notifyOnSyncDone = true;
+        showToast("🔄 Sincronizzazione in corso...");
+        return;
+      }
+      if (state.activeSyncController) {
+        state.activeSyncController.abort();
+      }
+    } else if (elapsedMs > 30000 && state.activeSyncController) {
+      state.activeSyncController.abort();
+    } else {
+      return;
+    }
+  }
+  if (showNotification) {
+    checkPwaSwUpdate();
+    showToast("🔄 Sincronizzazione con GitHub...");
+  }
+
+  const controller = new AbortController();
+  state.activeSyncController = controller;
+  state.syncStartedAt = Date.now();
+  state.notifyOnSyncDone = Boolean(showNotification);
   setSyncIndicator(true);
 
   // 1. If connected to local Python backend, use server-side proxy
   if (state.backendConnected) {
     try {
-      const res = await fetch("./api/sync-github", { method: "POST" });
+      const res = await fetchWithTimeout("./api/sync-github", { method: "POST" }, 20000, controller.signal);
       const data = await res.json();
+      if (state.activeSyncController !== controller) return;
       if (data && data.success && data.samples && data.samples.length > 0) {
         state.samples = data.samples;
         state.latestSample = data.samples[data.samples.length - 1];
         localStorage.setItem("cached_telemetry", JSON.stringify(state.samples.slice(-100)));
         state.lastSyncTime = new Date();
         updateUI();
-        if (typeof refreshAutopilotStatus === "function") refreshAutopilotStatus();
-        if (showNotification) {
-          showToast(`✅ Sincronizzati ${data.total_lines} campioni da GitHub (${data.imported} nuovi)!`);
+        if (typeof refreshAutopilotStatus === "function") await refreshAutopilotStatus();
+        if (state.notifyOnSyncDone) {
+          showToast(`✅ Aggiornato · ${formatShortTimeHHMM(state.latestSample)} (${data.total_lines} campioni)`);
         }
-        setSyncIndicator(false);
         return;
       }
     } catch (backendErr) {
+      if (state.activeSyncController !== controller) return;
       console.warn("Server-side sync fallback to direct:", backendErr);
     }
   }
 
-  // 2. Direct fetch (for standalone PWA / GitHub Pages without backend)
+  // 2. Direct fast fetch via immutable SHA + gzipped raw.githubusercontent.com (~368 KB vs 15.4 MB API raw)
   try {
-    let text = "";
-    // If token provided (e.g. private repo), use GitHub API (handles CORS)
-    if (state.githubToken) {
-      const apiUrl = `https://api.github.com/repos/${state.repo}/contents/data/cloud_telemetry.jsonl?ref=main`;
+    const headSha = await resolveLatestHeadSha(controller.signal, showNotification);
+    if (state.activeSyncController !== controller) return;
+
+    if (headSha && state.lastTelemetrySha === headSha && state.samples.length > 100) {
+      state.lastSyncTime = new Date();
+      updateConnectionHealthUI(state.latestSample);
+      if (showNotification && typeof refreshAutopilotStatus === "function") {
+        await refreshAutopilotStatus(headSha);
+      }
+      if (state.activeSyncController !== controller) return;
+      if (state.notifyOnSyncDone) {
+        showToast(`✅ Già aggiornato (ultimo dato ${formatShortTimeHHMM(state.latestSample)})`);
+      }
+      return;
+    }
+
+    const apPromise = (typeof refreshAutopilotStatus === "function")
+      ? refreshAutopilotStatus(headSha).catch(() => {})
+      : Promise.resolve();
+
+    const rawUrl = headSha
+      ? `https://raw.githubusercontent.com/${state.repo}/${headSha}/data/cloud_telemetry.jsonl`
+      : `https://raw.githubusercontent.com/${state.repo}/main/data/cloud_telemetry.jsonl?t=${Date.now()}`;
+    let res = await fetchWithTimeout(rawUrl, { cache: "no-store" }, 20000, controller.signal);
+
+    if (!res.ok && (res.status === 404 || res.status === 401 || res.status === 403) && state.githubToken) {
+      const apiUrl = `https://api.github.com/repos/${state.repo}/contents/data/cloud_telemetry.jsonl?ref=${headSha || "main"}&t=${Date.now()}`;
       if (typeof trackClientGithubCall === "function") trackClientGithubCall(1);
-      const apiRes = await fetch(apiUrl, {
+      res = await fetchWithTimeout(apiUrl, {
+        cache: "no-store",
         headers: {
           "Authorization": `Bearer ${state.githubToken}`,
-          "Accept": "application/vnd.github.v3.raw"
-        }
-      });
-      if (!apiRes.ok) throw new Error(`HTTP ${apiRes.status} da GitHub API`);
-      text = await apiRes.text();
-    } else {
-      // Public repo direct raw fetch (Must NOT use custom headers to avoid CORS preflight 403)
-      const rawUrl = `https://raw.githubusercontent.com/${state.repo}/main/data/cloud_telemetry.jsonl?t=${Date.now()}`;
-      const rawRes = await fetch(rawUrl);
-      if (!rawRes.ok) throw new Error(`HTTP ${rawRes.status} da GitHub`);
-      text = await rawRes.text();
+          "Accept": "application/vnd.github.v3.raw",
+        },
+      }, 30000, controller.signal);
     }
+
+    if (!res.ok) throw new Error(`HTTP ${res.status} da GitHub`);
+    const text = await res.text();
+    if (state.activeSyncController !== controller) return;
 
     const parsedSamples = parseJsonl(text);
 
     if (parsedSamples.length > 0) {
       state.samples = parsedSamples;
       state.latestSample = parsedSamples[parsedSamples.length - 1];
+      if (headSha) state.lastTelemetrySha = headSha;
       localStorage.setItem("cached_telemetry", JSON.stringify(state.samples.slice(-100)));
       state.lastSyncTime = new Date();
 
       updateUI();
-      if (typeof refreshAutopilotStatus === "function") refreshAutopilotStatus();
-      if (showNotification) {
-        showToast(`✅ Sincronizzati ${parsedSamples.length} campioni da GitHub!`);
+      await apPromise;
+      if (state.activeSyncController !== controller) return;
+      if (state.notifyOnSyncDone) {
+        showToast(`✅ Aggiornato · ${formatShortTimeHHMM(state.latestSample)} (${parsedSamples.length} campioni)`);
       }
     } else {
-      if (showNotification) showToast("File cloud vuoto o nessun nuovo dato.");
+      await apPromise;
+      if (state.notifyOnSyncDone) showToast("File cloud vuoto o nessun nuovo dato.");
     }
   } catch (error) {
+    if (state.activeSyncController !== controller) return;
     console.warn("Errore sync GitHub:", error);
     if (state.backendConnected) {
       await fallbackLocalFetch();
-    } else if (showNotification) {
-      showToast(`⚠️ Sincronizzazione fallita: ${error.message}`);
+    } else if (state.notifyOnSyncDone) {
+      if (error && error.name === "AbortError") {
+        showToast("⚠️ Timeout connessione GitHub: riprova con 🔄");
+      } else {
+        showToast(`⚠️ Sincronizzazione fallita: ${error.message}`);
+      }
     }
   } finally {
-    setSyncIndicator(false);
+    if (state.activeSyncController === controller) {
+      state.activeSyncController = null;
+      state.notifyOnSyncDone = false;
+      setSyncIndicator(false);
+    }
   }
 }
 
@@ -1055,32 +1254,47 @@ function updateUI() {
   const resolved = resolveLiveDisplaySample(state.samples, apSt);
   const displaySample = resolved.sample || s;
 
-  // 1. Render SCADA Synoptic
-  renderSynoptic(displaySample);
+  // 1. Render SCADA Synoptic & Quick Cards (lazy if hidden)
+  if (isTabActive("tab-synoptic")) {
+    renderSynoptic(displaySample);
+    updateSynopticQuickCards(displaySample);
+    state.dirtyTabs.synoptic = false;
+  } else {
+    state.dirtyTabs.synoptic = true;
+  }
 
-  // 2. Render Charts
-  updateChartData(state.samples);
+  // 2. Render Charts (lazy if hidden)
+  if (isTabActive("tab-charts")) {
+    updateChartData(state.samples);
+    state.dirtyTabs.charts = false;
+  } else {
+    state.dirtyTabs.charts = true;
+  }
 
-  // 3. Update Quick Cards (using Real Water & Room Targets)
-  updateSynopticQuickCards(displaySample);
+  // 3. Update Sonde Details Table (lazy if hidden)
+  if (isTabActive("tab-sonde")) {
+    renderDetailedSondeList(displaySample);
+    state.dirtyTabs.sonde = false;
+  } else {
+    state.dirtyTabs.sonde = true;
+  }
 
-  // 4. Update Sonde Details Table
-  renderDetailedSondeList(displaySample);
-
-  // 5. Connection Health & Header Status Timestamp
+  // 4. Connection Health & Header Status Timestamp
   updateConnectionHealthUI(s);
   const lastUpdateSpan = document.getElementById("lastUpdateText");
   if (lastUpdateSpan && s.timestamp_utc) {
-    const d = new Date(s.timestamp_utc);
-    const h = String(d.getHours()).padStart(2, '0');
-    const m = String(d.getMinutes()).padStart(2, '0');
-    lastUpdateSpan.textContent = `Ultimo: ${h}:${m}`;
+    lastUpdateSpan.textContent = `Ultimo: ${formatShortTimeHHMM(s)}`;
   }
 
-  // 7. Update Energia / Analytics
-  updateAnalyticsUI(state.analyticsHours || "today");
+  // 5. Update Energia / Analytics (lazy if hidden)
+  if (isTabActive("tab-analytics")) {
+    updateAnalyticsUI(state.analyticsHours || "today");
+    state.dirtyTabs.analytics = false;
+  } else {
+    state.dirtyTabs.analytics = true;
+  }
 
-  // 8. Sync Bidirectional Commands Controls & Home Tab
+  // 6. Sync Bidirectional Commands Controls & Home Tab
   if (typeof syncCommandsFromTelemetry === "function") {
     syncCommandsFromTelemetry(displaySample);
   }
@@ -1170,7 +1384,6 @@ function loadCachedSamples() {
       state.samples = JSON.parse(cached);
       if (state.samples.length > 0) {
         state.latestSample = state.samples[state.samples.length - 1];
-        initCharts(state.samples);
         updateUI();
       }
     } catch (e) {}
@@ -1190,8 +1403,16 @@ function setSyncIndicator(isSyncing) {
   if (dot) {
     dot.className = `status-dot ${isSyncing ? "syncing" : "active"}`;
   }
+  for (const id of ["btnHeaderRefresh", "btnSyncGithub"]) {
+    const btn = document.getElementById(id);
+    if (btn) {
+      btn.classList.toggle("is-syncing", isSyncing);
+      btn.setAttribute("aria-busy", isSyncing ? "true" : "false");
+    }
+  }
 }
 
+let _toastHideTimer = null;
 function showToast(msg) {
   let toast = document.getElementById("toast");
   if (!toast) {
@@ -1201,5 +1422,9 @@ function showToast(msg) {
   }
   toast.textContent = msg;
   toast.classList.add("show");
-  setTimeout(() => toast.classList.remove("show"), 3500);
+  if (_toastHideTimer) clearTimeout(_toastHideTimer);
+  _toastHideTimer = setTimeout(() => {
+    toast.classList.remove("show");
+    _toastHideTimer = null;
+  }, 3500);
 }

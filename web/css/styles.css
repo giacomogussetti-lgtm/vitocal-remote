@@ -1,5 +1,6 @@
 /* Vitocal Remote - Mobile SCADA UI */
 :root {
+  color-scheme: dark only;
   --bg-main: #0c1322;
   --bg-card: #161f30;
   --bg-subtle: #0f172a;
@@ -22,6 +23,12 @@
   --nav-height: 64px;
 }
 
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark only;
+  }
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -33,7 +40,7 @@
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
-  touch-action: manipulation;
+  touch-action: pan-x pan-y;
   overflow-x: clip;
 }
 
@@ -45,7 +52,7 @@ body {
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  touch-action: manipulation;
+  touch-action: pan-x pan-y;
   overflow-x: clip;
 }
 
@@ -298,10 +305,22 @@ header {
   font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   transition: all 0.2s;
+}
+
+.btn-header.is-syncing {
+  border-color: var(--accent-cyan);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.35);
+  animation: vitocalSpinSync 0.9s linear infinite;
+}
+
+@keyframes vitocalSpinSync {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 
 .btn-header:active {
@@ -314,6 +333,7 @@ main {
   flex: 1;
   padding: 12px calc(12px + var(--safe-right)) calc(var(--nav-height) + var(--safe-bottom) + 28px) calc(12px + var(--safe-left));
   overflow-y: auto;
+  touch-action: pan-x pan-y;
 }
 
 .tab-content {
@@ -356,6 +376,7 @@ main {
   -webkit-overflow-scrolling: touch;
   padding: 6px;
   background-color: #0c1322;
+  touch-action: pan-x pan-y;
 }
 
 #synopticSvg {
@@ -364,6 +385,9 @@ main {
   height: auto;
   user-select: none;
   margin: 0 auto;
+  touch-action: pan-x pan-y;
+  color-scheme: dark only;
+  forced-color-adjust: none;
 }
 
 #synopticSvg.mode-portrait {

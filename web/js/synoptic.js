@@ -347,6 +347,36 @@ function buildSharedSvgDefs(m) {
         <stop offset="100%" stop-color="#0c1e36" />
       </linearGradient>
 
+      <!-- Dark gradients bypass Samsung Internet / Chromium Auto Dark Mode solid-fill inversion on small SVG boxes -->
+      <linearGradient id="synBgDark" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#0f172a" />
+        <stop offset="100%" stop-color="#101a2e" />
+      </linearGradient>
+      <linearGradient id="synBgCard" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#161f30" />
+        <stop offset="100%" stop-color="#172235" />
+      </linearGradient>
+      <linearGradient id="synBgDeep" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#0c1526" />
+        <stop offset="100%" stop-color="#0d172a" />
+      </linearGradient>
+      <linearGradient id="synBgPumpOff" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#1e293b" />
+        <stop offset="100%" stop-color="#192434" />
+      </linearGradient>
+      <linearGradient id="synBgRodOn" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#2a1219" />
+        <stop offset="100%" stop-color="#2c141c" />
+      </linearGradient>
+      <linearGradient id="synBgPill" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#162033" />
+        <stop offset="100%" stop-color="#172338" />
+      </linearGradient>
+      <linearGradient id="synBgTrack" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stop-color="#1e293b" />
+        <stop offset="100%" stop-color="#1a2538" />
+      </linearGradient>
+
       <style>
         .flow-prim-hot {
           stroke: ${m.primPumpActive ? "#ef4444" : "#7f1d1d"};
@@ -414,7 +444,7 @@ function renderSynopticPortrait(m) {
     <text x="72" y="29" fill="#94a3b8" font-size="9" font-weight="700" letter-spacing="0.4">ARIA ESTERNA (Sonda PdC)</text>
     <text x="72" y="55" fill="#38bdf8" font-size="20" font-weight="800">${m.oat}</text>
     <g transform="translate(256, 16)">
-      <rect x="0" y="0" width="140" height="48" rx="8" fill="#0c1526" stroke="#334155" stroke-width="1" />
+      <rect x="0" y="0" width="140" height="48" rx="8" fill="url(#synBgDeep)" stroke="#334155" stroke-width="1" />
       <text x="70" y="17" fill="#94a3b8" font-size="8.2" font-weight="700" text-anchor="middle">SALTO CASA vs FUORI</text>
       <text x="70" y="38" fill="#e2e8f0" font-size="14" font-weight="700" text-anchor="middle">${m.deltaAirStr}</text>
     </g>
@@ -427,7 +457,7 @@ function renderSynopticPortrait(m) {
     <text x="26" y="106" fill="#38bdf8" font-size="11" font-weight="700" letter-spacing="0.4">⚡ PDC VITOCAL 111-S (Inverter R410A)</text>
 
     <!-- Evaporator Fan + Compressor Status (Left) -->
-    <rect x="24" y="114" width="84" height="96" rx="8" fill="#0f172a" stroke="${m.compColor}" stroke-width="1.3" />
+    <rect x="24" y="114" width="84" height="96" rx="8" fill="url(#synBgDark)" stroke="${m.compColor}" stroke-width="1.3" />
     ${svgEvaporatorFan(66, 144, 20, m.oduFanActive)}
     <text x="66" y="177" fill="${m.oduFanActive ? '#34d399' : '#94a3b8'}" font-size="7.4" font-weight="800" text-anchor="middle">VENT. ODU ${m.oduFanText}</text>
     <text x="66" y="191" fill="#94a3b8" font-size="6.8" font-weight="700" text-anchor="middle">COMPRESSORE</text>
@@ -468,18 +498,18 @@ function renderSynopticPortrait(m) {
 
     <!-- Pipe Tags (Zero Overlap) -->
     <g transform="translate(12, 350)">
-      <rect x="0" y="0" width="96" height="36" rx="6" fill="#161f30" stroke="#ef4444" stroke-width="1.3" />
+      <rect x="0" y="0" width="96" height="36" rx="6" fill="url(#synBgCard)" stroke="#ef4444" stroke-width="1.3" />
       <text x="48" y="13" fill="#94a3b8" font-size="8" font-weight="700" text-anchor="middle">T MANDATA PDC</text>
       <text x="48" y="29" fill="#ef4444" font-size="12" font-weight="800" text-anchor="middle">${m.supply}</text>
     </g>
     <g transform="translate(12, 396)">
-      <rect x="0" y="0" width="96" height="36" rx="6" fill="#0f172a" stroke="${m.iduWaterPumpActive ? '#34d399' : '#475569'}" stroke-width="1.2" />
+      <rect x="0" y="0" width="96" height="36" rx="6" fill="url(#synBgDark)" stroke="${m.iduWaterPumpActive ? '#34d399' : '#475569'}" stroke-width="1.2" />
       <text x="48" y="13" fill="#94a3b8" font-size="7.5" font-weight="700" text-anchor="middle">POMPA IDU</text>
       <text x="48" y="29" fill="${m.iduWaterPumpActive ? '#34d399' : '#94a3b8'}" font-size="11.5" font-weight="800" text-anchor="middle">${m.iduWaterPumpText}</text>
     </g>
 
     <g transform="translate(174, 356)">
-      <rect x="0" y="0" width="72" height="34" rx="6" fill="#0f172a" stroke="#334155" stroke-width="1" />
+      <rect x="0" y="0" width="72" height="34" rx="6" fill="url(#synBgDark)" stroke="#334155" stroke-width="1" />
       <text x="36" y="12" fill="#94a3b8" font-size="7.2" font-weight="700" text-anchor="middle">ΔT PDC</text>
       <text x="36" y="27" fill="#f8fafc" font-size="10.8" font-weight="700" text-anchor="middle">${m.deltaPrimStr}</text>
     </g>
@@ -487,7 +517,7 @@ function renderSynopticPortrait(m) {
     ${svgBackupHeaterBlock(174, 396, 72, 28, m)}
 
     <g transform="translate(312, 378)">
-      <rect x="0" y="0" width="96" height="36" rx="6" fill="#161f30" stroke="#3b82f6" stroke-width="1.3" />
+      <rect x="0" y="0" width="96" height="36" rx="6" fill="url(#synBgCard)" stroke="#3b82f6" stroke-width="1.3" />
       <text x="48" y="13" fill="#94a3b8" font-size="8" font-weight="700" text-anchor="middle">T RITORNO PDC</text>
       <text x="48" y="29" fill="#38bdf8" font-size="12" font-weight="800" text-anchor="middle">${m.ret}</text>
     </g>
@@ -520,19 +550,19 @@ function renderSynopticPortrait(m) {
     ${svgCirculator(125, 666, 20, m.pumpActive, "spin-gf", m.pumpColor)}
 
     <g transform="translate(12, 646)">
-      <rect x="0" y="0" width="90" height="40" rx="6" fill="#161f30" stroke="${m.pumpActive ? '#10b981' : '#475569'}" stroke-width="1.3" />
+      <rect x="0" y="0" width="90" height="40" rx="6" fill="url(#synBgCard)" stroke="${m.pumpActive ? '#10b981' : '#475569'}" stroke-width="1.3" />
       <text x="45" y="14" fill="#94a3b8" font-size="8" font-weight="700" text-anchor="middle">GRUNDFOS</text>
       <text x="45" y="31" fill="${m.pumpActive ? '#10b981' : '#94a3b8'}" font-size="11" font-weight="800" text-anchor="middle">${m.pumpStatusShort}</text>
     </g>
 
     <g transform="translate(166, 648)">
-      <rect x="0" y="0" width="88" height="36" rx="6" fill="#0f172a" stroke="#334155" stroke-width="1" />
+      <rect x="0" y="0" width="88" height="36" rx="6" fill="url(#synBgDark)" stroke="#334155" stroke-width="1" />
       <text x="44" y="13" fill="#94a3b8" font-size="7.5" font-weight="700" text-anchor="middle">CONS. RELÈ</text>
       <text x="44" y="28" fill="${m.pumpActive ? '#10b981' : '#94a3b8'}" font-size="10.5" font-weight="800" text-anchor="middle">${m.pumpActive ? "⚡ ATTIVO" : "⏸ APERTO"}</text>
     </g>
 
     <g transform="translate(314, 646)">
-      <rect x="0" y="0" width="94" height="40" rx="6" fill="#0f172a" stroke="#334155" stroke-width="1" />
+      <rect x="0" y="0" width="94" height="40" rx="6" fill="url(#synBgDark)" stroke="#334155" stroke-width="1" />
       <text x="47" y="14" fill="#94a3b8" font-size="7.5" font-weight="700" text-anchor="middle">RIT. PAVIM.</text>
       <text x="47" y="29" fill="#64748b" font-size="8.5" font-weight="600" text-anchor="middle">Sonda assente</text>
     </g>
@@ -622,7 +652,7 @@ function renderSynopticLandscape(m) {
 
     <!-- PIPE TAGS (Primary) -->
     <g transform="translate(425, 96)">
-      <rect x="0" y="0" width="120" height="36" rx="6" fill="#161f30" stroke="#ef4444" stroke-width="1.4" />
+      <rect x="0" y="0" width="120" height="36" rx="6" fill="url(#synBgCard)" stroke="#ef4444" stroke-width="1.4" />
       <text x="60" y="13" fill="#94a3b8" font-size="8.5" font-weight="700" text-anchor="middle">T MANDATA PDC</text>
       <text x="60" y="29" fill="#ef4444" font-size="12.5" font-weight="800" text-anchor="middle">${m.supply}</text>
     </g>
@@ -632,7 +662,7 @@ function renderSynopticLandscape(m) {
     <text x="485" y="221" fill="${m.iduWaterPumpActive ? '#34d399' : '#64748b'}" font-size="10.5" font-weight="800" text-anchor="middle">${m.iduWaterPumpText}</text>
 
     <g transform="translate(442, 258)">
-      <rect x="0" y="0" width="86" height="36" rx="6" fill="#0f172a" stroke="#334155" stroke-width="1" />
+      <rect x="0" y="0" width="86" height="36" rx="6" fill="url(#synBgDark)" stroke="#334155" stroke-width="1" />
       <text x="43" y="13" fill="#94a3b8" font-size="7.8" font-weight="700" text-anchor="middle">ΔT ACQUA PDC</text>
       <text x="43" y="29" fill="#f8fafc" font-size="11.2" font-weight="700" text-anchor="middle">${m.deltaPrimStr}</text>
     </g>
@@ -640,7 +670,7 @@ function renderSynopticLandscape(m) {
     ${svgBackupHeaterBlock(442, 302, 86, 30, m)}
 
     <g transform="translate(425, 464)">
-      <rect x="0" y="0" width="120" height="36" rx="6" fill="#161f30" stroke="#3b82f6" stroke-width="1.4" />
+      <rect x="0" y="0" width="120" height="36" rx="6" fill="url(#synBgCard)" stroke="#3b82f6" stroke-width="1.4" />
       <text x="60" y="13" fill="#94a3b8" font-size="8.5" font-weight="700" text-anchor="middle">T RITORNO PDC</text>
       <text x="60" y="29" fill="#38bdf8" font-size="12.5" font-weight="800" text-anchor="middle">${m.ret}</text>
     </g>
@@ -650,7 +680,7 @@ function renderSynopticLandscape(m) {
     <text x="36" y="94" fill="#38bdf8" font-size="11.5" font-weight="800" letter-spacing="0.4">⚡ POMPA DI CALORE VIESSMANN (Vitocal 111-S)</text>
 
     <!-- Evaporator fan + Compressor + Mini ACS -->
-    <rect x="34" y="106" width="108" height="106" rx="8" fill="#0f172a" stroke="${m.compColor}" stroke-width="1.3" />
+    <rect x="34" y="106" width="108" height="106" rx="8" fill="url(#synBgDark)" stroke="${m.compColor}" stroke-width="1.3" />
     ${svgEvaporatorFan(88, 144, 24, m.oduFanActive)}
     <text x="88" y="185" fill="#94a3b8" font-size="8" font-weight="700" text-anchor="middle">COMPRESSORE</text>
     <text x="88" y="202" fill="${m.compColor}" font-size="11" font-weight="800" text-anchor="middle">${m.compStatusShort}</text>
@@ -704,7 +734,7 @@ function renderSynopticLandscape(m) {
     <text x="800" y="210" fill="${m.pumpActive ? '#10b981' : '#94a3b8'}" font-size="10.5" font-weight="800" text-anchor="middle">${m.pumpStatusShort}</text>
 
     <g transform="translate(744, 464)">
-      <rect x="0" y="0" width="112" height="36" rx="6" fill="#0f172a" stroke="#334155" stroke-width="1" />
+      <rect x="0" y="0" width="112" height="36" rx="6" fill="url(#synBgDark)" stroke="#334155" stroke-width="1" />
       <text x="56" y="13" fill="#94a3b8" font-size="8" font-weight="700" text-anchor="middle">RITORNO RADIANTE</text>
       <text x="56" y="28" fill="#64748b" font-size="8.5" font-weight="600" text-anchor="middle">Sonda non presente</text>
     </g>
@@ -773,7 +803,7 @@ function renderSynopticLandscape(m) {
 function svgBadge(x, y, w, h, label, value, color) {
   return `
     <g transform="translate(${x}, ${y})">
-      <rect x="0" y="0" width="${w}" height="${h}" rx="6" fill="#0f172a" stroke="#334155" stroke-width="1" />
+      <rect x="0" y="0" width="${w}" height="${h}" rx="6" fill="url(#synBgDark)" stroke="#334155" stroke-width="1" />
       <text x="8" y="14" fill="#94a3b8" font-size="7.8" font-weight="700" text-anchor="start">${label.toUpperCase()}</text>
       <text x="8" y="${h - 10}" fill="${color}" font-size="12.5" font-weight="800" text-anchor="start">${value}</text>
     </g>
@@ -782,16 +812,17 @@ function svgBadge(x, y, w, h, label, value, color) {
 
 function svgCirculator(cx, cy, r, active, spinClass, fillCol) {
   const border = active ? "#ffffff" : "#64748b";
+  const safeFill = (!active && (fillCol === "#1e293b" || !fillCol)) ? "url(#synBgPumpOff)" : fillCol;
   const bLen = Math.round(r * 0.58);
   const hubR = Math.max(4, Math.round(r * 0.28));
   return `
     <g transform="translate(${cx}, ${cy})">
-      <circle cx="0" cy="0" r="${r}" fill="${fillCol}" stroke="${border}" stroke-width="2.2" />
+      <circle cx="0" cy="0" r="${r}" fill="${safeFill}" stroke="${border}" stroke-width="2.2" />
       <g class="${spinClass}">
         <line x1="-${bLen}" y1="0" x2="${bLen}" y2="0" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" />
         <line x1="0" y1="-${bLen}" x2="0" y2="${bLen}" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" />
       </g>
-      <circle cx="0" cy="0" r="${hubR}" fill="#0f172a" stroke="#ffffff" stroke-width="1.4" />
+      <circle cx="0" cy="0" r="${hubR}" fill="url(#synBgDark)" stroke="#ffffff" stroke-width="1.4" />
     </g>
   `;
 }
@@ -800,13 +831,13 @@ function svgEvaporatorFan(cx, cy, r, active) {
   const col = active ? "#38bdf8" : "#475569";
   return `
     <g transform="translate(${cx}, ${cy})">
-      <circle cx="0" cy="0" r="${r}" fill="#0c1526" stroke="${col}" stroke-width="1.6" stroke-dasharray="3,2" />
+      <circle cx="0" cy="0" r="${r}" fill="url(#synBgDeep)" stroke="${col}" stroke-width="1.6" stroke-dasharray="3,2" />
       <g class="spin-fan">
         <path d="M 0 0 C -5 -14 7 -18 8 -7 C 9 -2 3 0 0 0 Z" fill="${col}" />
         <path d="M 0 0 C 14 2 14 14 4 11 C -1 9 -1 3 0 0 Z" fill="${col}" />
         <path d="M 0 0 C -11 10 -18 0 -10 -7 C -6 -10 -1 -3 0 0 Z" fill="${col}" />
       </g>
-      <circle cx="0" cy="0" r="4" fill="#0f172a" stroke="#e2e8f0" stroke-width="1.2" />
+      <circle cx="0" cy="0" r="4" fill="url(#synBgDark)" stroke="#e2e8f0" stroke-width="1.2" />
     </g>
   `;
 }
@@ -815,7 +846,7 @@ function svgMiniBoiler(x, y, w, h, tempStr) {
   const cx = x + w / 2;
   return `
     <g>
-      <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="#0f172a" stroke="#c084fc" stroke-width="1.4" />
+      <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="url(#synBgDark)" stroke="#c084fc" stroke-width="1.4" />
       <text x="${cx}" y="${y + 15}" fill="#c084fc" font-size="8" font-weight="800" text-anchor="middle">BOLLITORE ACS</text>
       <text x="${cx}" y="${y + 26}" fill="#94a3b8" font-size="7.5" text-anchor="middle">220 Litri</text>
       <path d="M ${cx - 18} ${y + 36} Q ${cx + 22} ${y + 42} ${cx - 18} ${y + 48} Q ${cx + 22} ${y + 54} ${cx - 18} ${y + 60}"
@@ -830,7 +861,7 @@ function svgCloudThermometerIcon(cx, cy) {
     <g transform="translate(${cx}, ${cy})">
       <path d="M -14 6 C -18 6 -20 2 -18 -2 C -16 -6 -10 -7 -7 -4 C -4 -11 7 -11 10 -3 C 15 -3 18 1 16 5 C 15 7 12 7 9 7 L -14 7 Z"
             fill="#1e3a5f" stroke="#38bdf8" stroke-width="1.4" />
-      <rect x="6" y="-8" width="5" height="14" rx="2.5" fill="#0f172a" stroke="#f59e0b" stroke-width="1.2" />
+      <rect x="6" y="-8" width="5" height="14" rx="2.5" fill="url(#synBgDark)" stroke="#f59e0b" stroke-width="1.2" />
       <circle cx="8.5" cy="7" r="4" fill="#f59e0b" />
     </g>
   `;
@@ -839,8 +870,8 @@ function svgCloudThermometerIcon(cx, cy) {
 function svgThermostatWallIcon(x, y) {
   return `
     <g transform="translate(${x}, ${y})">
-      <rect x="0" y="0" width="26" height="26" rx="5" fill="#1e293b" stroke="#38bdf8" stroke-width="1.4" />
-      <rect x="4" y="5" width="18" height="10" rx="2" fill="#0c1526" />
+      <rect x="0" y="0" width="26" height="26" rx="5" fill="url(#synBgPumpOff)" stroke="#38bdf8" stroke-width="1.4" />
+      <rect x="4" y="5" width="18" height="10" rx="2" fill="url(#synBgDeep)" />
       <circle cx="13" cy="20" r="2" fill="#10b981" />
     </g>
   `;
@@ -857,7 +888,7 @@ function svgArrow(x, y, dx, dy, color) {
 }
 
 function svgBackupHeaterBlock(x, y, w, h, m) {
-  const bg = m.rodActive ? "#2a1219" : "#0f172a";
+  const bg = m.rodActive ? "url(#synBgRodOn)" : "url(#synBgDark)";
   return `
     <g transform="translate(${x}, ${y})">
       <rect x="0" y="0" width="${w}" height="${h}" rx="6" fill="${bg}" stroke="${m.rodBorder}" stroke-width="${m.rodActive ? 1.5 : 1}" />
@@ -1004,8 +1035,10 @@ function computeLastCyclePeak7209(samplesList) {
   return best;
 }
 
-function computeWo1cCutoffMargin(d, samplesList) {
-  const lastPeak = computeLastCyclePeak7209(samplesList);
+function computeWo1cCutoffMargin(d, samplesList, options = {}) {
+  const skipLastPeak = Boolean(options && options.skipLastPeak);
+  const skipTrend = Boolean(options && options.skipTrend);
+  const lastPeak = skipLastPeak ? null : computeLastCyclePeak7209(samplesList);
   if (!d) {
     return {
       mode: "standby",
@@ -1118,7 +1151,7 @@ function computeWo1cCutoffMargin(d, samplesList) {
   let dBufPerMin = null;
   let dEwtPerMin = null;
   let dModPerMin = null;
-  if (Array.isArray(samplesList) && samplesList.length >= 2 && d.timestamp_utc) {
+  if (!skipTrend && Array.isArray(samplesList) && samplesList.length >= 2 && d.timestamp_utc) {
     const nowMs = new Date(d.timestamp_utc).getTime();
     if (!isNaN(nowMs)) {
       let ref = null;
@@ -1626,16 +1659,16 @@ function svgPufferAntiStaccoPortrait(x, y, w, h, g) {
         subFontSize: 5.8,
       })}
       <text x="98" y="15" fill="#cbd5e1" font-size="7.6" font-weight="800">🛡️ ANTI-STACCO WO1C</text>
-      <rect x="${w - 86}" y="5" width="78" height="14" rx="7" fill="#162033" stroke="${pal.main}" stroke-width="0.9" />
+      <rect x="${w - 86}" y="5" width="78" height="14" rx="7" fill="url(#synBgPill)" stroke="${pal.main}" stroke-width="0.9" />
       <text x="${w - 47}" y="14.5" fill="${pal.text}" font-size="6.5" font-weight="800" text-anchor="middle">${pillTxt}</text>
 
       <!-- Dual Head / Bottom Micro-Bars -->
       <text x="98" y="31" fill="#94a3b8" font-size="6.4" font-weight="700">TESTA</text>
-      <rect x="126" y="25.5" width="66" height="6" rx="3" fill="#1e293b" />
+      <rect x="126" y="25.5" width="66" height="6" rx="3" fill="url(#synBgTrack)" />
       <rect x="126" y="25.5" width="${Math.round(0.66 * bPct)}" height="6" rx="3" fill="${bCol}" opacity="${isStby ? 0.55 : 0.95}" />
 
       <text x="202" y="31" fill="#94a3b8" font-size="6.4" font-weight="700">FONDO</text>
-      <rect x="232" y="25.5" width="66" height="6" rx="3" fill="#1e293b" />
+      <rect x="232" y="25.5" width="66" height="6" rx="3" fill="url(#synBgTrack)" />
       <rect x="232" y="25.5" width="${Math.round(0.66 * ePct)}" height="6" rx="3" fill="${eCol}" opacity="${isStby ? 0.55 : 0.95}" />
 
       <!-- Zone threshold mini ruler -->
@@ -1703,12 +1736,12 @@ function svgPufferAntiStaccoLandscape(x, y, w, h, g) {
         subFontSize: 6.2,
       })}
       <text x="8" y="95" fill="#94a3b8" font-size="6.4" font-weight="700">TESTA</text>
-      <rect x="38" y="89.5" width="54" height="5.5" rx="2.7" fill="#1e293b" />
+      <rect x="38" y="89.5" width="54" height="5.5" rx="2.7" fill="url(#synBgTrack)" />
       <rect x="38" y="89.5" width="${Math.round(0.54 * bPct)}" height="5.5" rx="2.7" fill="${bCol}" opacity="${isStby ? 0.55 : 0.95}" />
       <text x="${w - 7}" y="95" fill="#cbd5e1" font-size="6.4" font-weight="700" text-anchor="end">${mBufStr}</text>
 
       <text x="8" y="113" fill="#94a3b8" font-size="6.4" font-weight="700">FONDO</text>
-      <rect x="38" y="107.5" width="54" height="5.5" rx="2.7" fill="#1e293b" />
+      <rect x="38" y="107.5" width="54" height="5.5" rx="2.7" fill="url(#synBgTrack)" />
       <rect x="38" y="107.5" width="${Math.round(0.54 * ePct)}" height="5.5" rx="2.7" fill="${eCol}" opacity="${isStby ? 0.55 : 0.95}" />
       <text x="${w - 7}" y="113" fill="#cbd5e1" font-size="6.4" font-weight="700" text-anchor="end">${mEwtStr}</text>
 

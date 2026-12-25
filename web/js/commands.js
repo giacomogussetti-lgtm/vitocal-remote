@@ -1194,28 +1194,47 @@ async function executeCommandAction({ command, params, dirtyKey, forceCloud }) {
   }
 }
 
-async function fetchDataJson(filename) {
+async function fetchDataJson(filename, refSha = null) {
+  const fetcher = (typeof window.fetchWithTimeout === "function")
+    ? window.fetchWithTimeout
+    : (u, o) => fetch(u, o);
   try {
     if (state.backendConnected) {
-      const res = await fetch(`./data/${filename}?t=${Date.now()}`);
+      const res = await fetcher(`./data/${filename}?t=${Date.now()}`, { cache: "no-store" }, 12000);
+      if (res.ok) return await res.json();
+    } else if (refSha) {
+      const rawShaUrl = `https://raw.githubusercontent.com/${state.repo}/${refSha}/data/${filename}`;
+      let res = await fetcher(rawShaUrl, { cache: "no-store" }, 12000);
+      if (!res.ok && (res.status === 404 || res.status === 401 || res.status === 403) && state.githubToken) {
+        const apiUrl = `https://api.github.com/repos/${state.repo}/contents/data/${filename}?ref=${refSha}&t=${Date.now()}`;
+        trackClientGithubCall(1);
+        res = await fetcher(apiUrl, {
+          cache: "no-store",
+          headers: {
+            "Authorization": `Bearer ${state.githubToken}`,
+            "Accept": "application/vnd.github.v3.raw",
+          },
+        }, 12000);
+      }
       if (res.ok) return await res.json();
     } else if (state.githubToken) {
       const apiUrl = `https://api.github.com/repos/${state.repo}/contents/data/${filename}?ref=main&t=${Date.now()}`;
       trackClientGithubCall(1);
-      const res = await fetch(apiUrl, {
+      const res = await fetcher(apiUrl, {
+        cache: "no-store",
         headers: {
           "Authorization": `Bearer ${state.githubToken}`,
           "Accept": "application/vnd.github.v3.raw",
         },
-      });
+      }, 12000);
       if (res.ok) return await res.json();
     } else {
       const rawUrl = `https://raw.githubusercontent.com/${state.repo}/main/data/${filename}?t=${Date.now()}`;
-      const res = await fetch(rawUrl);
+      const res = await fetcher(rawUrl, { cache: "no-store" }, 12000);
       if (res.ok) return await res.json();
     }
   } catch (e) {
-    // File may not exist yet
+    // File may not exist yet or request timed out
   }
   return null;
 }
@@ -1422,12 +1441,15 @@ function bindAutopilotButtons() {
   }
 }
 
-async function refreshAutopilotStatus() {
+async function refreshAutopilotStatus(refSha = null) {
   let cfg = null;
   let st = null;
   if (state.backendConnected) {
     try {
-      const res = await fetch("./api/autopilot");
+      const fetcher = (typeof window.fetchWithTimeout === "function")
+        ? window.fetchWithTimeout
+        : (u, o) => fetch(u, o);
+      const res = await fetcher("./api/autopilot", { cache: "no-store" }, 12000);
       const data = await res.json();
       if (data && data.success) {
         cfg = data.config;
@@ -1435,11 +1457,15 @@ async function refreshAutopilotStatus() {
       }
     } catch (e) {}
   }
-  if (!cfg) cfg = await fetchDataJson("autopilot_config.json");
-  if (!st) st = await fetchDataJson("autopilot_state.json");
-  const tm = await fetchDataJson("thermal_model.json");
+  const [fCfg, fSt, tm, wf] = await Promise.all([
+    cfg ? Promise.resolve(cfg) : fetchDataJson("autopilot_config.json", refSha),
+    st ? Promise.resolve(st) : fetchDataJson("autopilot_state.json", refSha),
+    fetchDataJson("thermal_model.json", refSha),
+    fetchDataJson("weather_forecast.json", refSha),
+  ]);
+  cfg = fCfg;
+  st = fSt;
   if (tm) cmdState.lastThermalModel = tm;
-  const wf = await fetchDataJson("weather_forecast.json");
   if (wf) cmdState.lastWeatherForecast = wf;
   if (cfg || st) {
     renderAutopilotUI(cfg || {}, st || {});
@@ -1714,11 +1740,23 @@ function renderAutopilotUI(cfg, st) {
     }
   }
 
-  // Refresh Synoptic, Home Tab & Sonde so Real Water Target / Real Room Target & WO1C logbook reflect live Autopilot config/state
+  // Refresh Synoptic, Home Tab & Sonde (skip hidden heavy tabs and mark them dirty)
   if (typeof state !== "undefined" && state.latestSample) {
-    if (typeof renderSynoptic === "function") renderSynoptic(state.latestSample);
-    if (typeof updateSynopticQuickCards === "function") updateSynopticQuickCards(state.latestSample);
-    if (typeof renderDetailedSondeList === "function") renderDetailedSondeList(state.latestSample);
+    const synTab = document.getElementById("tab-synoptic");
+    const sondeTab = document.getElementById("tab-sonde");
+    if (synTab && synTab.classList.contains("active")) {
+      if (typeof renderSynoptic === "function") renderSynoptic(state.latestSample);
+      if (typeof updateSynopticQuickCards === "function") updateSynopticQuickCards(state.latestSample);
+      if (state.dirtyTabs) state.dirtyTabs.synoptic = false;
+    } else if (state.dirtyTabs) {
+      state.dirtyTabs.synoptic = true;
+    }
+    if (sondeTab && sondeTab.classList.contains("active")) {
+      if (typeof renderDetailedSondeList === "function") renderDetailedSondeList(state.latestSample);
+      if (state.dirtyTabs) state.dirtyTabs.sonde = false;
+    } else if (state.dirtyTabs) {
+      state.dirtyTabs.sonde = true;
+    }
   }
   if (typeof renderHomeTab === "function") {
     renderHomeTab();
@@ -3074,7 +3112,7 @@ const MAMA_MOOD_TIERS = [
     tier: 0,
     key: "saint",
     cls: "is-mood-saint",
-    img: "icons/mood/mood-01-saint.webp?v=70",
+    img: "icons/mood/mood-01-saint.webp?v=71",
     badge: "😇",
     anim: "pop",
     quotes: [
@@ -3092,7 +3130,7 @@ const MAMA_MOOD_TIERS = [
     tier: 1,
     key: "ecstatic",
     cls: "is-mood-ecstatic",
-    img: "icons/mood/mood-02-ecstatic.webp?v=70",
+    img: "icons/mood/mood-02-ecstatic.webp?v=71",
     badge: "🤩",
     anim: "pop",
     quotes: [
@@ -3110,7 +3148,7 @@ const MAMA_MOOD_TIERS = [
     tier: 2,
     key: "proud",
     cls: "is-mood-proud",
-    img: "icons/mood/mood-03-proud.webp?v=70",
+    img: "icons/mood/mood-03-proud.webp?v=71",
     badge: "😉",
     anim: "pop",
     quotes: [
@@ -3128,7 +3166,7 @@ const MAMA_MOOD_TIERS = [
     tier: 3,
     key: "happy",
     cls: "is-mood-happy",
-    img: "icons/mood/mood-04-happy.webp?v=70",
+    img: "icons/mood/mood-04-happy.webp?v=71",
     badge: "😊",
     anim: "pop",
     quotes: [
@@ -3146,7 +3184,7 @@ const MAMA_MOOD_TIERS = [
     tier: 4,
     key: "sideeye",
     cls: "is-mood-sideeye",
-    img: "icons/mood/mood-05-sideeye.webp?v=70",
+    img: "icons/mood/mood-05-sideeye.webp?v=71",
     badge: "😏",
     anim: "warn",
     quotes: [
@@ -3166,7 +3204,7 @@ const MAMA_MOOD_TIERS = [
     tier: 5,
     key: "skeptic",
     cls: "is-mood-skeptic",
-    img: "icons/mood/mood-06-skeptic.webp?v=70",
+    img: "icons/mood/mood-06-skeptic.webp?v=71",
     badge: "🤨",
     anim: "warn",
     quotes: [
@@ -3186,7 +3224,7 @@ const MAMA_MOOD_TIERS = [
     tier: 6,
     key: "annoyed",
     cls: "is-mood-annoyed",
-    img: "icons/mood/mood-07-annoyed.webp?v=70",
+    img: "icons/mood/mood-07-annoyed.webp?v=71",
     badge: "😒",
     anim: "warn",
     quotes: [
@@ -3206,7 +3244,7 @@ const MAMA_MOOD_TIERS = [
     tier: 7,
     key: "angry",
     cls: "is-mood-angry",
-    img: "icons/mood/mood-08-angry.webp?v=70",
+    img: "icons/mood/mood-08-angry.webp?v=71",
     badge: "😠",
     anim: "rage",
     quotes: [
@@ -3226,7 +3264,7 @@ const MAMA_MOOD_TIERS = [
     tier: 8,
     key: "furious",
     cls: "is-mood-furious",
-    img: "icons/mood/mood-09-furious.webp?v=70",
+    img: "icons/mood/mood-09-furious.webp?v=71",
     badge: "🤬",
     anim: "rage",
     quotes: [
@@ -3246,7 +3284,7 @@ const MAMA_MOOD_TIERS = [
     tier: 9,
     key: "inferno",
     cls: "is-mood-inferno",
-    img: "icons/mood/mood-10-inferno.webp?v=70",
+    img: "icons/mood/mood-10-inferno.webp?v=71",
     badge: "🔥",
     anim: "rage",
     quotes: [

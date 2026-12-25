@@ -1,6 +1,6 @@
-# PROJECT STATUS — VITOCAL REMOTE (`v70`)
+# PROJECT STATUS — VITOCAL REMOTE (`v71`)
 
-> **Ultimo aggiornamento:** `25/12/2026` | **Versione PWA/SW:** `vitocal-remote-v70` | **Test Suite:** `89/89 PASS` + `check_web_js.py 100%`
+> **Ultimo aggiornamento:** `25/12/2026` | **Versione PWA/SW:** `vitocal-remote-v71` | **Test Suite:** `90/90 PASS` + `check_web_js.py 100%`
 > **Storico dettagliato `v1–v53`:** archiviato in `docs/PROJECT_STATUS_ARCHIVE_v1_v53.md` per ridurre il consumo di token.
 
 ---
@@ -12,7 +12,17 @@
 
 ---
 
-## Rilascio Corrente: `v70` (`25/12/2026`)
+## Rilascio Corrente: `v71` (`25/12/2026`)
+- **Fix Sync/Refresh GitHub (42× più veloce), Auto-Sync al risveglio, Anti-Pinch-Zoom Samsung/Android & Fix Box Grigi Sinottico (Samsung Auto Dark Mode)**:
+  1. **Sync `SHA + raw@SHA` gzipped (`web/js/app.js`, `web/js/commands.js`, `web/sw.js`)**: evita i `15.45 MB` non compressi di `api.github.com/.../contents` con `Accept: vnd.github.v3.raw`, risolvendo l'HEAD SHA (`commits/main`) e scaricando `raw.githubusercontent.com/<sha>/data/cloud_telemetry.jsonl` (`~368 KB` gzipped, no-op istantaneo se SHA invariato, fallback API per repo privati). Parallelizzate con `Promise.all` le 4 fetch di `refreshAutopilotStatus`, rimosso `./api/status` 404 su `github.io`, escluso cross-origin dal fetch handler SW.
+  2. **Auto-Sync Resume, Timeout & Spinner (`web/js/app.js`, `web/css/styles.css`)**: aggiunto `fetchWithTimeout` (`AbortController`), auto-sync su `visibilitychange`/`pageshow`/`online` (elimina i buchi di 50 min al rientro dal background), tap manuale su `🔄` che sblocca sync lenti (`≥ 3s`), spinner `.btn-header.is-syncing` visibile anche su `≤ 540px`.
+  3. **Performance Grafici & Tab (`web/js/app.js`, `web/js/charts.js`, `web/js/synoptic.js`)**: lazy rendering per tab nascosti (`state.dirtyTabs`) e short-circuit di `_wo1c_off_ceiling_c` (`skipLastPeak: true`, `skipTrend: true`) eliminando ~288k parsing `Date` per sync.
+  4. **Anti-Pinch-Zoom Samsung/Android (`web/index.html`, `web/css/styles.css`, `web/js/app.js`)**: `touch-action: pan-x pan-y;` (sostituisce `manipulation` che autorizzava `pinch-zoom`), `minimum-scale=1.0`, listener JS `initAntiPinchZoom()` (`touchstart`/`touchmove`/`gesture*` bloccati fuori da `#telemetryChartCanvas`, mantenendo `touch-action: none` sui grafici Chart.js).
+  5. **Fix Box Grigi Sinottico Samsung (`web/index.html`, `web/css/styles.css`, `web/js/synoptic.js`)**: `<meta name="color-scheme" content="dark">`, `color-scheme: dark only;`, `forced-color-adjust: none;` su `#synopticSvg` e gradienti scuri `<linearGradient id="synBg...">` sui box/cerchi/pillole SVG piccoli per bypassare l'inversione solid-fill del `DarkModeFilter`. Bump SW **`vitocal-remote-v71`**.
+
+---
+
+## Rilascio Precedente: `v70` (`25/12/2026`)
 - **Audit 52h (`23–25/12`) + Contro-Audit Neon Extra High & Fix Strategia Notturna / Anti-Windup / Diagnostica ACS-Olio**:
   1. **Handover `OVERHEAT_PAUSE → NIGHT_SETBACK_PAUSE` (`scripts/autopilot.py`)**: quando la fascia notturna si apre (`22:30`) mentre la casa è già in pausa solare/camino, passa direttamente in `NIGHT_SETBACK_PAUSE` preservando `Grundfos=OFF`, il timestamp di inizio pausa e il tracking `comfort_last_night_pause_exit_utc` (evita il bug `24/12 22:31` con uscita anticipata e perdita del Soft-Start mattutino).
   2. **Anti-Windup Mattutino (`scripts/autopilot.py`)**: risolto lo scatto `Shift +4 → +7` (`24/12 08:36`) con 3 protezioni: `post_night_pause_soft` esteso **`60 → 90 min`**, slew salita `+1 K/tick` su tutta `APPROACH` (`gap ≤ 1.8 °C`), e blocco salite `Shift` in `APPROACH` quando `Mod ≥ 75%` e `BUF < Tgt_corrente - 2.0 K`.

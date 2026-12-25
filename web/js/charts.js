@@ -268,8 +268,11 @@ const CHANNEL_DEFS = [
     keywords: "soglia stacco off anti stacco 7209 tetto mandata target",
     computed: (s, idx, arr) => {
       if (typeof computeWo1cCutoffMargin !== "function" || !s) return null;
-      const slice = Array.isArray(arr) ? arr.slice(Math.max(0, idx - 25), idx + 1) : [s];
-      const info = computeWo1cCutoffMargin(s, slice);
+      if (s.viessmann_ok === false || (s.compressor_active !== 1 && !(Number(s.compressor_modulation_percent) > 0))) {
+        return null;
+      }
+      const slice = Array.isArray(arr) ? arr.slice(Math.max(0, idx - 2), idx + 1) : [s];
+      const info = computeWo1cCutoffMargin(s, slice, { skipLastPeak: true, skipTrend: true });
       return (info && info.mode === "heating" && info.ceilLwt != null) ? Number(info.ceilLwt) : null;
     },
   },
