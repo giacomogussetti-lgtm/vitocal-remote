@@ -6,10 +6,10 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-12-25T16:31:11.519060+00:00",
+  "last_eval_utc": "2026-12-25T16:31:46.917222+00:00",
   "last_action_utc": "2026-12-25T16:11:12.433616+00:00",
   "last_action_reason": "🔥 Comfort Casa H24 (18.2°C → 18.0°C, ACS ON 45°C): Pausa Solare (PdC Solo ACS · Grundfos OFF)",
-  "indoor_slope_c_per_h": -0.012,
+  "indoor_slope_c_per_h": -0.018,
   "calculated_target_lwt_c": 28.7,
   "calculated_pdc_setpoint_c": 18,
   "target_pdc_setpoint_c": 18,
@@ -178,7 +178,7 @@
   "comfort_applied_sp_c": 18,
   "comfort_applied_shift_k": -1,
   "comfort_last_defrost_utc": "2026-12-25T07:55:53.217014+00:00",
-  "comfort_last_off_utc": "2026-12-25T16:31:11.519060+00:00",
+  "comfort_last_off_utc": "2026-12-25T16:31:46.917222+00:00",
   "comfort_last_shift_dir": -1,
   "comfort_solar_pause_since_utc": "2026-12-25T16:11:12.433616+00:00",
   "comfort_solar_gf_paused": true,
@@ -228,9 +228,9 @@
     "scheduled_wait_active": false,
     "scheduled_start_est_utc": null,
     "night_puffer_cold_guard": false,
-    "slope_fast_c_per_h": -0.04,
+    "slope_fast_c_per_h": -0.07,
     "pause_lead_h": 0.58,
-    "pause_t_proj_c": 18.18,
+    "pause_t_proj_c": 18.16,
     "low_load_pause": false,
     "night_setback_pause": false
   },
@@ -336,26 +336,13 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-12-25",
-    "viessmann_reads": 435,
+    "viessmann_reads": 437,
     "viessmann_writes": 17,
-    "bticino_reads": 408,
+    "bticino_reads": 410,
     "bticino_writes": 2,
     "cronjob_patches": 0,
-    "github_runs": 203,
+    "github_runs": 204,
     "recent_events": [
-      {
-        "ts": "2026-12-24T16:31:28.662690+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-12-24T16:31:32.897426+00:00",
-        "lbl": "ap_comfort_adjust",
-        "vr": 2,
-        "vw": 1
-      },
       {
         "ts": "2026-12-24T16:35:48.650524+00:00",
         "lbl": "telemetry_poll",
@@ -2516,6 +2503,13 @@
       },
       {
         "ts": "2026-12-25T16:31:11.515750+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
+      },
+      {
+        "ts": "2026-12-25T16:31:46.914487+00:00",
         "lbl": "telemetry_poll",
         "vr": 2,
         "br": 2,
