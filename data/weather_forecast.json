@@ -1853,16 +1853,16 @@
     }
   ],
   "calibration": {
-    "oat_samples_matched": 121,
+    "oat_samples_matched": 122,
     "oat_bias_c": 0.27,
     "oat_raw_mae_c": 0.77,
-    "oat_mae_c": 0.72,
+    "oat_mae_c": 0.71,
     "oat_max_abs_err_c": 3.67,
     "frost_active_hours_matched": 89,
     "frost_penalty_scale": 0.82,
     "tin_proj_samples_matched": 0,
     "tin_projection_mae_c": null,
-    "calibrated_utc": "2026-12-24T23:55:42.701705+00:00"
+    "calibrated_utc": "2026-12-25T00:01:25.872453+00:00"
   },
   "calibration_history": [
     {
@@ -3446,13 +3446,6 @@
   ],
   "recent_oat_checks": [
     {
-      "time_local": "2026-12-24T13:00",
-      "forecast_raw_c": 7.9,
-      "forecast_corr_c": 8.2,
-      "actual_oat_c": 4.8,
-      "err_corr_c": -3.4
-    },
-    {
       "time_local": "2026-12-24T14:00",
       "forecast_raw_c": 8.4,
       "forecast_corr_c": 8.7,
@@ -3527,6 +3520,13 @@
       "forecast_raw_c": 5.8,
       "forecast_corr_c": 6.1,
       "actual_oat_c": 6.5,
+      "err_corr_c": 0.4
+    },
+    {
+      "time_local": "2026-12-25T01:00",
+      "forecast_raw_c": 5.3,
+      "forecast_corr_c": 5.6,
+      "actual_oat_c": 6.0,
       "err_corr_c": 0.4
     }
   ],
@@ -3966,21 +3966,6 @@
   ],
   "hourly_preview": [
     {
-      "time_local": "2026-12-25T00:00",
-      "hh": "00:00",
-      "day_tag": "Oggi",
-      "icon": "☁️",
-      "temp_c": 6.1,
-      "rh_pct": 56,
-      "cop_net": 5.15,
-      "frost_risk": "BASSO",
-      "precip_mm": 0.0,
-      "solar_wm2": 0.0,
-      "tin_proj_c": 18.1,
-      "tin_mode": "now",
-      "in_window": false
-    },
-    {
       "time_local": "2026-12-25T01:00",
       "hh": "01:00",
       "day_tag": "Oggi",
@@ -3992,7 +3977,7 @@
       "precip_mm": 0.0,
       "solar_wm2": 0.0,
       "tin_proj_c": 18.0,
-      "tin_mode": "cool",
+      "tin_mode": "now",
       "in_window": false
     },
     {
@@ -4036,7 +4021,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 0.0,
-      "tin_proj_c": 17.71,
+      "tin_proj_c": 17.7,
       "tin_mode": "cool",
       "in_window": false
     },
@@ -4186,7 +4171,7 @@
       "frost_risk": "BASSO",
       "precip_mm": 0.0,
       "solar_wm2": 282.0,
-      "tin_proj_c": 17.03,
+      "tin_proj_c": 17.02,
       "tin_mode": "cool",
       "in_window": true
     },
@@ -4414,13 +4399,28 @@
       "tin_proj_c": 16.02,
       "tin_mode": "cool",
       "in_window": false
+    },
+    {
+      "time_local": "2026-12-26T06:00",
+      "hh": "06:00",
+      "day_tag": "Dom",
+      "icon": "🌙",
+      "temp_c": 4.1,
+      "rh_pct": 75,
+      "cop_net": 4.59,
+      "frost_risk": "BASSO",
+      "precip_mm": 0.0,
+      "solar_wm2": 0.0,
+      "tin_proj_c": 15.93,
+      "tin_mode": "cool",
+      "in_window": false
     }
   ],
   "plan": {
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "25/12 00:55",
+    "evaluated_local": "25/12 01:01",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -4471,10 +4471,10 @@
       "is_dynamic_shifted": false
     },
     "projection_to_tomorrow": {
-      "start_tin_c": 18.1,
-      "min_tin_c": 15.27,
-      "end_tin_c": 15.27,
-      "hours_simulated": 34.1,
+      "start_tin_c": 18.0,
+      "min_tin_c": 15.21,
+      "end_tin_c": 15.21,
+      "hours_simulated": 34.0,
       "target_local": "26/12 11:00",
       "first_below_tmin_local": null,
       "first_below_safe_local": null
@@ -4489,7 +4489,7 @@
     "decision_trace": [
       "Finestra Oggi: 11:00–16:00 (COP netto stimato 5.54, OAT +11.8°C, RH 60%, Brina BASSO, allineata a statica).",
       "Finestra Domani: 11:00–16:00 (COP netto 5.55, OAT +9.0°C, RH 76%, Brina BASSO).",
-      "Proiezione prudenziale sicurezza fino a domani 11:00 (34.1h, UA×1.15=0.220): 18.1°C → 15.3°C (min 15.3°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
+      "Proiezione prudenziale sicurezza fino a domani 11:00 (34.0h, UA×1.15=0.220): 18.0°C → 15.2°C (min 15.2°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
     ],
     "assumptions": {
       "ua_raw_c_24h_k": 0.191,
@@ -4503,9 +4503,9 @@
       "arbitrage_cop_delta": 0.25,
       "oat_bias_c": 0.27,
       "oat_raw_mae_c": 0.77,
-      "oat_mae_c": 0.72,
+      "oat_mae_c": 0.71,
       "oat_max_abs_err_c": 3.67,
-      "oat_samples_matched": 121,
+      "oat_samples_matched": 122,
       "frost_penalty_scale": 0.82,
       "tin_projection_mae_c": null
     }
