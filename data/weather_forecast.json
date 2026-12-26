@@ -1862,7 +1862,7 @@
     "frost_penalty_scale": 1.21,
     "tin_proj_samples_matched": 0,
     "tin_projection_mae_c": null,
-    "calibrated_utc": "2026-12-26T12:15:57.390696+00:00"
+    "calibrated_utc": "2026-12-26T12:20:53.415368+00:00"
   },
   "calibration_history": [
     {
@@ -4420,7 +4420,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "26/12 13:15",
+    "evaluated_local": "26/12 13:20",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -4429,7 +4429,7 @@
     "committed_window_end": "16:00",
     "in_window_now": true,
     "next_target_day": "today",
-    "remaining_window_min": 165,
+    "remaining_window_min": 160,
     "next_hour_cop_net": 5.57,
     "next_hour_label": "Oggi 13:00",
     "today_window": {
@@ -4472,8 +4472,8 @@
     },
     "projection_to_tomorrow": {
       "start_tin_c": 18.1,
-      "min_tin_c": 15.75,
-      "end_tin_c": 15.75,
+      "min_tin_c": 15.76,
+      "end_tin_c": 15.76,
       "hours_simulated": 21.7,
       "target_local": "27/12 11:00",
       "first_below_tmin_local": null,
@@ -4485,7 +4485,7 @@
     "prearm_reason": null,
     "defer_recommended": false,
     "defer_reason": null,
-    "decision_summary": "☀️ In finestra COP attiva (11:00–16:00, restano 165m)",
+    "decision_summary": "☀️ In finestra COP attiva (11:00–16:00, restano 160m)",
     "decision_trace": [
       "Finestra Oggi: 11:00–16:00 (COP netto stimato 5.47, OAT +7.5°C, RH 68%, Brina BASSO, allineata a statica).",
       "Finestra Domani: 11:00–16:00 (COP netto 5.04, OAT +5.8°C, RH 70%, Brina BASSO).",
