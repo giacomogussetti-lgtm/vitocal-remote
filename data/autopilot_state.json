@@ -6,7 +6,7 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-12-26T02:45:50.625621+00:00",
+  "last_eval_utc": "2026-12-26T02:50:49.221260+00:00",
   "last_action_utc": "2026-12-25T18:15:58.867702+00:00",
   "last_action_reason": "🔥 Comfort Casa H24 (17.8°C → 17.0°C, ACS ON 45°C): Pausa Notturna 17.0°C (PdC Solo ACS · Grundfos OFF) [🌙 Notte 22:30–08:30 17.0°C]",
   "indoor_slope_c_per_h": -0.108,
@@ -33,6 +33,18 @@
   "error_counter_d6": 0,
   "recent_wo1c_events": [
     {
+      "ts": "2026-12-26T03:48:11.000Z",
+      "actor": "Valvola 4-Vie Defrost",
+      "desc": "Fine Defrost -> Riscald.",
+      "info_s": 0
+    },
+    {
+      "ts": "2026-12-26T03:46:40.000Z",
+      "actor": "Valvola 4-Vie Defrost",
+      "desc": "Inversione Defrost ON",
+      "info_s": 900
+    },
+    {
       "ts": "2026-12-26T03:39:01.000Z",
       "actor": "Compressore",
       "desc": "Compressore ON",
@@ -49,18 +61,6 @@
       "actor": "VENTIL_HEIZ_WW1",
       "desc": "Stato=1",
       "info_s": 0
-    },
-    {
-      "ts": "2026-12-25T19:17:47.000Z",
-      "actor": "Circolatore IDU (Acqua)",
-      "desc": "Pompa IDU -> 0%",
-      "info_s": 120
-    },
-    {
-      "ts": "2026-12-25T19:15:51.000Z",
-      "actor": "Circolatore IDU (Acqua)",
-      "desc": "Pompa IDU -> 100%",
-      "info_s": 117
     }
   ],
   "active_window_start_local": null,
@@ -77,7 +77,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "26/12 03:45",
+    "evaluated_local": "26/12 03:50",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -129,8 +129,8 @@
     },
     "projection_to_tomorrow": {
       "start_tin_c": 17.8,
-      "min_tin_c": 14.39,
-      "end_tin_c": 14.39,
+      "min_tin_c": 14.4,
+      "end_tin_c": 14.4,
       "hours_simulated": 31.2,
       "target_local": "27/12 11:00",
       "first_below_tmin_local": null,
@@ -230,8 +230,8 @@
     "scheduled_start_est_utc": null,
     "night_puffer_cold_guard": false,
     "slope_fast_c_per_h": -0.11,
-    "pause_lead_h": 0.94,
-    "pause_t_proj_c": 17.7,
+    "pause_lead_h": 1.1,
+    "pause_t_proj_c": 17.68,
     "low_load_pause": false,
     "night_setback_pause": true
   },
@@ -242,20 +242,20 @@
     "hours_min": 0.0,
     "hours_max": 0.0,
     "progress_pct": 100,
-    "ready_min_local": "26/12 03:45",
-    "ready_max_local": "26/12 03:45",
+    "ready_min_local": "26/12 03:50",
+    "ready_max_local": "26/12 03:50",
     "summary": "Casa già in temperatura di comfort",
     "ramp_mode_used": "eco",
     "est_cost_eur": 0.0,
     "eco_hours_min": 0.0,
     "eco_hours_max": 0.0,
-    "eco_ready_min_local": "26/12 03:45",
-    "eco_ready_max_local": "26/12 03:45",
+    "eco_ready_min_local": "26/12 03:50",
+    "eco_ready_max_local": "26/12 03:50",
     "eco_cost_eur": 0.0,
     "fast_hours_min": 0.0,
     "fast_hours_max": 0.0,
-    "fast_ready_min_local": "26/12 03:45",
-    "fast_ready_max_local": "26/12 03:45",
+    "fast_ready_min_local": "26/12 03:50",
+    "fast_ready_max_local": "26/12 03:50",
     "fast_cost_eur": 0.0,
     "extra_fast_eur": 0.0,
     "weather_used": true,
@@ -337,20 +337,13 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-12-26",
-    "viessmann_reads": 68,
+    "viessmann_reads": 70,
     "viessmann_writes": 0,
-    "bticino_reads": 68,
+    "bticino_reads": 70,
     "bticino_writes": 0,
     "cronjob_patches": 0,
-    "github_runs": 34,
+    "github_runs": 35,
     "recent_events": [
-      {
-        "ts": "2026-12-25T02:45:50.746148+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-12-25T02:50:53.104144+00:00",
         "lbl": "telemetry_poll",
@@ -2539,6 +2532,13 @@
       },
       {
         "ts": "2026-12-26T02:45:50.623269+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
+      },
+      {
+        "ts": "2026-12-26T02:50:49.219213+00:00",
         "lbl": "telemetry_poll",
         "vr": 2,
         "br": 2,
