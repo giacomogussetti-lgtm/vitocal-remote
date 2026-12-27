@@ -6,10 +6,10 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2026-12-27T21:31:04.390023+00:00",
+  "last_eval_utc": "2026-12-27T21:35:44.758084+00:00",
   "last_action_utc": "2026-12-27T21:31:04.390023+00:00",
-  "last_action_reason": "🔥 Comfort Casa H24 (18.3°C → 17.0°C, ACS Notte 38°C (giorno 45°C)): Pausa Notturna 17.0°C (PdC Solo ACS · Scarico Puffer) [🌙 Notte 22:30–06:30 17.0°C] [ACS=38°C (notte), Pausa notturna (dhw)]",
-  "indoor_slope_c_per_h": 0.049,
+  "last_action_reason": "🔥 Comfort Casa H24 (18.4°C → 17.0°C, ACS Notte 38°C (giorno 45°C)): Pausa Notturna 17.0°C (PdC Solo ACS · Scarico Puffer) [🌙 Notte 22:30–06:30 17.0°C]",
+  "indoor_slope_c_per_h": 0.043,
   "calculated_target_lwt_c": 25.2,
   "calculated_pdc_setpoint_c": 17,
   "target_pdc_setpoint_c": 17,
@@ -27,7 +27,7 @@
   "heating_rod_delta_s": 0,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2026-12-27T21:31:04.390023+00:00",
+  "last_grundfos_run_utc": "2026-12-27T21:35:44.758084+00:00",
   "last_anti_seize_utc": null,
   "bticino_allow_on_until_utc": null,
   "error_counter_d6": 0,
@@ -77,7 +77,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "27/12 22:31",
+    "evaluated_local": "27/12 22:35",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -87,8 +87,8 @@
     "in_window_now": false,
     "next_target_day": "tomorrow",
     "remaining_window_min": 0,
-    "next_hour_cop_net": 4.4,
-    "next_hour_label": "Oggi 22:00",
+    "next_hour_cop_net": 4.43,
+    "next_hour_label": "Oggi 23:00",
     "today_window": {
       "start_hhmm": "11:00",
       "end_hhmm": "16:00",
@@ -128,10 +128,10 @@
       "is_dynamic_shifted": false
     },
     "projection_to_tomorrow": {
-      "start_tin_c": 18.3,
-      "min_tin_c": 16.44,
-      "end_tin_c": 16.44,
-      "hours_simulated": 12.5,
+      "start_tin_c": 18.4,
+      "min_tin_c": 16.54,
+      "end_tin_c": 16.54,
+      "hours_simulated": 12.4,
       "target_local": "28/12 11:00",
       "first_below_tmin_local": null,
       "first_below_safe_local": null
@@ -146,7 +146,7 @@
     "decision_trace": [
       "Finestra Oggi: 11:00–16:00 (COP netto stimato 4.51, OAT +4.2°C, RH 77%, Brina MEDIO, allineata a statica).",
       "Finestra Domani: 11:00–16:00 (COP netto 4.88, OAT +4.5°C, RH 67%, Brina BASSO).",
-      "Proiezione prudenziale sicurezza fino a domani 11:00 (12.5h, UA×1.15=0.220): 18.3°C → 16.4°C (min 16.4°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
+      "Proiezione prudenziale sicurezza fino a domani 11:00 (12.4h, UA×1.15=0.220): 18.4°C → 16.5°C (min 16.5°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
     ],
     "assumptions": {
       "ua_raw_c_24h_k": 0.191,
@@ -178,7 +178,7 @@
   "comfort_applied_sp_c": 17,
   "comfort_applied_shift_k": -4,
   "comfort_last_defrost_utc": "2026-12-27T17:55:45.137906+00:00",
-  "comfort_last_off_utc": "2026-12-27T06:55:43.313868+00:00",
+  "comfort_last_off_utc": "2026-12-27T21:35:44.758084+00:00",
   "comfort_last_shift_dir": -1,
   "comfort_solar_pause_since_utc": null,
   "comfort_solar_gf_paused": false,
@@ -230,9 +230,9 @@
     "scheduled_wait_active": false,
     "scheduled_start_est_utc": null,
     "night_puffer_cold_guard": false,
-    "slope_fast_c_per_h": -0.1,
+    "slope_fast_c_per_h": -0.07,
     "pause_lead_h": 0.75,
-    "pause_t_proj_c": 18.23,
+    "pause_t_proj_c": 18.35,
     "low_load_pause": false,
     "night_setback_pause": true,
     "night_dhw_hold_active": true,
@@ -245,20 +245,20 @@
     "hours_min": 0.0,
     "hours_max": 0.0,
     "progress_pct": 100,
-    "ready_min_local": "27/12 22:31",
-    "ready_max_local": "27/12 22:31",
+    "ready_min_local": "27/12 22:35",
+    "ready_max_local": "27/12 22:35",
     "summary": "Casa già in temperatura di comfort",
     "ramp_mode_used": "eco",
     "est_cost_eur": 0.0,
     "eco_hours_min": 0.0,
     "eco_hours_max": 0.0,
-    "eco_ready_min_local": "27/12 22:31",
-    "eco_ready_max_local": "27/12 22:31",
+    "eco_ready_min_local": "27/12 22:35",
+    "eco_ready_max_local": "27/12 22:35",
     "eco_cost_eur": 0.0,
     "fast_hours_min": 0.0,
     "fast_hours_max": 0.0,
-    "fast_ready_min_local": "27/12 22:31",
-    "fast_ready_max_local": "27/12 22:31",
+    "fast_ready_min_local": "27/12 22:35",
+    "fast_ready_max_local": "27/12 22:35",
     "fast_cost_eur": 0.0,
     "extra_fast_eur": 0.0,
     "weather_used": true,
@@ -340,33 +340,13 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2026-12-27",
-    "viessmann_reads": 545,
+    "viessmann_reads": 547,
     "viessmann_writes": 11,
-    "bticino_reads": 526,
+    "bticino_reads": 528,
     "bticino_writes": 2,
     "cronjob_patches": 0,
-    "github_runs": 262,
+    "github_runs": 263,
     "recent_events": [
-      {
-        "ts": "2026-12-26T21:31:11.267456+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-12-26T21:31:13.953093+00:00",
-        "lbl": "ap_comfort_adjust",
-        "vr": 2,
-        "vw": 1
-      },
-      {
-        "ts": "2026-12-26T21:35:41.999993+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-12-26T21:41:04.222117+00:00",
         "lbl": "telemetry_poll",
@@ -2480,6 +2460,13 @@
         "lbl": "ap_comfort_adjust",
         "vr": 3,
         "vw": 2
+      },
+      {
+        "ts": "2026-12-27T21:35:44.755454+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
       }
     ]
   },
@@ -2490,8 +2477,8 @@
     "inverter_min_mod_pct": 38.9,
     "defrost_lwt_drop_p90_k": 9.3,
     "ua_building_c_24h_per_k": 0.191,
-    "recommended_target_lwt_c": 24.6,
-    "pred_autonomy_hours": 11.4,
+    "recommended_target_lwt_c": 24.7,
+    "pred_autonomy_hours": 11.3,
     "updated_utc": "2026-12-01T23:09:48.798689+00:00"
   },
   "comm_status": "online",
