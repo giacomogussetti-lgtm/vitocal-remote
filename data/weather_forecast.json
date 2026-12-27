@@ -1862,7 +1862,7 @@
     "frost_penalty_scale": 1.44,
     "tin_proj_samples_matched": 0,
     "tin_projection_mae_c": null,
-    "calibrated_utc": "2026-12-27T11:18:01.416123+00:00"
+    "calibrated_utc": "2026-12-27T11:18:26.060694+00:00"
   },
   "calibration_history": [
     {
