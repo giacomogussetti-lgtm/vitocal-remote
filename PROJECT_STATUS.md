@@ -1,18 +1,26 @@
-# PROJECT STATUS — VITOCAL REMOTE (`v71`)
+# PROJECT STATUS — VITOCAL REMOTE (`v72`)
 
-> **Ultimo aggiornamento:** `25/12/2026` | **Versione PWA/SW:** `vitocal-remote-v71` | **Test Suite:** `90/90 PASS` + `check_web_js.py 100%`
+> **Ultimo aggiornamento:** `27/12/2026` | **Versione PWA/SW:** `vitocal-remote-v72` | **Test Suite:** `91/91 PASS` + `check_web_js.py 100%`
 > **Storico dettagliato `v1–v53`:** archiviato in `docs/PROJECT_STATUS_ARCHIVE_v1_v53.md` per ridurre il consumo di token.
 
 ---
 
 ## Stato Corrente del Sistema
-- **Modalità attiva:** `comfort_home` (`enabled=True`, `T_target=18.0 °C`, `ACS=ON 45°C`, `Notte Auto 22:30–08:30`, `d6_err=0`, `cron=5m`, quota Viessmann `~44%`).
+- **Modalità attiva:** `comfort_home` (`enabled=True`, `T_target=18.0 °C`, `ACS=ON 45°C`, `Notte Auto 22:30–06:30`, `d6_err=0`, `cron=5m`, quota Viessmann `~42%`).
 - **Impianto hardware verificato (`04–25/12`):** `AWBT-M-E-AC 111.A12`, Puffer **150 L**, Grundfos `ALPHA1 L 25-60 130` su **Curva III** dal **`23/12 15:19 CET`** (`~45 W`, `+23%` portata), Gewiss `6.5 kW`, `L1` attiva solo `22:20–05:50` (verificata reale `24/12 03:01→04:01 CET` su Antilegionella `53.6→59.9 °C` a `~2.84 kW` netti), `Cod.1`: `7204=430, 7209=20, 6040=0, 6008=70, 600D=4, 7902=0`. Casa **100% elettrica** (camino aperto occasionale). Dal **`25/12 ~16:20 CET`** coibentati **`~6 m` di tubi multistrato `32–33 mm`** sul puffer (sonde vicine); i montanti verticali verso il 2° piano in intercapedine nei 2 piani vuoti sono **tubi acciaio nudi (~`1"` `DN25`)**.
 - **Tariffa bolletta configurata:** Hera Ti Tutela Casa EE 24 - V16 (6 kW non res.) → **`0.27973 €/kWh`** variabile + **`37.17 €/mese`** (`1.22 €/g`) fissi IVA/accise incluse.
 
 ---
 
-## Rilascio Corrente: `v71` (`25/12/2026`)
+## Rilascio Corrente: `v72` (`27/12/2026`)
+- **Notte Auto `22:30–06:30`, Optimum Start Meteo/ACS (`05:00–06:30`), Silent Night DHW Hold (`38 °C`) & Soft-Start `OAT ≤ 5.5 °C`**:
+  1. **Finestra Auto & Optimum Start (`scripts/autopilot.py`, `web/js/{app,commands,help}.js`)**: fine pausa Auto anticipata `08:30 → 06:30` (8h, evitando ritardo mattutino osservato il `24–27/12`). Optimum Start attivo da **`05:00–06:30`** sfruttando la coda di Silent Mode (`63%` fino alle `06:00`), integrando **`morning_solar_avg_wm2 < 90`** (`+20m`), freddo (`OAT ≤ 2.5 °C`, `+15m`) e **`dhw_needs_topup`** (`+25m` se `DHW ≤ tgt - 3.5 °C`). Cap soleggiato `35m` solo se non serve ACS e mattina luminosa (`≥ 120 W/m²`).
+  2. **Silent Night DHW Hold (`scripts/autopilot.py`, `scripts/cloud_commander.py`)**: helper `compute_night_pause_dhw_target_c` (`max(38, tgt - 7)` → `45→38 °C`) in `NIGHT_SETBACK_PAUSE` (saltato se carica ACS in corso o Antilegionella `03:00` attiva), eliminando rabbocchi notturni a vuoto (`26/12 03:40`, `27/12 06:40`). Al risveglio riapre Grundfos al Tick 1 e ripristina `45 °C` + `dhwAndHeating` atomicamente al Tick 2 (`0` ON/OFF). `cloud_commander.py` preserva `38 °C` anche su update PWA notturni.
+  3. **Post-Pause Soft-Start `OAT ≤ 5.5 °C` (`scripts/autopilot.py`)**: estesa la fascia anti-defrost `+1.5 K` da `3.5` a **`5.5 °C`** (corregge il loop `88% ↔ 4 defrost` del `27/12 08:01` a `+4.0..+4.5 °C` umidi). Bump SW **`vitocal-remote-v72`** (`91/91` test PASS).
+
+---
+
+## Rilascio Precedente: `v71` (`25/12/2026`)
 - **Fix Sync/Refresh GitHub (42× più veloce), Auto-Sync al risveglio, Anti-Pinch-Zoom Samsung/Android & Fix Box Grigi Sinottico (Samsung Auto Dark Mode)**:
   1. **Sync `SHA + raw@SHA` gzipped (`web/js/app.js`, `web/js/commands.js`, `web/sw.js`)**: evita i `15.45 MB` non compressi di `api.github.com/.../contents` con `Accept: vnd.github.v3.raw`, risolvendo l'HEAD SHA (`commits/main`) e scaricando `raw.githubusercontent.com/<sha>/data/cloud_telemetry.jsonl` (`~368 KB` gzipped, no-op istantaneo se SHA invariato, fallback API per repo privati). Parallelizzate con `Promise.all` le 4 fetch di `refreshAutopilotStatus`, rimosso `./api/status` 404 su `github.io`, escluso cross-origin dal fetch handler SW.
   2. **Auto-Sync Resume, Timeout & Spinner (`web/js/app.js`, `web/css/styles.css`)**: aggiunto `fetchWithTimeout` (`AbortController`), auto-sync su `visibilitychange`/`pageshow`/`online` (elimina i buchi di 50 min al rientro dal background), tap manuale su `🔄` che sblocca sync lenti (`≥ 3s`), spinner `.btn-header.is-syncing` visibile anche su `≤ 540px`.
@@ -33,26 +41,9 @@
 
 ---
 
-## Rilascio Precedente: `v69` (`23/12/2026`)
-- **Fix target/Shift Comfort, guardia `day_preheat`/ACS, falso `Recupero Olio`, micro-glitch ViCare UI & Grundfos Curva III**:
-  1. **`scripts/cloud_commander.py` (`autopilot_update_comfort_targets`)**: quando si aggiornano solo ACS o Notte (senza cambiare `comfort_target_temp_c` né `comfort_ramp_mode`), preserva `Shift`/`SP`/`comfort_last_curve_write_utc` e `day_preheat`, evitando i tagli spuri visti alle `12:50` (`+3 → +1`) e `14:05` (`+3 → +2`). Negli altri casi passa `prev_phase`/`current_shift` e applica guardia `EWT 7209`.
-  2. **`scripts/autopilot.py`**: `trim_k += 1` usa `min(base_target_eval, eff_target_t)` (niente drift da `day_preheat +0.3 °C`) ed è bloccato durante ACS attiva o entro `90 min` da uno `Shift` in discesa; rinviate le scritture `Shift` durante carica ACS (`is_dhw_now`).
-  3. **Falso `Recupero Olio` + Epoch Grundfos Curva III (`0.045 kW` dal `23/12 14:19Z`)**: `detect_oil_recovery_events` (Python/JS) abortisce ora su blackout/offline o ACS entro `16 min` (rimosso falso `15:15`). Aggiornato `gf_kw` da `0.030` a `0.045 kW` post-`2026-12-23T14:19:00Z` in `storage/analytics.py`, `web/js/analytics.js`, `web/js/charts.js` e `web/js/synoptic.js`.
-  4. **Micro-glitch ViCare (`web/js/app.js`, `web/js/commands.js`, `web/js/synoptic.js`)**: introdotto `resolveLiveDisplaySample` così un singolo poll `unreachable` (`≤ 12 min`, BTicino live) non scatena banner rosso OFFLINE né `--` in Sinottico/Home, mostrando banner ambra + `· ⏳ ritardo ViCare`. Mappati `NIGHT_SETBACK_PAUSE`/`LOW_LOAD_PAUSE` → `PAUSA NOTTE 🌙` e `SCHEDULED_WAIT` → `ATTESA ARRIVO 🗓️`. Bump SW **`vitocal-remote-v69`**.
-
----
-
-## Rilascio Precedente: `v68` (`23/12/2026`)
-- Sostituita la battuta `19.0 °C` (`skeptic`) poco incisiva con **`«19 gradi?! Ma almeno un pile e le calze di lana ve li siete messi?»`** e bump SW **`vitocal-remote-v68`**.
-
----
-
-## Rilascio Precedente: `v67` (`23/12/2026`)
-- **"Donatina Meter" (`web/icons/mood/mood-01-saint.webp`..`mood-10-inferno.webp`, `170.8 KB`)**: 10 ritratti Nano Banana 3 (sorgenti raw escluse via `.gitignore`), stage `#homeMamaStage` con fumetto cliccabile sopra il dial `#cardHomeComfort` + banner giudicanti `#cmdConfirmMamaBox`/`#comfortActMamaBox`. Rimossa card ridondante `#homeEnergyQuickCard`.
-
----
-
-## Rilasci Precedenti (`v54–v66`, sintesi)
+## Rilasci Precedenti (`v54–v69`, sintesi)
+- **`v69`**: `cloud_commander` preserva `Shift`/`SP` su ACS/Notte; guardie `trim_k`/`day_preheat`/ACS; oil abort blackout; epoch Grundfos Curva III (`0.045 kW` dal `23/12 14:19Z`); `resolveLiveDisplaySample`.
+- **`v67–v68`**: **"Donatina Meter"** (10 WebP `mood-01..10`, `#homeMamaStage` + banner giudicanti; battuta `19.0 °C` affinata in `v68`).
 - **`v66`**: barra conferma contestuale inline (3 slot `.home-dirty-slot`) in `#cardHomeComfort` + `#homeSummerDirtyBar`.
 - **`v65`**: badge fascia `17.0–18.5 °C` (`Clima mite · Assenza 1–2 giorni`).
 - **`v64`**: DHW annidata in `RISCALDAMENTO CASA`, modale `#tempGuideModal`, fix ETA piccoli scarti e `"Domani"`, copy IT & `modal-open`/`Escape`.

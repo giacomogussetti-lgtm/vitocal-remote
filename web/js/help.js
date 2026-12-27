@@ -31,8 +31,8 @@ const HELP_CATALOG = {
   },
   home_comfort_night: {
     title: "🌙 Riduzione Notturna",
-    what: "Il riscaldamento resta sempre attivo e protetto. Puoi scegliere tra 3 opzioni: «☀️ Stessa del giorno» (nessun abbassamento), «✨ Automatica» (abbassa da sola di 1,0–1,5 °C in base al meteo e gestisce automaticamente la fascia 22:30–08:30 con risveglio anticipato) oppure «🎛️ Manuale» (imposti tu sia i gradi sia gli orari).",
-    impact: "Abbassando la soglia notturna la pompa può riposare mentre dormite, evitando sbrinamenti inutili. In «✨ Automatica» il valore scelto resta bloccato per tutta la notte, il risveglio viene anticipato dolcemente (0–90 min dopo le 06:00) se serve e la ripartenza è morbida. Se il puffer scende sotto 14 °C si riaccende da sola.",
+    what: "Il riscaldamento resta sempre attivo e protetto. Puoi scegliere tra 3 opzioni: «☀️ Stessa del giorno» (nessun abbassamento), «✨ Automatica» (abbassa da sola di 1,0–1,5 °C in base al meteo e gestisce automaticamente la fascia 22:30–06:30 con anticipo intelligente fino alle 05:00) oppure «🎛️ Manuale» (imposti tu sia i gradi sia gli orari).",
+    impact: "Abbassando la soglia notturna la pompa riposa mentre dormite e sospende i rabbocchi acqua calda a vuoto (soglia di sicurezza 38 °C, Antilegionella delle 03:00 sempre intatta). In «✨ Automatica» anticipa dolcemente tra 05:00 e 06:30 se fuori è nuvoloso/freddo o serve acqua calda, così alle 08:00 casa è in temperatura con meno defrost. Se il puffer scende sotto 14 °C si riaccende da sola.",
     tip: "Se la casa è ancora fredda dopo un arrivo, la riduzione notturna si sospende da sola finché non si raggiunge il caldo desiderato. Dopo ogni modifica premi «✅ Conferma e Invia»."
   },
   home_comfort_dhw: {

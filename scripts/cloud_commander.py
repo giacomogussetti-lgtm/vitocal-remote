@@ -1041,6 +1041,7 @@ def execute_command(
                 compute_comfort_desired_shift,
                 compute_comfort_smart_target,
                 compute_comfort_warmup_eta,
+                compute_night_pause_dhw_target_c,
                 eval_comfort_custom_night_schedule,
                 _get_rome_tz,
                 _load_recent_samples,
@@ -1332,6 +1333,7 @@ def execute_command(
                 compute_comfort_desired_shift,
                 compute_comfort_smart_target,
                 compute_comfort_warmup_eta,
+                compute_night_pause_dhw_target_c,
                 eval_comfort_custom_night_schedule,
                 _is_dhw_charging_sample,
                 _get_rome_tz,
@@ -1493,6 +1495,12 @@ def execute_command(
                 live_comp_active = (v_tel.get("compressor_active") == 1) or (float(v_tel.get("compressor_modulation_percent") or 0.0) > 0.0)
                 live_ewt = v_tel.get("pdc_return_temp_c")
                 live_dhw_charging = _is_dhw_charging_sample(v_tel)
+                leg_running_cmd = (str(st.get("legionella_status") or "") == "running")
+                cmd_dhw_target = (
+                    compute_night_pause_dhw_target_c(new_dhw)
+                    if (night_pause_now and dhw_on and not leg_running_cmd and not live_dhw_charging)
+                    else effective_dhw
+                )
                 prev_ph = str(st.get("comfort_phase") or "")
                 ramp_mode_now = str(cfg_eff.get("comfort_ramp_mode") or "eco").lower()
 
@@ -1527,7 +1535,7 @@ def execute_command(
                         ok_r, msg_r = v_conn.set_reduced_temperature(float(sp_int))
                         v_writes += 1
                         v_reads += 1
-                    ok_d, msg_d = v_conn.set_dhw_temperature(effective_dhw)
+                    ok_d, msg_d = v_conn.set_dhw_temperature(cmd_dhw_target)
                     v_writes += 1
                     v_reads += 1
                 else:
@@ -1560,7 +1568,7 @@ def execute_command(
                     ok_c, msg_c = v_conn.set_heating_curve(slope=0.6, shift=desired_shift)
                     ok_n, msg_n = v_conn.set_normal_temperature(float(sp_int))
                     ok_r, msg_r = v_conn.set_reduced_temperature(float(sp_int))
-                    ok_d, msg_d = v_conn.set_dhw_temperature(effective_dhw)
+                    ok_d, msg_d = v_conn.set_dhw_temperature(cmd_dhw_target)
                     v_writes += 4
                     v_reads += 4
 
@@ -1646,6 +1654,8 @@ def execute_command(
                 sp_upd["night_sched_start"] = str(night_sched_upd["start_hhmm"])
                 sp_upd["night_sched_end"] = str(night_sched_upd["end_hhmm"])
                 sp_upd["night_setback_pause"] = bool(night_pause_now)
+                sp_upd["night_dhw_hold_active"] = bool(night_pause_now and dhw_on and not leg_running_cmd)
+                sp_upd["night_dhw_target_c"] = int(cmd_dhw_target) if dhw_on else None
                 if sp_upd["night_sched_active"]:
                     sp_upd["effective_target_c"] = round(eval_t_live, 1)
                     sp_upd["offset_c"] = round(eval_t_live - eval_t, 1)
@@ -1694,9 +1704,9 @@ def execute_command(
             else:
                 night_note = (
                     (
-                        f", Notte Auto (22:30–08:30)"
+                        f", Notte Auto (22:30–06:30)"
                         if saved_cfg.get("comfort_night_sched_mode", "auto") == "auto"
-                        else f", Notte {float(saved_cfg.get('comfort_night_sched_temp_c') or 17.0):.1f}°C ({saved_cfg.get('comfort_night_sched_start') or '22:30'}–{saved_cfg.get('comfort_night_sched_end') or '08:30'})"
+                        else f", Notte {float(saved_cfg.get('comfort_night_sched_temp_c') or 17.0):.1f}°C ({saved_cfg.get('comfort_night_sched_start') or '22:30'}–{saved_cfg.get('comfort_night_sched_end') or '06:30'})"
                     )
                     if saved_cfg.get("comfort_night_sched_enabled")
                     else ""

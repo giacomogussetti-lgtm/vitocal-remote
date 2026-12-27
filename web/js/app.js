@@ -3,7 +3,7 @@
  * Manages GitHub Sync, Direct API requests, PWA lifecycle, and UI navigation.
  */
 
-const APP_VERSION = "v71";
+const APP_VERSION = "v72";
 window.APP_VERSION = APP_VERSION;
 
 const BOOT_TIPS = [
@@ -12,7 +12,7 @@ const BOOT_TIPS = [
   { cat: "🔥 MODULAZIONE CONTINUA", text: "A casa abitata (18–21 °C), la modulazione continua dolce al 30–45% (o una leggera riduzione notturna di 1–1,5 °C) evita riaccensioni pesanti all'88%." },
   { cat: "🎛️ TERMOSTATO A MURO", text: "Non modificare la temperatura dal BTicino in corridoio: serve solo come relè della pompa Grundfos. Cambia sempre i gradi da questa app!" },
   { cat: "☀️ PAUSA SOLARE", text: "Quando il sole scalda la casa oltre il target (+0,5 °C), l'Autopilota ferma PdC e Grundfos conservando il calore nel puffer da 150 L." },
-  { cat: "🌙 RIDUZIONE NOTTURNA AUTOMATICA", text: "Con «✨ Automatica» (22:30–08:30) la pompa riposa di notte e anticipa dolcemente prima del risveglio solo se serve, evitando picchi all'88% e defrost inutili." },
+  { cat: "🌙 RIDUZIONE NOTTURNA AUTOMATICA", text: "Con «✨ Automatica» (22:30–06:30) la pompa riposa di notte, sospende i rabbocchi ACS a vuoto e anticipa dolcemente (fino alle 05:00) per casa calda alle 08:00." },
   { cat: "🚿 ACQUA CALDA (ACS)", text: "Tra le 15:00 e le 16:30 «ACS Pre-Sera» può pre-caricare il bollitore di +2 °C con aria esterna più calda per risparmiare prima delle docce." },
   { cat: "🛡️ SICUREZZA 6,5 kW", text: "La resistenza elettrica (L1) è abilitata solo di notte (22:20–05:50) in Silent Mode per non superare mai il limite carichi Gewiss da 6,5 kW." },
   { cat: "📊 GRAFICI INTERATTIVI", text: "Nella scheda Grafici puoi attivare «Setpoint Casa Richiesto», COP istantaneo e vedere i marker automatici di Defrost e Recupero Olio." },

@@ -2290,7 +2290,7 @@ const homeTabState = {
   nightSchedMode: "auto",
   nightSchedTempC: 17.0,
   nightSchedStart: "22:30",
-  nightSchedEnd: "08:30",
+  nightSchedEnd: "06:30",
   rampMode: "eco",
   arrivalTargetIso: null,
   modalRampMode: "eco",
@@ -3112,7 +3112,7 @@ const MAMA_MOOD_TIERS = [
     tier: 0,
     key: "saint",
     cls: "is-mood-saint",
-    img: "icons/mood/mood-01-saint.webp?v=71",
+    img: "icons/mood/mood-01-saint.webp?v=72",
     badge: "😇",
     anim: "pop",
     quotes: [
@@ -3130,7 +3130,7 @@ const MAMA_MOOD_TIERS = [
     tier: 1,
     key: "ecstatic",
     cls: "is-mood-ecstatic",
-    img: "icons/mood/mood-02-ecstatic.webp?v=71",
+    img: "icons/mood/mood-02-ecstatic.webp?v=72",
     badge: "🤩",
     anim: "pop",
     quotes: [
@@ -3148,7 +3148,7 @@ const MAMA_MOOD_TIERS = [
     tier: 2,
     key: "proud",
     cls: "is-mood-proud",
-    img: "icons/mood/mood-03-proud.webp?v=71",
+    img: "icons/mood/mood-03-proud.webp?v=72",
     badge: "😉",
     anim: "pop",
     quotes: [
@@ -3166,7 +3166,7 @@ const MAMA_MOOD_TIERS = [
     tier: 3,
     key: "happy",
     cls: "is-mood-happy",
-    img: "icons/mood/mood-04-happy.webp?v=71",
+    img: "icons/mood/mood-04-happy.webp?v=72",
     badge: "😊",
     anim: "pop",
     quotes: [
@@ -3184,7 +3184,7 @@ const MAMA_MOOD_TIERS = [
     tier: 4,
     key: "sideeye",
     cls: "is-mood-sideeye",
-    img: "icons/mood/mood-05-sideeye.webp?v=71",
+    img: "icons/mood/mood-05-sideeye.webp?v=72",
     badge: "😏",
     anim: "warn",
     quotes: [
@@ -3204,7 +3204,7 @@ const MAMA_MOOD_TIERS = [
     tier: 5,
     key: "skeptic",
     cls: "is-mood-skeptic",
-    img: "icons/mood/mood-06-skeptic.webp?v=71",
+    img: "icons/mood/mood-06-skeptic.webp?v=72",
     badge: "🤨",
     anim: "warn",
     quotes: [
@@ -3224,7 +3224,7 @@ const MAMA_MOOD_TIERS = [
     tier: 6,
     key: "annoyed",
     cls: "is-mood-annoyed",
-    img: "icons/mood/mood-07-annoyed.webp?v=71",
+    img: "icons/mood/mood-07-annoyed.webp?v=72",
     badge: "😒",
     anim: "warn",
     quotes: [
@@ -3244,7 +3244,7 @@ const MAMA_MOOD_TIERS = [
     tier: 7,
     key: "angry",
     cls: "is-mood-angry",
-    img: "icons/mood/mood-08-angry.webp?v=71",
+    img: "icons/mood/mood-08-angry.webp?v=72",
     badge: "😠",
     anim: "rage",
     quotes: [
@@ -3264,7 +3264,7 @@ const MAMA_MOOD_TIERS = [
     tier: 8,
     key: "furious",
     cls: "is-mood-furious",
-    img: "icons/mood/mood-09-furious.webp?v=71",
+    img: "icons/mood/mood-09-furious.webp?v=72",
     badge: "🤬",
     anim: "rage",
     quotes: [
@@ -3284,7 +3284,7 @@ const MAMA_MOOD_TIERS = [
     tier: 9,
     key: "inferno",
     cls: "is-mood-inferno",
-    img: "icons/mood/mood-10-inferno.webp?v=71",
+    img: "icons/mood/mood-10-inferno.webp?v=72",
     badge: "🔥",
     anim: "rage",
     quotes: [
@@ -3761,7 +3761,7 @@ function initHomeTabUI() {
     const nMode = homeTabState.nightSchedMode === "manual" ? "manual" : "auto";
     const nT = Number(homeTabState.nightSchedTempC);
     const effNStart = nMode === "auto" ? "22:30" : (homeTabState.nightSchedStart || "22:30");
-    const effNEnd = nMode === "auto" ? "08:30" : (homeTabState.nightSchedEnd || "08:30");
+    const effNEnd = nMode === "auto" ? "06:30" : (homeTabState.nightSchedEnd || "06:30");
     if (nEn && nMode === "manual" && effNStart === effNEnd) {
       showToast("⚠️ L'orario di inizio e fine notte non possono coincidere.");
       return;
@@ -3773,7 +3773,7 @@ function initHomeTabUI() {
     );
     const nightLine = nEn
       ? (nMode === "auto"
-        ? `\n🌙 Notte: Automatica (~${recNightApp.targetC.toFixed(1)} °C, 22:30–08:30)`
+        ? `\n🌙 Notte: Automatica (~${recNightApp.targetC.toFixed(1)} °C, 22:30–06:30)`
         : `\n🌙 Notte: Manuale ${nT.toFixed(1)} °C (${effNStart}–${effNEnd})`)
       : "\n🌙 Notte: Stessa del giorno";
     const acsLine = dOn ? `🚿 Acqua Calda: ACCESA (${dC} °C)` : "🚿 Acqua Calda: SPENTA";
@@ -4007,7 +4007,7 @@ function buildLivePhaseTechDetailHtml(cfg, st, s) {
   const hasNightSched = Boolean(mode === "comfort_home" && sp.night_sched_enabled);
   const nightModeLbl = sp.night_sched_mode === "manual" ? "Manuale" : "Automatica";
   const nightStartDisp = sp.night_sched_mode === "manual" ? (sp.night_sched_start || "22:30") : "22:30";
-  const nightEndDisp = sp.night_sched_mode === "manual" ? (sp.night_sched_end || "08:30") : "08:30";
+  const nightEndDisp = sp.night_sched_mode === "manual" ? (sp.night_sched_end || "06:30") : "06:30";
   const nightStateLbl = sp.night_sched_bypassed_freeze
     ? "sospesa per gelo intenso"
     : (sp.night_optimum_start_active
@@ -4162,7 +4162,7 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
     if (cPh === "NIGHT_SETBACK_PAUSE") {
       const isManN = String(smartPlan.night_sched_mode || cfg.comfort_night_sched_mode || "auto").toLowerCase() === "manual";
       const nStart = isManN ? (smartPlan.night_sched_start || cfg.comfort_night_sched_start || "22:30") : "22:30";
-      const nEnd = isManN ? (smartPlan.night_sched_end || cfg.comfort_night_sched_end || "08:30") : "08:30";
+      const nEnd = isManN ? (smartPlan.night_sched_end || cfg.comfort_night_sched_end || "06:30") : "06:30";
       const txt = gfOn
         ? `🌙 Notte: scarica calore residuo (${tInTxt} / ${cT.toFixed(1)} °C)`
         : `🌙 Pausa notturna: PdC spenta (${tInTxt} / ${cT.toFixed(1)} °C)`;
@@ -4226,13 +4226,13 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
       if (reg === "night_custom") {
         const isManNC = String(smartPlan.night_sched_mode || cfg.comfort_night_sched_mode || "auto").toLowerCase() === "manual";
         const ncStart = isManNC ? (smartPlan.night_sched_start || "22:30") : "22:30";
-        const ncEnd = isManNC ? (smartPlan.night_sched_end || "08:30") : "08:30";
+        const ncEnd = isManNC ? (smartPlan.night_sched_end || "06:30") : "06:30";
         lbl = `🌙 Riduzione notturna${powerHint} · Mantiene ${cT.toFixed(1)}\u00A0°C`;
         whatTxt = `È attiva la riduzione notturna (${ncStart}–${ncEnd}): casa mantiene dolcemente ${cT.toFixed(1)} °C invece di ${baseCT.toFixed(1)} °C.`;
         impactTxt = "Si spegne automaticamente se la casa torna sopra soglia e riparte da sola verso la temperatura giorno a fine fascia.";
       } else if (reg === "night_optimum_start" || smartPlan.night_optimum_start_active) {
         lbl = `🌅 Anticipo risveglio${powerHint} · Preriscalda verso ${baseCT.toFixed(1)}\u00A0°C`;
-        whatTxt = `L'anticipo intelligente (Optimum Start) ha avviato il riscaldamento dolcemente prima della fine fascia (08:30) in base a calo e temperatura puffer.`;
+        whatTxt = `L'anticipo intelligente (Optimum Start) ha avviato il riscaldamento dolcemente prima della fine fascia (06:30) in base a calo, meteo e acqua calda.`;
         impactTxt = "Scalda il massetto con rampa dolce anti-defrost così al risveglio trovi il pavimento già tiepido senza picchi all'88%.";
       } else if (reg === "night_eco" || reg === "night_eco_mild") {
         lbl = `🌙 Eco Notte${powerHint} · Riposo dolce ${cT.toFixed(1)} °C`;
@@ -4367,7 +4367,7 @@ function computeParentFriendlyLivePhase(cfg, st, s) {
 function computeRecommendedNightTempClient(baseTargetC, startHhmm, endHhmm, oatC, weatherForecast) {
   const baseR = Math.round(Number(baseTargetC || 18.0) * 10) / 10;
   const sm = hhmmToMinutes(startHhmm || "22:30");
-  const em = hhmmToMinutes(endHhmm || "08:30");
+  const em = hhmmToMinutes(endHhmm || "06:30");
   let wH = 10.0;
   if (sm !== em) {
     wH = sm > em ? ((1440 - sm) + em) / 60.0 : (em - sm) / 60.0;
@@ -4457,7 +4457,7 @@ function renderHomeTab() {
   const cfgNightMode = String(cfg.comfort_night_sched_mode || "auto").toLowerCase() === "manual" ? "manual" : "auto";
   const cfgNightTemp = cfg.comfort_night_sched_temp_c != null ? Number(cfg.comfort_night_sched_temp_c) : 17.0;
   const cfgNightStart = String(cfg.comfort_night_sched_start || "22:30");
-  const cfgNightEnd = String(cfg.comfort_night_sched_end || "08:30");
+  const cfgNightEnd = String(cfg.comfort_night_sched_end || "06:30");
   const cfgRampModeRaw = String(cfg.comfort_ramp_mode || "eco").toLowerCase() === "fast" ? "fast" : "eco";
   const cfgArrivalIso = cfg.comfort_arrival_target_utc || null;
   const cfgRampEffective = cfgArrivalIso ? "arrival" : cfgRampModeRaw;
@@ -4668,7 +4668,7 @@ function renderHomeTab() {
   const nightModeEff = homeTabState.nightSchedMode === "manual" ? "manual" : "auto";
   const nightSegVal = !homeTabState.nightSchedEnabled ? "off" : (nightModeEff === "manual" ? "manual" : "auto");
   const effNightStart = nightModeEff === "auto" ? "22:30" : (homeTabState.nightSchedStart || "22:30");
-  const effNightEnd = nightModeEff === "auto" ? "08:30" : (homeTabState.nightSchedEnd || "08:30");
+  const effNightEnd = nightModeEff === "auto" ? "06:30" : (homeTabState.nightSchedEnd || "06:30");
   const spN = (st && st.comfort_smart_plan) || {};
   const recNightLive = computeRecommendedNightTempClient(
     homeTabState.targetTempC,
@@ -4708,7 +4708,7 @@ function renderHomeTab() {
         nightAutoSum.textContent = recNightLive.reason;
       } else {
         const lockNote = useLockedNightAuto ? " · fisso per stanotte" : "";
-        nightAutoSum.textContent = `✨ Orario automatico 22:30 → 08:30 (anticipa da sola al mattino se serve). Stanotte punta a ${effAutoNightC.toFixed(1)} °C (−${effAutoDeltaC.toFixed(1)} °C${lockNote}). ${recNightLive.reason.replace(/^✨\s*/, "")}`;
+        nightAutoSum.textContent = `✨ Orario automatico 22:30 → 06:30 (anticipa fino alle 05:00 se nuvoloso/freddo o serve acqua calda, così casa è pronta alle 08:00). Stanotte punta a ${effAutoNightC.toFixed(1)} °C (−${effAutoDeltaC.toFixed(1)} °C${lockNote}). ${recNightLive.reason.replace(/^✨\s*/, "")}`;
       }
     }
   }
@@ -4722,7 +4722,7 @@ function renderHomeTab() {
     }
   }
   if (selNightStart && document.activeElement !== selNightStart) selNightStart.value = homeTabState.nightSchedStart || "22:30";
-  if (selNightEnd && document.activeElement !== selNightEnd) selNightEnd.value = homeTabState.nightSchedEnd || "08:30";
+  if (selNightEnd && document.activeElement !== selNightEnd) selNightEnd.value = homeTabState.nightSchedEnd || "06:30";
   if (nightHint) {
     if (homeTabState.nightSchedEnabled) {
       const liveTag = (cfgNightEnabled && spN.night_sched_bypassed_freeze)
@@ -5062,7 +5062,7 @@ window.computeNextAutoLegionellaNotice = computeNextAutoLegionellaNotice;
       || (nightModeEff === "manual" && (
         Math.abs(homeTabState.nightSchedTempC - cfgNightTemp) >= 0.1
         || (homeTabState.nightSchedStart || "22:30") !== cfgNightStart
-        || (homeTabState.nightSchedEnd || "08:30") !== cfgNightEnd
+        || (homeTabState.nightSchedEnd || "06:30") !== cfgNightEnd
       ))
     ))
   );

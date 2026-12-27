@@ -4831,10 +4831,13 @@ def test_79_v58_adaptive_night_temp_and_post_pause_trim_guard(cfg_file: Path, st
                     assert rr["bypassed_freeze"] is False and rr["delta_c"] in (1.0, 1.5), f"Unexpected delta {rr} for {(bt, n_min, d_max)}"
 
     # 2) eval_comfort_custom_night_schedule: auto vs manual & freeze bypass
-    cfg_auto = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_target_temp_c=18.0, comfort_night_sched_enabled=True, comfort_night_sched_mode="auto", comfort_night_sched_temp_c=17.0, comfort_night_sched_start="22:30", comfort_night_sched_end="08:30")
+    cfg_auto = dict(autopilot.DEFAULT_CONFIG, enabled=True, mode="comfort_home", comfort_target_temp_c=18.0, comfort_night_sched_enabled=True, comfort_night_sched_mode="auto", comfort_night_sched_temp_c=17.0, comfort_night_sched_start="22:30", comfort_night_sched_end="06:30")
     cfg_man = dict(cfg_auto, comfort_night_sched_mode="manual", comfort_night_sched_temp_c=17.0)
+    # On 8h (22:30-06:30) at 18.0 C / night_min=0.0 C, est_drop < 1.15 -> -1.0 C (17.0 C); at night_min=-1.5 C -> -1.5 C (16.5 C)
     res_auto = autopilot.eval_comfort_custom_night_schedule(18.0, 17.8, datetime(2026, 12, 23, 23, 0, tzinfo=tz), cfg_auto, oat_c=1.0, upcoming_night_min_oat_c=0.0, next_day_max_oat_c=8.0, next_day_max_solar_wm2=250.0)
-    assert res_auto["active"] is True and res_auto["mode"] == "auto" and res_auto["night_target_c"] == 16.5
+    assert res_auto["active"] is True and res_auto["mode"] == "auto" and res_auto["night_target_c"] == 17.0
+    res_auto_cold = autopilot.eval_comfort_custom_night_schedule(18.0, 17.8, datetime(2026, 12, 23, 23, 0, tzinfo=tz), cfg_auto, oat_c=0.0, upcoming_night_min_oat_c=-1.5, next_day_max_oat_c=8.0, next_day_max_solar_wm2=250.0)
+    assert res_auto_cold["active"] is True and res_auto_cold["mode"] == "auto" and res_auto_cold["night_target_c"] == 16.5
     res_man = autopilot.eval_comfort_custom_night_schedule(18.0, 17.8, datetime(2026, 12, 23, 23, 0, tzinfo=tz), cfg_man, oat_c=1.0, upcoming_night_min_oat_c=0.0, next_day_max_oat_c=8.0, next_day_max_solar_wm2=250.0)
     assert res_man["active"] is True and res_man["mode"] == "manual" and res_man["night_target_c"] == 17.0
     res_auto_frz = autopilot.eval_comfort_custom_night_schedule(18.0, 17.8, datetime(2026, 12, 23, 23, 0, tzinfo=tz), cfg_auto, oat_c=-6.0, upcoming_night_min_oat_c=-8.0, next_day_max_oat_c=-1.0)
@@ -4900,7 +4903,7 @@ def test_79_v58_adaptive_night_temp_and_post_pause_trim_guard(cfg_file: Path, st
 
     assert autopilot.DEFAULT_CONFIG["comfort_night_sched_mode"] == "auto"
     assert autopilot.DEFAULT_CONFIG["comfort_night_sched_start"] == "22:30"
-    assert autopilot.DEFAULT_CONFIG["comfort_night_sched_end"] == "08:30"
+    assert autopilot.DEFAULT_CONFIG["comfort_night_sched_end"] == "06:30"
 
     html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
     css_src = (BASE_DIR / "web" / "css" / "styles.css").read_text(encoding="utf-8")
@@ -4911,7 +4914,7 @@ def test_79_v58_adaptive_night_temp_and_post_pause_trim_guard(cfg_file: Path, st
     assert "homeNightSegCtrl" in html_src and "homeNightAutoSummary" in html_src and "homeNightManualRow" in html_src
     assert ".home-seg-ctrl" in css_src and ".home-night-auto-summary" in css_src
     assert "computeRecommendedNightTempClient" in cmd_js and "comfort_night_sched_mode" in cmd_js
-    assert "22:30–08:30" in help_js
+    assert "22:30–06:30" in help_js
     assert 'const APP_VERSION = "v' in app_js and "CACHE_NAME = 'vitocal-remote-v" in sw_js
 
 
@@ -4925,13 +4928,13 @@ def test_80_v59_auto_night_safety_guards_and_modern_ui(cfg_file: Path, st_file: 
         comfort_night_sched_enabled=True,
         comfort_night_sched_mode="auto",
         comfort_night_sched_start="22:30",
-        comfort_night_sched_end="08:30",
+        comfort_night_sched_end="06:30",
     )
 
     # A) Mid-night weather drift lock + live polar freeze override (OAT <= -6.0 C)
     res_lock1 = autopilot.eval_comfort_custom_night_schedule(
         18.0, 17.8, datetime(2026, 12, 23, 23, 0, tzinfo=tz), cfg_auto,
-        prev_latched=False, oat_c=2.0, upcoming_night_min_oat_c=1.5,
+        prev_latched=False, oat_c=0.0, upcoming_night_min_oat_c=-1.5,
         next_day_max_oat_c=8.0, next_day_max_solar_wm2=250.0,
     )
     assert res_lock1["active"] is True and res_lock1["night_target_c"] == 16.5 and res_lock1["auto_locked_temp_c"] == 16.5
@@ -4939,7 +4942,7 @@ def test_80_v59_auto_night_safety_guards_and_modern_ui(cfg_file: Path, st_file: 
     # Open-Meteo turns cloudy (+2.0 C max, 0 W/m2) at 01:30 -> lock holds 16.5 C (no mid-night flip to 17.0!)
     res_lock2 = autopilot.eval_comfort_custom_night_schedule(
         18.0, 16.9, datetime(2026, 12, 24, 1, 30, tzinfo=tz), cfg_auto,
-        prev_latched=True, oat_c=2.0, upcoming_night_min_oat_c=1.5,
+        prev_latched=True, oat_c=0.0, upcoming_night_min_oat_c=-1.5,
         next_day_max_oat_c=2.0, next_day_max_solar_wm2=0.0,
         prev_auto_locked_temp_c=res_lock1["auto_locked_temp_c"],
     )
@@ -5070,58 +5073,57 @@ def test_81_v60_optimum_start_post_pause_soft_start_and_ewt_7209_stepdown(cfg_fi
         comfort_night_sched_enabled=True,
         comfort_night_sched_mode="auto",
         comfort_night_sched_start="22:30",
-        comfort_night_sched_end="08:30",
+        comfort_night_sched_end="06:30",
     )
 
-    # 1) Optimum Start — mild night (gap=0.5 C, slope=-0.05 C/h) -> NO early start at 08:00
+    # 1) Optimum Start — mild night (gap=0.5 C, slope=-0.05 C/h) -> NO early start at 06:00
     r_mild = autopilot.eval_comfort_custom_night_schedule(
-        18.0, 17.5, datetime(2026, 12, 24, 8, 0, tzinfo=tz), cfg_auto,
-        prev_latched=True, oat_c=2.0, slope_c_h=-0.05, buf_temp_c=25.0,
+        18.0, 17.5, datetime(2026, 12, 24, 6, 0, tzinfo=tz), cfg_auto,
+        prev_latched=True, oat_c=3.0, slope_c_h=-0.05, buf_temp_c=25.0,
         prev_auto_locked_temp_c=17.0,
     )
     assert r_mild["active"] is True and r_mild["optimum_start_active"] is False
 
-    # 2) Optimum Start — cold/fast drop (gap=1.2 C, slope=-0.20 C/h, buf=21 C -> lead ~76m)
-    #    Triggers at 07:20 (70m before 08:30) and latches awake even if T_in ticks up at 07:40!
+    # 2) Optimum Start — cold/fast drop (gap=1.2 C, slope=-0.20 C/h, buf=21 C, OAT=0.4 -> lead ~86m)
+    #    Triggers at 05:20 (70m before 06:30) and latches awake even if T_in ticks up at 05:40!
     r_opt = autopilot.eval_comfort_custom_night_schedule(
-        18.0, 16.8, datetime(2026, 12, 24, 7, 20, tzinfo=tz), cfg_auto,
+        18.0, 16.8, datetime(2026, 12, 24, 5, 20, tzinfo=tz), cfg_auto,
         prev_latched=True, oat_c=0.4, slope_c_h=-0.20, buf_temp_c=21.0,
         prev_auto_locked_temp_c=16.5,
     )
     assert r_opt["active"] is False and r_opt["optimum_start_active"] is True and 65 <= r_opt["optimum_start_lead_min"] <= 90
     r_latch = autopilot.eval_comfort_custom_night_schedule(
-        18.0, 17.6, datetime(2026, 12, 24, 7, 40, tzinfo=tz), cfg_auto,
+        18.0, 17.6, datetime(2026, 12, 24, 5, 40, tzinfo=tz), cfg_auto,
         prev_latched=False, oat_c=0.4, slope_c_h=+0.10, buf_temp_c=28.0,
         prev_optimum_start_active=True,
     )
     assert r_latch["active"] is False and r_latch["optimum_start_active"] is True
 
-    # 3) Sunrise COP guard: when next_2h_oat >= oat + 2.0 (sun rising) and drop < 0.18, cap lead at 45m
-    #    At 07:35 (55m before 08:30) waits; at 07:50 (40m before 08:30) starts!
+    # 3) Sunrise COP guard: when next_2h_oat >= oat + 2.0 (sunny morning >=120 W/m2) and drop < 0.18, cap lead at 35m
+    #    At 05:45 (45m before 06:30) waits; at 06:00 (30m before 06:30) starts!
     r_sun_wait = autopilot.eval_comfort_custom_night_schedule(
-        18.0, 16.8, datetime(2026, 12, 24, 7, 35, tzinfo=tz), cfg_auto,
+        18.0, 16.8, datetime(2026, 12, 24, 5, 45, tzinfo=tz), cfg_auto,
         prev_latched=True, oat_c=0.4, slope_c_h=-0.13, buf_temp_c=24.6,
-        next_2h_oat_c=2.8, prev_auto_locked_temp_c=16.5,
+        next_2h_oat_c=2.8, morning_solar_avg_wm2=180.0, prev_auto_locked_temp_c=16.5,
     )
     assert r_sun_wait["active"] is True and r_sun_wait["optimum_start_active"] is False
     r_sun_go = autopilot.eval_comfort_custom_night_schedule(
-        18.0, 16.8, datetime(2026, 12, 24, 7, 50, tzinfo=tz), cfg_auto,
+        18.0, 16.8, datetime(2026, 12, 24, 6, 0, tzinfo=tz), cfg_auto,
         prev_latched=True, oat_c=0.4, slope_c_h=-0.13, buf_temp_c=24.6,
-        next_2h_oat_c=2.8, prev_auto_locked_temp_c=16.5,
+        next_2h_oat_c=2.8, morning_solar_avg_wm2=180.0, prev_auto_locked_temp_c=16.5,
     )
-    assert r_sun_go["active"] is False and r_sun_go["optimum_start_active"] is True and r_sun_go["optimum_start_lead_min"] <= 45
+    assert r_sun_go["active"] is False and r_sun_go["optimum_start_active"] is True and r_sun_go["optimum_start_lead_min"] <= 35
 
-    # 4) Never starts before 06:00 (Silent Mode) and never runs in Manual mode
-    cfg_early = dict(cfg_auto, comfort_night_sched_end="06:30")
-    r_pre6 = autopilot.eval_comfort_custom_night_schedule(
-        18.0, 16.7, datetime(2026, 12, 24, 5, 50, tzinfo=tz), cfg_early,
+    # 4) Never starts before 05:00 and never runs in Manual mode
+    r_pre5 = autopilot.eval_comfort_custom_night_schedule(
+        18.0, 16.7, datetime(2026, 12, 24, 4, 50, tzinfo=tz), cfg_auto,
         prev_latched=True, oat_c=0.4, slope_c_h=-0.20, buf_temp_c=20.0,
         prev_auto_locked_temp_c=16.5,
     )
-    assert r_pre6["active"] is True and r_pre6["optimum_start_active"] is False
+    assert r_pre5["active"] is True and r_pre5["optimum_start_active"] is False
     cfg_man = dict(cfg_auto, comfort_night_sched_mode="manual", comfort_night_sched_temp_c=17.0)
     r_man = autopilot.eval_comfort_custom_night_schedule(
-        18.0, 16.8, datetime(2026, 12, 24, 7, 50, tzinfo=tz), cfg_man,
+        18.0, 16.8, datetime(2026, 12, 24, 5, 50, tzinfo=tz), cfg_man,
         prev_latched=True, oat_c=0.4, slope_c_h=-0.20, buf_temp_c=20.0,
     )
     assert r_man["active"] is True and r_man["optimum_start_active"] is False
@@ -5259,7 +5261,7 @@ def test_84_v63_auto_night_manages_window_and_hides_time_pickers(cfg_file: Path,
     from zoneinfo import ZoneInfo
     tz = ZoneInfo("Europe/Rome")
 
-    # 1) Auto mode ignores stale manual hours (23:00-06:30) and always enforces 22:30-08:30
+    # 1) Auto mode ignores stale manual hours (23:00-08:30) and always enforces 22:30-06:30
     cfg_auto_stale = dict(
         autopilot.DEFAULT_CONFIG,
         enabled=True,
@@ -5268,21 +5270,27 @@ def test_84_v63_auto_night_manages_window_and_hides_time_pickers(cfg_file: Path,
         comfort_night_sched_enabled=True,
         comfort_night_sched_mode="auto",
         comfort_night_sched_start="23:00",
-        comfort_night_sched_end="06:30",
+        comfort_night_sched_end="08:30",
     )
     r_2240_auto = autopilot.eval_comfort_custom_night_schedule(
         18.0, 17.8, datetime(2026, 12, 23, 22, 40, tzinfo=tz), cfg_auto_stale,
         oat_c=1.0, upcoming_night_min_oat_c=0.0, next_day_max_oat_c=8.0,
     )
-    assert r_2240_auto["active"] is True and r_2240_auto["start_hhmm"] == "22:30" and r_2240_auto["end_hhmm"] == "08:30"
+    assert r_2240_auto["active"] is True and r_2240_auto["start_hhmm"] == "22:30" and r_2240_auto["end_hhmm"] == "06:30"
+    r_0530_auto = autopilot.eval_comfort_custom_night_schedule(
+        18.0, 17.4, datetime(2026, 12, 24, 5, 30, tzinfo=tz), cfg_auto_stale,
+        prev_latched=True, oat_c=3.0, upcoming_night_min_oat_c=2.5, next_day_max_oat_c=8.0,
+        slope_c_h=-0.08, buf_temp_c=24.5,
+    )
+    assert r_0530_auto["active"] is True and r_0530_auto["start_hhmm"] == "22:30" and r_0530_auto["end_hhmm"] == "06:30"
     r_0700_auto = autopilot.eval_comfort_custom_night_schedule(
         18.0, 17.3, datetime(2026, 12, 24, 7, 0, tzinfo=tz), cfg_auto_stale,
         prev_latched=True, oat_c=1.0, upcoming_night_min_oat_c=0.0, next_day_max_oat_c=8.0,
         slope_c_h=-0.08, buf_temp_c=24.5,
     )
-    assert r_0700_auto["active"] is True and r_0700_auto["start_hhmm"] == "22:30" and r_0700_auto["end_hhmm"] == "08:30"
+    assert r_0700_auto["active"] is False and r_0700_auto["start_hhmm"] == "22:30" and r_0700_auto["end_hhmm"] == "06:30"
 
-    # 2) Manual mode still respects custom 23:00-06:30 hours
+    # 2) Manual mode still respects custom 23:00-08:30 hours
     cfg_man = dict(cfg_auto_stale, comfort_night_sched_mode="manual", comfort_night_sched_temp_c=17.0)
     r_2240_man = autopilot.eval_comfort_custom_night_schedule(
         18.0, 17.8, datetime(2026, 12, 23, 22, 40, tzinfo=tz), cfg_man, oat_c=1.0,
@@ -5290,17 +5298,17 @@ def test_84_v63_auto_night_manages_window_and_hides_time_pickers(cfg_file: Path,
     r_0700_man = autopilot.eval_comfort_custom_night_schedule(
         18.0, 17.3, datetime(2026, 12, 24, 7, 0, tzinfo=tz), cfg_man, prev_latched=True, oat_c=1.0,
     )
-    assert r_2240_man["active"] is False and r_2240_man["start_hhmm"] == "23:00" and r_2240_man["end_hhmm"] == "06:30"
-    assert r_0700_man["active"] is False
+    assert r_2240_man["active"] is False and r_2240_man["start_hhmm"] == "23:00" and r_2240_man["end_hhmm"] == "08:30"
+    assert r_0700_man["active"] is True
 
-    # 3) PWA hides time pickers in Auto mode & bumps SW to v63
+    # 3) PWA hides time pickers in Auto mode & bumps SW
     html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
     cmd_js = (BASE_DIR / "web" / "js" / "commands.js").read_text(encoding="utf-8")
     app_js = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
     sw_js = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
     assert 'id="homeNightHoursRow"' in html_src
     assert 'nightHoursRow.style.display = (homeTabState.nightSchedEnabled && nightModeEff === "manual") ? "flex" : "none";' in cmd_js
-    assert "Orario automatico 22:30 → 08:30" in cmd_js
+    assert "Orario automatico 22:30 → 06:30" in cmd_js
     assert 'const APP_VERSION = "v' in app_js and "CACHE_NAME = 'vitocal-remote-v" in sw_js
 
 
@@ -5828,6 +5836,229 @@ def test_90_v71_fast_gzip_sync_resume_antizoom_and_samsung_dark_svg(cfg_file: Pa
     assert f"js/app.js?v={v_str}" in html_src and f"mood-04-happy.webp?v={v_str}" in cmd_js
 
 
+def test_91_v72_short_auto_night_dhw_hold_cloudy_optimum_start_and_soft55(cfg_file: Path, st_file: Path, wx_file: Path) -> None:
+    import re as _re91
+    import scripts.autopilot as ap
+    import scripts.cloud_commander as cc
+    from unittest.mock import patch
+    tz = _rome_tz()
+
+    # 1) Helper compute_night_pause_dhw_target_c bounds
+    assert ap.compute_night_pause_dhw_target_c(45) == 38
+    assert ap.compute_night_pause_dhw_target_c(50) == 43
+    assert ap.compute_night_pause_dhw_target_c(40) == 38
+    assert ap.compute_night_pause_dhw_target_c(35) == 35
+
+    # 2) Auto night 22:30-06:30 + Optimum Start 05:00-06:30 on cloudy humid 27/12-like morning with DHW topup
+    cfg_auto = dict(
+        ap.DEFAULT_CONFIG, enabled=True, mode="comfort_home",
+        comfort_target_temp_c=18.0, comfort_dhw_enabled=True, comfort_dhw_temp_c=45,
+        comfort_night_sched_enabled=True, comfort_night_sched_mode="auto",
+        comfort_night_sched_start="22:30", comfort_night_sched_end="06:30",
+    )
+    assert ap.DEFAULT_CONFIG["comfort_night_sched_end"] == "06:30"
+
+    r_27 = ap.eval_comfort_custom_night_schedule(
+        18.0, 17.3, datetime(2026, 12, 27, 5, 15, tzinfo=tz), cfg_auto,
+        prev_latched=True, oat_c=3.5, slope_c_h=-0.12, buf_temp_c=23.5,
+        morning_solar_avg_wm2=45.0, dhw_needs_topup=True,
+        prev_auto_locked_temp_c=17.0,
+    )
+    assert r_27["end_hhmm"] == "06:30"
+    assert r_27["active"] is False and r_27["optimum_start_active"] is True
+    assert r_27["optimum_start_lead_min"] >= 75
+    assert "+ACS" in r_27["reason"] and "cielo coperto" in r_27["reason"]
+
+    # Check smart_target computes morning_solar_avg_wm2
+    t_0500_loc = datetime(2026, 12, 27, 5, 0, tzinfo=tz)
+    wx_cloudy = [
+        {
+            "time_local": (t_0500_loc + timedelta(hours=h)).strftime("%Y-%m-%dT%H:00"),
+            "temp_raw_c": 3.5 + (0.2 if 9 <= (t_0500_loc + timedelta(hours=h)).hour <= 14 else 0.0),
+            "solar_wm2": 45.0 if 8 <= (t_0500_loc + timedelta(hours=h)).hour <= 11 else 0.0,
+        }
+        for h in range(20)
+    ]
+    sp_cl = ap.compute_comfort_smart_target(18.0, 3.5, t_0500_loc, cfg_auto, weather_hourly=wx_cloudy, oat_bias_c=0.0, t_in_c=17.3)
+    assert sp_cl["morning_solar_avg_wm2"] == 45.0
+
+    # 3) Silent Night DHW Hold in NIGHT_SETBACK_PAUSE (45 -> 38 C), skip mid-charge, skip legionella,
+    #    keep 38 C during Tick 1 GF reopen, restore 45 C atomically on Tick 2 with dhwAndHeating
+    class _SpyVConn:
+        def __init__(self):
+            self.dhw_calls = []
+            self.modes = []
+        def connect(self):
+            return True
+        def set_dhw_temperature(self, t):
+            self.dhw_calls.append(int(t)); return True, "ok"
+        def set_mode(self, m):
+            self.modes.append(m); return True, "ok"
+        def set_heating_curve(self, slope, shift):
+            return True, "ok"
+        def set_normal_temperature(self, t):
+            return True, "ok"
+        def set_reduced_temperature(self, t):
+            return True, "ok"
+        def set_heating_schedule_simple(self, **kw):
+            return True, "ok"
+
+    class _SpyBConn:
+        def __init__(self):
+            self.modes = []
+            self.sps = []
+        def connect(self):
+            return True
+        def set_thermostat_mode(self, m):
+            self.modes.append(m); return True, "ok"
+        def set_thermostat_setpoint(self, **kw):
+            self.sps.append(kw); return True, "ok"
+
+    t_2300_loc = datetime(2026, 12, 26, 23, 0, tzinfo=tz)
+    t_2300_u = t_2300_loc.astimezone(timezone.utc)
+    st_n = dict(
+        ap.DEFAULT_STATE, state="COMFORT_ACTIVE", active_mode_profile="comfort_home",
+        comfort_started_utc="2026-12-20T08:00:00+00:00", comfort_phase="NIGHT_SETBACK_PAUSE",
+        comfort_night_sched_latched=True, comfort_night_auto_locked_temp_c=17.0,
+        comfort_night_pause_since_utc=(t_2300_u - timedelta(minutes=30)).isoformat(),
+        comfort_solar_gf_paused=True, comfort_schedule_24h_applied=True,
+        comfort_v43_trim_migrated=True, comfort_v55_slope_migrated=True,
+    )
+    s_n = {
+        "timestamp_utc": t_2300_u.isoformat(), "indoor_temp_bticino_c": 18.0, "external_temp_c": 3.5,
+        "heating_curve_slope": 0.6, "heating_curve_shift": 1, "normal_setpoint_c": 18, "reduced_setpoint_c": 18,
+        "dhw_setpoint_c": 45, "dhw_storage_temp_c": 43.0, "dhw_charging_active": False,
+        "pdc_supply_temp_c": 24.0, "pdc_return_temp_c": 23.5, "buffer_temp_c": 24.5,
+        "compressor_active": 0, "compressor_modulation_percent": 0, "compressor_phase": "off",
+        "active_mode": "dhw", "indoor_setpoint_bticino_c": 7.0, "grundfos_pump_active": 0,
+    }
+    fv1, fb1 = _SpyVConn(), _SpyBConn()
+    with patch.object(ap, "ViessmannConnector", return_value=fv1), patch.object(ap, "BTicinoConnector", return_value=fb1):
+        out_n = ap._run_comfort_home_tick(
+            cfg=dict(cfg_auto), st=dict(st_n), sample=s_n, t_in_f=18.0, oat=3.5, curve_slope=0.6, curve_shift=1,
+            slope_c_h=-0.10, gf_active=0, now_utc=t_2300_u, dry_run=False, recent_samples=[s_n],
+            now_local=t_2300_loc, weather_hourly=[], oat_bias_c=0.0,
+        )
+    assert fv1.dhw_calls == [38], f"Expected NIGHT_SETBACK_PAUSE DHW hold 45->38 C, got {fv1.dhw_calls}"
+    assert out_n["comfort_smart_plan"]["night_dhw_hold_active"] is True
+    assert out_n["comfort_smart_plan"]["night_dhw_target_c"] == 38
+
+    # Must NOT interrupt active DHW charge (e.g. post-shower charge at 22:35)
+    fv_ch, fb_ch = _SpyVConn(), _SpyBConn()
+    s_ch = dict(s_n, dhw_charging_active=True, pdc_supply_temp_c=48.0, buffer_temp_c=24.5, compressor_active=1, compressor_modulation_percent=58)
+    with patch.object(ap, "ViessmannConnector", return_value=fv_ch), patch.object(ap, "BTicinoConnector", return_value=fb_ch):
+        ap._run_comfort_home_tick(
+            cfg=dict(cfg_auto), st=dict(st_n), sample=s_ch, t_in_f=18.0, oat=3.5, curve_slope=0.6, curve_shift=1,
+            slope_c_h=-0.10, gf_active=0, now_utc=t_2300_u, dry_run=False, recent_samples=[s_ch],
+            now_local=t_2300_loc, weather_hourly=[], oat_bias_c=0.0,
+        )
+    assert fv_ch.dhw_calls == [], f"Must NOT lower DHW SP mid-charge: {fv_ch.dhw_calls}"
+
+    # Must NOT interfere with running anti-legionella (03:00)
+    fv_leg, fb_leg = _SpyVConn(), _SpyBConn()
+    st_leg = dict(st_n, legionella_status="running")
+    with patch.object(ap, "ViessmannConnector", return_value=fv_leg), patch.object(ap, "BTicinoConnector", return_value=fb_leg):
+        out_leg = ap._run_comfort_home_tick(
+            cfg=dict(cfg_auto), st=st_leg, sample=s_n, t_in_f=17.8, oat=3.5, curve_slope=0.6, curve_shift=1,
+            slope_c_h=-0.10, gf_active=0, now_utc=t_2300_u, dry_run=False, recent_samples=[s_n],
+            now_local=t_2300_loc, weather_hourly=[], oat_bias_c=0.0,
+        )
+    assert fv_leg.dhw_calls == [] and out_leg["comfort_smart_plan"]["night_dhw_hold_active"] is False
+
+    # Wakeup Tick 1 (GF paused -> reopens GF, keeps PdC in dhw & DHW SP at 38 C!)
+    t_0631_loc = datetime(2026, 12, 27, 6, 31, tzinfo=tz)
+    t_0631_u = t_0631_loc.astimezone(timezone.utc)
+    s_wake1 = dict(s_n, timestamp_utc=t_0631_u.isoformat(), indoor_temp_bticino_c=17.3, dhw_setpoint_c=38, active_mode="dhw", grundfos_pump_active=0)
+    fv_w1, fb_w1 = _SpyVConn(), _SpyBConn()
+    with patch.object(ap, "ViessmannConnector", return_value=fv_w1), patch.object(ap, "BTicinoConnector", return_value=fb_w1):
+        out_w1 = ap._run_comfort_home_tick(
+            cfg=dict(cfg_auto), st=dict(st_n), sample=s_wake1, t_in_f=17.3, oat=3.5, curve_slope=0.6, curve_shift=1,
+            slope_c_h=-0.10, gf_active=0, now_utc=t_0631_u, dry_run=False, recent_samples=[s_wake1],
+            now_local=t_0631_loc, weather_hourly=[], oat_bias_c=0.0,
+        )
+    assert fb_w1.sps and fv_w1.modes == [] and fv_w1.dhw_calls == [], f"Tick 1 wakeup must reopen GF first before restoring 45C/dhwAndHeating: dhw={fv_w1.dhw_calls} modes={fv_w1.modes}"
+
+    # Wakeup Tick 2 (GF confirmed ON -> atomically restores 45 C + dhwAndHeating!)
+    t_0636_u = t_0631_u + timedelta(minutes=5)
+    s_wake2 = dict(s_wake1, timestamp_utc=t_0636_u.isoformat(), indoor_setpoint_bticino_c=26.0, grundfos_pump_active=1)
+    fv_w2, fb_w2 = _SpyVConn(), _SpyBConn()
+    with patch.object(ap, "ViessmannConnector", return_value=fv_w2), patch.object(ap, "BTicinoConnector", return_value=fb_w2):
+        ap._run_comfort_home_tick(
+            cfg=dict(cfg_auto), st=dict(out_w1), sample=s_wake2, t_in_f=17.3, oat=3.5, curve_slope=0.6, curve_shift=1,
+            slope_c_h=-0.10, gf_active=1, now_utc=t_0636_u, dry_run=False, recent_samples=[s_wake2],
+            now_local=t_0636_u.astimezone(tz), weather_hourly=[], oat_bias_c=0.0,
+        )
+    assert fv_w2.dhw_calls == [45] and fv_w2.modes == ["dhwAndHeating"], f"Tick 2 wakeup must restore 45C + dhwAndHeating atomically: dhw={fv_w2.dhw_calls} modes={fv_w2.modes}"
+
+    # 4) cloud_commander preserves 38 C night DHW hold on PWA update during NIGHT_SETBACK_PAUSE
+    cfg_file.write_text(json.dumps(cfg_auto), encoding="utf-8")
+    st_file.write_text(json.dumps(st_n), encoding="utf-8")
+    wx_file.write_text(json.dumps({"hourly": [], "calibration": {"oat_bias_c": 0.0}}), encoding="utf-8")
+
+    class _CmdFakeV:
+        def __init__(self):
+            self.dhw_calls = []
+        def connect(self): return True
+        def get_telemetry(self):
+            return {
+                "outside_temp_c": 3.5, "pdc_supply_temp_c": 24.0, "pdc_return_temp_c": 23.5,
+                "buffer_temp_c": 24.5, "heating_curve_shift": 1, "normal_setpoint_c": 18,
+                "reduced_setpoint_c": 18, "dhw_setpoint_c": 38, "active_mode": "dhw",
+                "compressor_active": 0, "compressor_modulation_percent": 0, "dhw_storage_temp_c": 43.0,
+                "dhw_charging_active": False,
+            }
+        def set_heating_curve(self, slope, shift): return True, "ok"
+        def set_normal_temperature(self, v): return True, "ok"
+        def set_reduced_temperature(self, v): return True, "ok"
+        def set_dhw_temperature(self, v): self.dhw_calls.append(int(v)); return True, "ok"
+        def set_mode(self, m): return True, "ok"
+
+    class _CmdFakeB:
+        def connect(self): return True
+        def get_status(self): return {"indoor_temp_c": 18.0, "setpoint_c": 7.0, "grundfos_pump_active": 0}
+        def set_thermostat_setpoint(self, **kw): return True, "ok"
+        def set_thermostat_mode(self, m): return True, "ok"
+
+    class _FixedNightDt(datetime):
+        @classmethod
+        def now(cls, tz_arg=None):
+            return t_2300_u if tz_arg is timezone.utc else t_2300_u.astimezone(tz_arg)
+
+    fcv, fcb = _CmdFakeV(), _CmdFakeB()
+    with patch.object(cc, "ViessmannConnector", return_value=fcv), \
+         patch.object(cc, "BTicinoConnector", return_value=fcb), \
+         patch.object(cc, "datetime", _FixedNightDt), \
+         patch.object(cc, "log_sample", return_value={"timestamp_utc": t_2300_u.isoformat()}):
+        res_cmd = cc.execute_command("autopilot_update_comfort_targets", {
+            "comfort_target_temp_c": 18.0, "comfort_dhw_enabled": True, "comfort_dhw_temp_c": 45,
+        }, write_receipt_file=False)
+    assert res_cmd["success"] and fcv.dhw_calls == [38], f"Commander must keep night DHW hold at 38C, got {fcv.dhw_calls}"
+
+    # 5) post_night_pause_soft extended to OAT <= 5.5 C (fixes 27/12 08:01 loop at +4.0..+4.5 C)
+    _, _, lwt_norm_45, sh_norm_45 = ap.compute_comfort_desired_shift(
+        t_in_c=17.0, target_temp_c=18.0, oat_c=4.5, cfg=cfg_auto, trim_k=2, slope=0.6, post_night_pause_soft=False,
+    )
+    _, _, lwt_soft_45, sh_soft_45 = ap.compute_comfort_desired_shift(
+        t_in_c=17.0, target_temp_c=18.0, oat_c=4.5, cfg=cfg_auto, trim_k=2, slope=0.6, post_night_pause_soft=True,
+    )
+    assert lwt_soft_45 < lwt_norm_45 and lwt_soft_45 <= 31.8 and sh_soft_45 < sh_norm_45, (
+        f"Expected soft start cap at OAT 4.5C: soft={lwt_soft_45} (Sh {sh_soft_45}) vs norm={lwt_norm_45} (Sh {sh_norm_45})"
+    )
+
+    # 6) PWA v72 markers & version sync
+    app_js = (BASE_DIR / "web" / "js" / "app.js").read_text(encoding="utf-8")
+    sw_js = (BASE_DIR / "web" / "sw.js").read_text(encoding="utf-8")
+    html_src = (BASE_DIR / "web" / "index.html").read_text(encoding="utf-8")
+    cmd_js = (BASE_DIR / "web" / "js" / "commands.js").read_text(encoding="utf-8")
+    help_js = (BASE_DIR / "web" / "js" / "help.js").read_text(encoding="utf-8")
+    m_app91 = _re91.search(r'const APP_VERSION = "v(\d+)";', app_js)
+    m_sw91 = _re91.search(r"CACHE_NAME = 'vitocal-remote-v(\d+)'", sw_js)
+    assert m_app91 and m_sw91 and m_app91.group(1) == m_sw91.group(1) and int(m_app91.group(1)) >= 72
+    v_str = m_app91.group(1)
+    assert f"js/app.js?v={v_str}" in html_src and f"mood-04-happy.webp?v={v_str}" in cmd_js
+    assert "22:30–06:30" in help_js and "38 °C" in help_js and "05:00" in cmd_js
+
+
 def main() -> int:
     print("=" * 72)
     print("  VITOCAL REMOTE - TEST SUITE METEO & CASI LIMITE AUTOPILOTA")
@@ -5923,6 +6154,7 @@ def main() -> int:
         ("88. v69: preserve curve ACS/Notte, guard trim/DHW, oil abort & single glitch", test_88_v69_commander_preserve_curve_dhw_trim_guard_and_single_glitch),
         ("89. v70: night handover, anti-windup, trim guards, cold-day bypass, DHW 7209 & OIL_CUTOFF", test_89_v70_night_handover_anti_windup_trim_guard_and_dhw_7209),
         ("90. v71: fast gzip SHA sync, resume auto-sync, anti-pinch-zoom & Samsung dark SVG", test_90_v71_fast_gzip_sync_resume_antizoom_and_samsung_dark_svg),
+        ("91. v72: Notte Auto 22:30-06:30, Optimum Start 05:00 meteo+ACS, DHW Hold 38C & soft<=5.5C", test_91_v72_short_auto_night_dhw_hold_cloudy_optimum_start_and_soft55),
     ]
     for title, fn in cases:
         _run_case(title, fn)
