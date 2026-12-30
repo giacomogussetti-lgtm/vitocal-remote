@@ -1862,7 +1862,7 @@
     "frost_penalty_scale": 0.91,
     "tin_proj_samples_matched": 0,
     "tin_projection_mae_c": null,
-    "calibrated_utc": "2026-12-30T04:51:05.626856+00:00"
+    "calibrated_utc": "2026-12-30T04:55:54.943456+00:00"
   },
   "calibration_history": [
     {
@@ -4420,7 +4420,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "30/12 05:51",
+    "evaluated_local": "30/12 05:55",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
