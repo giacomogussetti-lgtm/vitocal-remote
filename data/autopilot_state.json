@@ -6,10 +6,10 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2027-01-01T06:05:42.174707+00:00",
+  "last_eval_utc": "2027-01-01T06:11:02.744017+00:00",
   "last_action_utc": "2027-01-01T04:55:40.352545+00:00",
-  "last_action_reason": "🔥 Comfort Casa H24 (16.8°C → 17.5°C, ACS ON 45°C): Avvicinamento Dolce (LWT 35.2°C, Trim +3K)",
-  "indoor_slope_c_per_h": -0.097,
+  "last_action_reason": "🔥 Comfort Casa H24 (16.9°C → 17.5°C, ACS ON 45°C): Avvicinamento Dolce (LWT 35.2°C, Trim +3K)",
+  "indoor_slope_c_per_h": -0.093,
   "calculated_target_lwt_c": 35.2,
   "calculated_pdc_setpoint_c": 18,
   "target_pdc_setpoint_c": 18,
@@ -27,11 +27,17 @@
   "heating_rod_delta_s": 4795,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2027-01-01T06:05:42.174707+00:00",
+  "last_grundfos_run_utc": "2027-01-01T06:11:02.744017+00:00",
   "last_anti_seize_utc": null,
   "bticino_allow_on_until_utc": null,
   "error_counter_d6": 0,
   "recent_wo1c_events": [
+    {
+      "ts": "2027-01-01T07:06:21.000Z",
+      "actor": "Valvola 4-Vie Defrost",
+      "desc": "Fine Defrost -> Riscald.",
+      "info_s": 0
+    },
     {
       "ts": "2027-01-01T06:59:54.000Z",
       "actor": "Valvola 4-Vie Defrost",
@@ -55,12 +61,6 @@
       "actor": "Compressore",
       "desc": "Compressore ON",
       "info_s": 362
-    },
-    {
-      "ts": "2027-01-01T05:55:24.000Z",
-      "actor": "Ventola ODU (Evaporatore)",
-      "desc": "Ventola ODU -> 100%",
-      "info_s": 120
     }
   ],
   "active_window_start_local": null,
@@ -77,7 +77,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "01/01 07:05",
+    "evaluated_local": "01/01 07:11",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -128,10 +128,10 @@
       "is_dynamic_shifted": false
     },
     "projection_to_tomorrow": {
-      "start_tin_c": 16.8,
-      "min_tin_c": 13.26,
-      "end_tin_c": 13.26,
-      "hours_simulated": 27.9,
+      "start_tin_c": 16.9,
+      "min_tin_c": 13.35,
+      "end_tin_c": 13.35,
+      "hours_simulated": 27.8,
       "target_local": "02/01 11:00",
       "first_below_tmin_local": null,
       "first_below_safe_local": null
@@ -146,7 +146,7 @@
     "decision_trace": [
       "Finestra Oggi: 11:00–16:00 (COP netto stimato 4.69, OAT +2.7°C, RH 47%, Brina BASSO, allineata a statica).",
       "Finestra Domani: 11:00–16:00 (COP netto 4.74, OAT +3.7°C, RH 65%, Brina BASSO).",
-      "Proiezione prudenziale sicurezza fino a domani 11:00 (27.9h, UA×1.15=0.220): 16.8°C → 13.3°C (min 13.3°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
+      "Proiezione prudenziale sicurezza fino a domani 11:00 (27.8h, UA×1.15=0.220): 16.9°C → 13.3°C (min 13.3°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
     ],
     "assumptions": {
       "ua_raw_c_24h_k": 0.191,
@@ -230,9 +230,9 @@
     "scheduled_wait_active": false,
     "scheduled_start_est_utc": null,
     "night_puffer_cold_guard": false,
-    "slope_fast_c_per_h": -0.1,
-    "pause_lead_h": 0.75,
-    "pause_t_proj_c": 16.73,
+    "slope_fast_c_per_h": -0.09,
+    "pause_lead_h": 0.87,
+    "pause_t_proj_c": 16.82,
     "low_load_pause": false,
     "night_setback_pause": false,
     "night_dhw_hold_active": false,
@@ -242,30 +242,30 @@
   "comfort_dhw_pre_evening_date": "2026-12-31",
   "comfort_eta": {
     "at_target": false,
-    "hours_min": 4.8,
-    "hours_max": 5.5,
+    "hours_min": 3.8,
+    "hours_max": 4.5,
     "progress_pct": 0,
-    "ready_min_local": "01/01 11:53",
-    "ready_max_local": "01/01 12:35",
-    "summary": "Circa 5–6 ore (01/01 11:53 – 01/01 12:35)",
+    "ready_min_local": "01/01 10:59",
+    "ready_max_local": "01/01 11:41",
+    "summary": "Circa 4–4 ore (01/01 10:59 – 01/01 11:41)",
     "ramp_mode_used": "eco",
-    "est_cost_eur": 2.4,
-    "eco_hours_min": 4.8,
-    "eco_hours_max": 5.5,
-    "eco_ready_min_local": "01/01 11:53",
-    "eco_ready_max_local": "01/01 12:35",
-    "eco_cost_eur": 2.4,
-    "fast_hours_min": 3.2,
-    "fast_hours_max": 3.8,
-    "fast_ready_min_local": "01/01 10:17",
-    "fast_ready_max_local": "01/01 10:53",
-    "fast_cost_eur": 2.5,
-    "extra_fast_eur": 0.1,
+    "est_cost_eur": 1.96,
+    "eco_hours_min": 3.8,
+    "eco_hours_max": 4.5,
+    "eco_ready_min_local": "01/01 10:59",
+    "eco_ready_max_local": "01/01 11:41",
+    "eco_cost_eur": 1.96,
+    "fast_hours_min": 2.5,
+    "fast_hours_max": 3.0,
+    "fast_ready_min_local": "01/01 09:41",
+    "fast_ready_max_local": "01/01 10:11",
+    "fast_cost_eur": 2.01,
+    "extra_fast_eur": 0.05,
     "weather_used": true,
     "forecast_days_count": 7,
     "oat_min_c": -0.9,
-    "oat_max_c": 3.1,
-    "oat_avg_c": 0.7,
+    "oat_max_c": 2.6,
+    "oat_avg_c": 0.2,
     "frost_hours": 0.0,
     "daily_outlook": [
       {
@@ -340,27 +340,13 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2027-01-01",
-    "viessmann_reads": 178,
+    "viessmann_reads": 180,
     "viessmann_writes": 4,
-    "bticino_reads": 173,
+    "bticino_reads": 175,
     "bticino_writes": 1,
     "cronjob_patches": 2,
-    "github_runs": 86,
+    "github_runs": 87,
     "recent_events": [
-      {
-        "ts": "2026-12-31T06:05:49.652812+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-12-31T06:10:53.665326+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
       {
         "ts": "2026-12-31T06:15:59.201661+00:00",
         "lbl": "telemetry_poll",
@@ -2541,6 +2527,13 @@
         "vr": 2,
         "br": 2,
         "gh": 1
+      },
+      {
+        "ts": "2027-01-01T06:11:02.711833+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
       }
     ]
   },
@@ -2551,8 +2544,8 @@
     "inverter_min_mod_pct": 38.9,
     "defrost_lwt_drop_p90_k": 9.3,
     "ua_building_c_24h_per_k": 0.191,
-    "recommended_target_lwt_c": 25.3,
-    "pred_autonomy_hours": 9.8,
+    "recommended_target_lwt_c": 25.4,
+    "pred_autonomy_hours": 9.7,
     "updated_utc": "2026-12-01T23:09:48.798689+00:00"
   },
   "comm_status": "online",
