@@ -6,10 +6,10 @@
   "cycle_started_utc": null,
   "cycle_is_emergency": false,
   "drain_started_utc": null,
-  "last_eval_utc": "2027-01-01T09:15:51.258622+00:00",
+  "last_eval_utc": "2027-01-01T09:21:02.398571+00:00",
   "last_action_utc": "2027-01-01T09:01:37.164650+00:00",
   "last_action_reason": "🔥 Comfort Casa H24 (17.1°C → 17.5°C, ACS ON 45°C): Avvicinamento Dolce (LWT 34.4°C, Trim +4K)",
-  "indoor_slope_c_per_h": 0.056,
+  "indoor_slope_c_per_h": 0.061,
   "calculated_target_lwt_c": 34.4,
   "calculated_pdc_setpoint_c": 18,
   "target_pdc_setpoint_c": 18,
@@ -27,7 +27,7 @@
   "heating_rod_delta_s": 4795,
   "soft_curve_trim_k": 0,
   "soft_curve_last_trim_utc": null,
-  "last_grundfos_run_utc": "2027-01-01T09:15:51.258622+00:00",
+  "last_grundfos_run_utc": "2027-01-01T09:21:02.398571+00:00",
   "last_anti_seize_utc": null,
   "bticino_allow_on_until_utc": null,
   "error_counter_d6": 0,
@@ -77,7 +77,7 @@
     "available": true,
     "source": "cache",
     "fallback_reason": null,
-    "evaluated_local": "01/01 10:15",
+    "evaluated_local": "01/01 10:21",
     "effective_window_start": "11:00",
     "effective_window_end": "16:00",
     "window_locked": false,
@@ -129,9 +129,9 @@
     },
     "projection_to_tomorrow": {
       "start_tin_c": 17.1,
-      "min_tin_c": 13.87,
-      "end_tin_c": 13.87,
-      "hours_simulated": 24.7,
+      "min_tin_c": 13.88,
+      "end_tin_c": 13.88,
+      "hours_simulated": 24.6,
       "target_local": "02/01 11:00",
       "first_below_tmin_local": null,
       "first_below_safe_local": null
@@ -146,7 +146,7 @@
     "decision_trace": [
       "Finestra Oggi: 11:00–16:00 (COP netto stimato 4.72, OAT +2.9°C, RH 51%, Brina BASSO, allineata a statica).",
       "Finestra Domani: 11:00–16:00 (COP netto 4.69, OAT +3.3°C, RH 64%, Brina BASSO).",
-      "Proiezione prudenziale sicurezza fino a domani 11:00 (24.7h, UA×1.15=0.220): 17.1°C → 13.9°C (min 13.9°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
+      "Proiezione prudenziale sicurezza fino a domani 11:00 (24.6h, UA×1.15=0.220): 17.1°C → 13.9°C (min 13.9°C vs pavimento sicurezza 7.2°C; pillole orarie su UA reale=0.191)."
     ],
     "assumptions": {
       "ua_raw_c_24h_k": 0.191,
@@ -245,20 +245,20 @@
     "hours_min": 1.0,
     "hours_max": 1.2,
     "progress_pct": 0,
-    "ready_min_local": "01/01 11:15",
-    "ready_max_local": "01/01 11:27",
-    "summary": "Circa 1–1 ore (01/01 11:15 – 01/01 11:27)",
+    "ready_min_local": "01/01 11:21",
+    "ready_max_local": "01/01 11:33",
+    "summary": "Circa 1–1 ore (01/01 11:21 – 01/01 11:33)",
     "ramp_mode_used": "eco",
     "est_cost_eur": 0.46,
     "eco_hours_min": 1.0,
     "eco_hours_max": 1.2,
-    "eco_ready_min_local": "01/01 11:15",
-    "eco_ready_max_local": "01/01 11:27",
+    "eco_ready_min_local": "01/01 11:21",
+    "eco_ready_max_local": "01/01 11:33",
     "eco_cost_eur": 0.46,
     "fast_hours_min": 0.8,
     "fast_hours_max": 0.8,
-    "fast_ready_min_local": "01/01 11:03",
-    "fast_ready_max_local": "01/01 11:03",
+    "fast_ready_min_local": "01/01 11:09",
+    "fast_ready_max_local": "01/01 11:09",
     "fast_cost_eur": 0.45,
     "extra_fast_eur": 0.0,
     "weather_used": true,
@@ -340,33 +340,13 @@
   "quota_guard_active": false,
   "api_usage": {
     "date_utc": "2027-01-01",
-    "viessmann_reads": 258,
+    "viessmann_reads": 260,
     "viessmann_writes": 6,
-    "bticino_reads": 249,
+    "bticino_reads": 251,
     "bticino_writes": 1,
     "cronjob_patches": 2,
-    "github_runs": 124,
+    "github_runs": 125,
     "recent_events": [
-      {
-        "ts": "2026-12-31T09:15:52.885391+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-12-31T09:20:51.659071+00:00",
-        "lbl": "telemetry_poll",
-        "vr": 2,
-        "br": 2,
-        "gh": 1
-      },
-      {
-        "ts": "2026-12-31T09:20:54.494916+00:00",
-        "lbl": "ap_comfort_adjust",
-        "vr": 2,
-        "vw": 1
-      },
       {
         "ts": "2026-12-31T09:25:39.583915+00:00",
         "lbl": "telemetry_poll",
@@ -2553,6 +2533,13 @@
         "vr": 2,
         "br": 2,
         "gh": 1
+      },
+      {
+        "ts": "2027-01-01T09:21:02.393027+00:00",
+        "lbl": "telemetry_poll",
+        "vr": 2,
+        "br": 2,
+        "gh": 1
       }
     ]
   },
@@ -2567,6 +2554,6 @@
     "pred_autonomy_hours": 10.9,
     "updated_utc": "2026-12-01T23:09:48.798689+00:00"
   },
-  "comm_status": "online",
+  "comm_status": "partial_bticino",
   "comfort_schedule_24h_applied": true
 }
